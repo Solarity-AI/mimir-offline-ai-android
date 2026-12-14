@@ -1,5 +1,6 @@
 package com.pocketpal.download
 
+import okhttp3.HttpUrl
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -46,6 +47,15 @@ object DownloadChecks {
             ?.removePrefix("sha256:")
             ?.lowercase(Locale.ROOT)
             ?.takeIf { SHA256_HEX.matches(it) }
+
+    /**
+     * True when a redirect for [url] may name the file's SHA-256 in `x-linked-etag`: only
+     * huggingface.co itself over https. A mirror's header never sets or replaces the expected
+     * hash, so a hash pinned from the official API stays the one the file must match.
+     */
+    fun isHashAuthority(url: HttpUrl): Boolean = url.isHttps && url.host == HF_HOST
+
+    private const val HF_HOST = "huggingface.co"
 
     fun isModelFile(name: String): Boolean = name.endsWith(MODEL_SUFFIX, ignoreCase = true)
 

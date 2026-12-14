@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -58,12 +59,18 @@ class DownloadEngineTest {
         database.close()
     }
 
+    // MockWebServer is localhost; tests stand in for huggingface.co unless they pass the real check.
     private fun engine(
         client: OkHttpClient = DownloadEngine.sharedClient,
         openPart: (File, Boolean) -> java.io.OutputStream = { file, append -> java.io.FileOutputStream(file, append) },
+        hashAuthority: (HttpUrl) -> Boolean = { true },
     ) = DownloadEngine(
         dao, runs, client, now = { clock }, sleep = { clock += it }, openPart = openPart, freeSpace = { free },
+        hashAuthority = hashAuthority,
     )
+
+    /** An engine that treats the mock server as what it is: a host that is not huggingface.co. */
+    private fun mirrorEngine() = engine(hashAuthority = DownloadChecks::isHashAuthority)
 
     private fun insert(
         id: String = ID,
@@ -944,6 +951,51 @@ class DownloadEngineTest {
 
         assertCompleted()
         assertEquals(sha(content), row().expectedSha256)
+    }
+
+    @Test
+    fun mirrorLinkedHashNeverReplacesAPinnedHash() {
+        val pinned = sha(content.reversedArray())
+        insert(sha256 = pinned)
+        serve({ cdn() }, linkedSize = content.size)
+
+        run(mirrorEngine())
+
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+        assertEquals(pinned, row().expectedSha256)
+    }
+
+    @Test
+    fun mirrorCannotSwapThePinnedFileForItsOwn() {
+        insert(sha256 = sha(content))
+        serve({ cdn(corrupted()) }, linkedSize = content.size, linkedEtag = quoted(sha(corrupted())))
+
+        run(mirrorEngine())
+
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+        assertEquals(sha(content), row().expectedSha256)
+    }
+
+    @Test
+    fun mirrorDownloadPassesThePinnedHash() {
+        insert(sha256 = sha(content))
+        serve({ cdn() }, linkedSize = content.size, linkedEtag = quoted(sha(corrupted())))
+
+        run(mirrorEngine())
+
+        assertCompleted()
+        assertEquals(sha(content), row().expectedSha256)
+    }
+
+    @Test
+    fun mirrorLinkedHashIsNotLearnedWithoutAPin() {
+        insert()
+        serve({ cdn() }, linkedSize = content.size, linkedEtag = quoted(sha(corrupted())))
+
+        run(mirrorEngine())
+
+        assertCompleted()
+        assertNull(row().expectedSha256)
     }
 
     @Test
