@@ -1,6 +1,5 @@
 declare const __E2E__: boolean;
 declare const __E2E_SKIP_ONBOARDING__: boolean;
-declare const __PLUS_STORE_GATE__: boolean;
 
 declare module '@env' {
   // PalsHub/Supabase Configuration

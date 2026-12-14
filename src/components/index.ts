@@ -28,7 +28,6 @@ export * from './IncreaseContextSheet';
 export * from './GreetingBubble';
 export * from './HtmlPreviewBubble';
 export * from './HubRunSheetHost';
-export * from './PlusHost';
 export * from './SuggestedPromptsRow';
 export * from './ImageMessage';
 export * from './KeyboardAccessoryView';
