@@ -601,3 +601,353 @@ export function getModelMemoryRequirement(
     model.size + (projectionModel?.size || 0) + (draftModel?.size || 0);
   return totalSize * RUNTIME_OVERHEAD_WITHOUT_METADATA;
 }
+
+// --- Load planner ---------------------------------------------------------
+
+const MiB = 1024 * 1024;
+
+/** The context `planLoad` never shrinks below. */
+export const PLAN_MIN_CTX = 2048;
+
+/** Free memory the planner always leaves: max(lowMemThreshold, this floor). */
+export const PLAN_RESERVE_FLOOR_BYTES = 600 * MiB;
+
+export type MemoryBackend = 'cpu' | 'gpu' | 'npu';
+
+/**
+ * Scratch each backend holds beside the weights and KV cache (compute graph,
+ * staging, driver allocations). Starting guesses, not measurements: the
+ * device gate compares the planner's peak to measured peaks and these are
+ * the first values to calibrate.
+ */
+export const BACKEND_SCRATCH_BYTES: Record<MemoryBackend, number> = {
+  cpu: 128 * MiB,
+  gpu: 384 * MiB,
+  npu: 256 * MiB,
+};
+
+/**
+ * Extra share of each offloaded layer's weights an accelerator keeps while
+ * it converts them into its own layout. Starting guess, as above.
+ */
+export const OFFLOAD_WEIGHT_OVERHEAD = 0.1;
+
+/**
+ * Which backend runs a load: no offloaded layers or a CPU-only device list is
+ * the CPU; Hexagon (`HTP*`) is the NPU; any other device is a GPU. An empty
+ * device list is the CPU on Android and auto (Metal) on iOS.
+ */
+export function memoryBackendFor(
+  devices: string[] | undefined,
+  nGpuLayers: number,
+  os: string = Platform.OS,
+): MemoryBackend {
+  if (!(nGpuLayers > 0)) {
+    return 'cpu';
+  }
+  if (!devices?.length) {
+    return os === 'ios' ? 'gpu' : 'cpu';
+  }
+  if (devices.every(device => device.toUpperCase() === 'CPU')) {
+    return 'cpu';
+  }
+  return devices.some(device => device.startsWith('HTP')) ? 'npu' : 'gpu';
+}
+
+export interface MemoryPlanInput {
+  /** The model file's size: its weights. */
+  weightsBytes: number;
+  /** Parsed GGUF header; without a valid one the KV cache counts 0. */
+  metadata?: GGUFMetadata;
+  nCtx: number;
+  nBatch?: number;
+  nUbatch?: number;
+  /** K cache type, and the V cache type when `kvTypeV` is not given. */
+  kvType: string;
+  kvTypeV?: string;
+  /** A quantized V cache needs flash attention on; otherwise V stays f16. */
+  flashAttn?: FlashAttnType;
+  nGpuLayers: number;
+  backend: MemoryBackend;
+  useMmap: boolean;
+  /** The CPU backend repacks weights into its own buffer (Android). */
+  repack: boolean;
+  mmprojBytes?: number;
+  draftBytes?: number;
+  embeddingBytes?: number;
+  sttBytes?: number;
+  ttsBytes?: number;
+  /** The OS low-memory threshold; the reserve is never under 600 MB. */
+  lowMemThresholdBytes?: number;
+  /** Memory the load may use, reserve included in the peak. */
+  budgetBytes: number;
+}
+
+/**
+ * One setting the planner changed. `useMmap` true -> false is the last step:
+ * it removes the mmap + repack double residency while keeping the repack
+ * speed-up, which is what turning repack off would also remove.
+ */
+export type MemoryChange =
+  | {field: 'ctx'; from: number; to: number}
+  | {field: 'kvType'; from: string; to: string}
+  | {field: 'nGpuLayers'; from: number; to: number}
+  | {field: 'useMmap'; from: boolean; to: boolean};
+
+export type MemoryVerdict =
+  | {kind: 'admit'; peakBytes: number}
+  | {kind: 'downgrade'; peakBytes: number; changes: MemoryChange[]}
+  | {kind: 'reject'; peakBytes: number; budgetBytes: number; reason: string};
+
+interface PlanState {
+  nCtx: number;
+  kvType: string;
+  kvTypeV: string;
+  nGpuLayers: number;
+  useMmap: boolean;
+}
+
+const layerCount = (input: MemoryPlanInput) =>
+  input.metadata && isValidGGUFMetadata(input.metadata)
+    ? input.metadata.n_layers
+    : undefined;
+
+function offloadedShare(input: MemoryPlanInput, nGpuLayers: number): number {
+  if (input.backend === 'cpu' || !(nGpuLayers > 0)) {
+    return 0;
+  }
+  const layers = layerCount(input);
+  return layers === undefined ? 1 : Math.min(nGpuLayers, layers) / layers;
+}
+
+function planKvBytes(input: MemoryPlanInput, state: PlanState): number {
+  const metadata = input.metadata;
+  if (!metadata || !isValidGGUFMetadata(metadata)) {
+    return 0;
+  }
+  const settings = {
+    n_ctx: state.nCtx,
+    n_batch: input.nBatch ?? 512,
+    n_ubatch: input.nUbatch ?? 512,
+  } as ContextInitParams;
+  return (
+    kvBytes(metadata, settings, state.kvType, state.kvTypeV) +
+    recurrentStateBytes(metadata)
+  );
+}
+
+function peakTerms(input: MemoryPlanInput, state: PlanState) {
+  const share = offloadedShare(input, state.nGpuLayers);
+  return {
+    weights: input.weightsBytes,
+    kvCache: planKvBytes(input, state),
+    // With mmap on, the pages the CPU backend reads to repack stay mapped
+    // beside the repacked copy until load ends.
+    mmapRepack:
+      state.useMmap && input.repack ? input.weightsBytes * (1 - share) : 0,
+    offload: input.weightsBytes * share * OFFLOAD_WEIGHT_OVERHEAD,
+    scratch:
+      BACKEND_SCRATCH_BYTES.cpu +
+      (share > 0 ? BACKEND_SCRATCH_BYTES[input.backend] : 0),
+    mmproj: input.mmprojBytes ?? 0,
+    draft: input.draftBytes ?? 0,
+    embedding: input.embeddingBytes ?? 0,
+    speech: (input.sttBytes ?? 0) + (input.ttsBytes ?? 0),
+    reserve: Math.max(
+      input.lowMemThresholdBytes ?? 0,
+      PLAN_RESERVE_FLOOR_BYTES,
+    ),
+  };
+}
+
+function initialPlanState(input: MemoryPlanInput): PlanState {
+  const layers = layerCount(input);
+  return {
+    nCtx: input.nCtx,
+    kvType: input.kvType,
+    kvTypeV: input.kvTypeV ?? input.kvType,
+    // 99 means "every layer": count the real number so halving means something.
+    nGpuLayers:
+      layers !== undefined
+        ? Math.min(input.nGpuLayers, layers)
+        : input.nGpuLayers,
+    useMmap: input.useMmap,
+  };
+}
+
+/** Each term of a load's peak resident memory as set, in bytes. */
+export const planPeakTerms = (input: MemoryPlanInput) =>
+  peakTerms(input, initialPlanState(input));
+
+const peakOf = (input: MemoryPlanInput, state: PlanState) =>
+  Object.values(peakTerms(input, state)).reduce((a, b) => a + b, 0);
+
+const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
+
+/**
+ * Decide before a load whether it fits `budgetBytes`: admit it as is, shrink
+ * it (halve the context down to 2048, then a q8_0 KV cache on the CPU, then
+ * fewer GPU layers, then mmap off), or reject it with a plain reason. Each
+ * step is taken only while the load does not fit and only when it lowers the
+ * peak. Once it fits, earlier cuts are given back, latest first, while it
+ * still fits: a load that only needed mmap off keeps its context and KV type.
+ */
+export function planLoad(input: MemoryPlanInput): MemoryVerdict {
+  const start = initialPlanState(input);
+  const state = {...start};
+  const startPeak = peakOf(input, state);
+  if (startPeak <= input.budgetBytes) {
+    return {kind: 'admit', peakBytes: startPeak};
+  }
+
+  let peak = startPeak;
+  const fits = () => peak <= input.budgetBytes;
+  const tryStep = (next: Partial<PlanState>) => {
+    const candidate = {...state, ...next};
+    const candidatePeak = peakOf(input, candidate);
+    if (candidatePeak >= peak) {
+      return false;
+    }
+    Object.assign(state, candidate);
+    peak = candidatePeak;
+    return true;
+  };
+
+  while (!fits() && state.nCtx > PLAN_MIN_CTX) {
+    if (!tryStep({nCtx: Math.max(PLAN_MIN_CTX, Math.floor(state.nCtx / 2))})) {
+      break;
+    }
+  }
+
+  const onCpu = input.backend === 'cpu' || state.nGpuLayers === 0;
+  if (!fits() && onCpu && state.kvType.toLowerCase() === CacheType.F16) {
+    tryStep({
+      kvType: CacheType.Q8_0,
+      kvTypeV:
+        input.flashAttn === 'on' &&
+        state.kvTypeV.toLowerCase() === CacheType.F16
+          ? CacheType.Q8_0
+          : state.kvTypeV,
+    });
+  }
+
+  while (!fits() && input.backend !== 'cpu' && state.nGpuLayers > 0) {
+    if (!tryStep({nGpuLayers: Math.floor(state.nGpuLayers / 2)})) {
+      break;
+    }
+  }
+
+  if (!fits() && state.useMmap && input.repack) {
+    tryStep({useMmap: false});
+  }
+
+  if (!fits()) {
+    return {
+      kind: 'reject',
+      peakBytes: peak,
+      budgetBytes: input.budgetBytes,
+      reason:
+        `Needs about ${gb(peak)} at its smallest settings ` +
+        `(context ${state.nCtx}), but only ${gb(input.budgetBytes)} is available.`,
+    };
+  }
+
+  const giveBack = (next: Partial<PlanState>) => {
+    const candidate = {...state, ...next};
+    const candidatePeak = peakOf(input, candidate);
+    if (candidatePeak > input.budgetBytes) {
+      return false;
+    }
+    Object.assign(state, candidate);
+    peak = candidatePeak;
+    return true;
+  };
+  if (state.useMmap !== start.useMmap) {
+    giveBack({useMmap: start.useMmap});
+  }
+  while (
+    state.nGpuLayers < start.nGpuLayers &&
+    giveBack({
+      nGpuLayers: Math.min(start.nGpuLayers, state.nGpuLayers * 2 || 1),
+    })
+  ) {}
+  if (state.kvType !== start.kvType) {
+    giveBack({kvType: start.kvType, kvTypeV: start.kvTypeV});
+  }
+  while (
+    state.nCtx < start.nCtx &&
+    giveBack({nCtx: Math.min(start.nCtx, state.nCtx * 2)})
+  ) {}
+
+  const changes: MemoryChange[] = [];
+  if (state.nCtx !== start.nCtx) {
+    changes.push({field: 'ctx', from: start.nCtx, to: state.nCtx});
+  }
+  if (state.kvType !== start.kvType) {
+    changes.push({field: 'kvType', from: start.kvType, to: state.kvType});
+  }
+  if (state.nGpuLayers !== start.nGpuLayers) {
+    changes.push({
+      field: 'nGpuLayers',
+      from: input.nGpuLayers,
+      to: state.nGpuLayers,
+    });
+  }
+  if (state.useMmap !== start.useMmap) {
+    changes.push({field: 'useMmap', from: start.useMmap, to: state.useMmap});
+  }
+  return {kind: 'downgrade', peakBytes: peak, changes};
+}
+
+/**
+ * Init params with a downgrade's changes applied. A q8_0 KV type changes the
+ * V cache too only when flash attention is on (llama.cpp refuses a quantized
+ * V cache without it); a smaller context re-clamps the batch sizes.
+ */
+export function applyMemoryChanges<
+  P extends {
+    n_ctx?: number;
+    n_batch?: number;
+    n_ubatch?: number;
+    cache_type_k?: string;
+    cache_type_v?: string;
+    flash_attn_type?: string;
+    n_gpu_layers?: number;
+    use_mmap?: boolean;
+  },
+>(params: P, changes: MemoryChange[]): P {
+  const next = {...params};
+  for (const change of changes) {
+    switch (change.field) {
+      case 'ctx':
+        next.n_ctx = change.to;
+        if (next.n_batch !== undefined) {
+          next.n_batch = Math.min(next.n_batch, change.to);
+        }
+        if (next.n_ubatch !== undefined) {
+          next.n_ubatch = Math.min(
+            next.n_ubatch,
+            next.n_batch ?? change.to,
+            change.to,
+          );
+        }
+        break;
+      case 'kvType':
+        next.cache_type_k = change.to;
+        if (
+          next.flash_attn_type === 'on' &&
+          (next.cache_type_v ?? CacheType.F16).toLowerCase() === CacheType.F16
+        ) {
+          next.cache_type_v = change.to;
+        }
+        break;
+      case 'nGpuLayers':
+        next.n_gpu_layers = change.to;
+        break;
+      case 'useMmap':
+        next.use_mmap = change.to;
+        break;
+    }
+  }
+  return next;
+}

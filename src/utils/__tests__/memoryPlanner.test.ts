@@ -1,0 +1,306 @@
+import {
+  applyMemoryChanges,
+  BACKEND_SCRATCH_BYTES,
+  MemoryPlanInput,
+  memoryBackendFor,
+  parseGGUFMetadata,
+  PLAN_MIN_CTX,
+  PLAN_RESERVE_FLOOR_BYTES,
+  planLoad,
+  planPeakTerms,
+} from '../memoryEstimator';
+import {GGUFMetadata} from '../types';
+import {ggufFileSize, ggufMetadata} from '../../../jest/fixtures/ggufMemory';
+
+const GB = 1e9;
+const MiB = 1024 * 1024;
+
+// Llama 3.1 8B's published header values; its Q4_K_M file is ~4.9 GB.
+const llama8b = parseGGUFMetadata({
+  'general.architecture': 'llama',
+  'llama.block_count': '32',
+  'llama.embedding_length': '4096',
+  'llama.attention.head_count': '32',
+  'llama.attention.head_count_kv': '8',
+  'llama.feed_forward_length': '14336',
+  'llama.vocab_size': '128256',
+}) as GGUFMetadata;
+
+const fixture = (name: Parameters<typeof ggufFileSize>[0]) => ({
+  weightsBytes: ggufFileSize(name),
+  metadata: parseGGUFMetadata(ggufMetadata(name)),
+});
+
+const models = {
+  '1B': fixture('gemma-3-1b-it-Q4_K_M'),
+  '4B': fixture('Qwen_Qwen3-4B-Q4_K_M'),
+  '8B': {weightsBytes: 4_920_734_016, metadata: llama8b},
+};
+
+const configs = {
+  // Android's default: mmap off, repack on, CPU.
+  cpu: {useMmap: false, repack: true, backend: 'cpu', nGpuLayers: 0},
+  'cpu+mmap': {useMmap: true, repack: true, backend: 'cpu', nGpuLayers: 0},
+  gpu: {useMmap: true, repack: false, backend: 'gpu', nGpuLayers: 99},
+} as const;
+
+const input = (
+  model: keyof typeof models,
+  nCtx: number,
+  budgetGb: number,
+  config: keyof typeof configs,
+  extra: Partial<MemoryPlanInput> = {},
+): MemoryPlanInput => ({
+  ...models[model],
+  nCtx,
+  kvType: 'f16',
+  ...configs[config],
+  budgetBytes: budgetGb * GB,
+  ...extra,
+});
+
+const sum = (terms: Record<string, number>) =>
+  Object.values(terms).reduce((a, b) => a + b, 0);
+
+describe('planLoad', () => {
+  describe.each(['1B', '4B', '8B'] as const)('%s', model => {
+    it.each([
+      // [ctx, budget GB, config, verdict, changes]
+      [4096, 8, 'cpu', 'admit', []],
+      [8192, 8, 'cpu', 'admit', []],
+      [4096, 12, 'cpu', 'admit', []],
+      [8192, 12, 'cpu', 'admit', []],
+      [4096, 12, 'cpu+mmap', 'admit', []],
+      [8192, 12, 'cpu+mmap', 'admit', []],
+      [4096, 8, 'gpu', 'admit', []],
+      [8192, 8, 'gpu', 'admit', []],
+      [4096, 12, 'gpu', 'admit', []],
+      [8192, 12, 'gpu', 'admit', []],
+    ] as const)(
+      'at %i ctx on %i GB with %s: %s',
+      (nCtx, budgetGb, config, kind, changes) => {
+        const verdict = planLoad(input(model, nCtx, budgetGb, config));
+
+        expect(verdict).toEqual({
+          kind,
+          peakBytes: sum(planPeakTerms(input(model, nCtx, budgetGb, config))),
+          ...(changes.length > 0 && {changes}),
+        });
+        expect(verdict.peakBytes).toBeLessThanOrEqual(budgetGb * GB);
+      },
+    );
+  });
+
+  it.each([
+    ['1B', 4096, 'admit', undefined],
+    ['1B', 8192, 'admit', undefined],
+    ['4B', 4096, 'admit', undefined],
+    ['4B', 8192, 'admit', undefined],
+    ['8B', 4096, 'downgrade', [{field: 'useMmap', from: true, to: false}]],
+    ['8B', 8192, 'downgrade', [{field: 'useMmap', from: true, to: false}]],
+  ] as const)(
+    '%s at %i ctx on 8 GB with mmap and repack both on: %s',
+    (model, nCtx, kind, changes) => {
+      const verdict = planLoad(input(model, nCtx, 8, 'cpu+mmap'));
+
+      expect(verdict.kind).toBe(kind);
+      expect(verdict.kind === 'downgrade' && verdict.changes).toEqual(
+        changes ?? false,
+      );
+      expect(verdict.peakBytes).toBeLessThanOrEqual(8 * GB);
+    },
+  );
+
+  it('counts mmap + repack as a second copy of the weights', () => {
+    const both = planPeakTerms(input('8B', 4096, 8, 'cpu+mmap'));
+    const mmapOnly = planPeakTerms(
+      input('8B', 4096, 8, 'cpu+mmap', {repack: false}),
+    );
+
+    expect(both.mmapRepack).toBe(models['8B'].weightsBytes);
+    expect(mmapOnly.mmapRepack).toBe(0);
+  });
+
+  it('grows the KV cache with the context and shrinks it with q8_0', () => {
+    const kv = (nCtx: number, kvType: string) =>
+      planPeakTerms(input('8B', nCtx, 8, 'cpu', {kvType})).kvCache;
+
+    // 32 layers x 8 KV heads x 128 dims x (K + V) x 2 bytes per token.
+    expect(kv(4096, 'f16')).toBe(4096 * 32 * 8 * 128 * 2 * 2);
+    expect(kv(8192, 'f16')).toBe(2 * kv(4096, 'f16'));
+    expect(kv(4096, 'q8_0')).toBeLessThan(kv(4096, 'f16') * 0.6);
+  });
+
+  it('adds the projector, draft, embedding and speech models', () => {
+    const base = planPeakTerms(input('1B', 4096, 8, 'cpu'));
+    const all = planPeakTerms(
+      input('1B', 4096, 8, 'cpu', {
+        mmprojBytes: 400 * MiB,
+        draftBytes: 100 * MiB,
+        embeddingBytes: 300 * MiB,
+        sttBytes: 200 * MiB,
+        ttsBytes: 350 * MiB,
+      }),
+    );
+
+    expect(sum(all) - sum(base)).toBe(1350 * MiB);
+  });
+
+  it('reserves the low-memory threshold, never under 600 MB', () => {
+    const reserve = (lowMemThresholdBytes?: number) =>
+      planPeakTerms(input('1B', 4096, 8, 'cpu', {lowMemThresholdBytes}))
+        .reserve;
+
+    expect(reserve(undefined)).toBe(PLAN_RESERVE_FLOOR_BYTES);
+    expect(reserve(200 * MiB)).toBe(600 * MiB);
+    expect(reserve(900 * MiB)).toBe(900 * MiB);
+  });
+
+  it('counts each backend its own scratch', () => {
+    expect(planPeakTerms(input('1B', 4096, 8, 'cpu')).scratch).toBe(
+      BACKEND_SCRATCH_BYTES.cpu,
+    );
+    expect(planPeakTerms(input('1B', 4096, 8, 'gpu')).scratch).toBe(
+      BACKEND_SCRATCH_BYTES.cpu + BACKEND_SCRATCH_BYTES.gpu,
+    );
+  });
+
+  describe('downgrade order', () => {
+    it('halves the context first and stops when it fits', () => {
+      expect(planLoad(input('4B', 8192, 4, 'cpu'))).toMatchObject({
+        kind: 'downgrade',
+        changes: [{field: 'ctx', from: 8192, to: 4096}],
+      });
+    });
+
+    it('takes the context to 2048, then a q8_0 KV cache on the CPU', () => {
+      expect(planLoad(input('4B', 8192, 6, 'cpu+mmap'))).toMatchObject({
+        kind: 'downgrade',
+        changes: [
+          {field: 'ctx', from: 8192, to: PLAN_MIN_CTX},
+          {field: 'kvType', from: 'f16', to: 'q8_0'},
+        ],
+      });
+    });
+
+    it('cuts GPU layers after the context, never touching the KV type', () => {
+      expect(planLoad(input('4B', 8192, 4, 'gpu'))).toEqual({
+        kind: 'downgrade',
+        peakBytes: expect.any(Number),
+        changes: [
+          {field: 'ctx', from: 8192, to: PLAN_MIN_CTX},
+          {field: 'nGpuLayers', from: 99, to: 4},
+        ],
+      });
+    });
+
+    it('turns mmap off last and gives back cuts it no longer needs', () => {
+      expect(planLoad(input('4B', 8192, 4, 'cpu+mmap'))).toMatchObject({
+        kind: 'downgrade',
+        changes: [
+          {field: 'ctx', from: 8192, to: 4096},
+          {field: 'useMmap', from: true, to: false},
+        ],
+      });
+    });
+
+    it('never raises a context already under the floor', () => {
+      const verdict = planLoad(input('8B', 1024, 6, 'cpu+mmap'));
+
+      expect(verdict.kind).toBe('downgrade');
+      expect(
+        verdict.kind === 'downgrade' &&
+          verdict.changes.some(change => change.field === 'ctx'),
+      ).toBe(false);
+    });
+  });
+
+  it('rejects with a plain reason when nothing fits', () => {
+    const verdict = planLoad(input('8B', 8192, 4, 'cpu+mmap'));
+
+    expect(verdict).toMatchObject({kind: 'reject', budgetBytes: 4 * GB});
+    expect(verdict.peakBytes).toBeGreaterThan(4 * GB);
+    expect(verdict.kind === 'reject' && verdict.reason).toMatch(
+      /4\.0 GB is available/,
+    );
+  });
+
+  it('without a header counts no KV cache and skips the context steps', () => {
+    const verdict = planLoad(
+      input('8B', 8192, 6, 'cpu+mmap', {metadata: undefined}),
+    );
+
+    expect(verdict).toMatchObject({
+      kind: 'downgrade',
+      changes: [{field: 'useMmap', from: true, to: false}],
+    });
+  });
+
+  it('rejects weights larger than the budget whatever the settings', () => {
+    expect(
+      planLoad(input('8B', 2048, 4, 'cpu', {metadata: undefined})).kind,
+    ).toBe('reject');
+  });
+});
+
+describe('applyMemoryChanges', () => {
+  const params = {
+    n_ctx: 8192,
+    n_batch: 4096,
+    n_ubatch: 512,
+    cache_type_k: 'f16',
+    cache_type_v: 'f16',
+    flash_attn_type: 'off',
+    n_gpu_layers: 99,
+    use_mmap: true,
+  };
+
+  it('applies every change and re-clamps the batch to the context', () => {
+    expect(
+      applyMemoryChanges(params, [
+        {field: 'ctx', from: 8192, to: 2048},
+        {field: 'kvType', from: 'f16', to: 'q8_0'},
+        {field: 'nGpuLayers', from: 99, to: 8},
+        {field: 'useMmap', from: true, to: false},
+      ]),
+    ).toEqual({
+      ...params,
+      n_ctx: 2048,
+      n_batch: 2048,
+      n_ubatch: 512,
+      cache_type_k: 'q8_0',
+      n_gpu_layers: 8,
+      use_mmap: false,
+    });
+  });
+
+  it('quantizes the V cache only with flash attention on', () => {
+    const change = [{field: 'kvType', from: 'f16', to: 'q8_0'}] as const;
+
+    expect(applyMemoryChanges(params, [...change]).cache_type_v).toBe('f16');
+    expect(
+      applyMemoryChanges({...params, flash_attn_type: 'on'}, [...change])
+        .cache_type_v,
+    ).toBe('q8_0');
+  });
+
+  it('leaves the params alone with no changes', () => {
+    expect(applyMemoryChanges(params, [])).toEqual(params);
+  });
+});
+
+describe('memoryBackendFor', () => {
+  it.each([
+    [['CPU'], 99, 'android', 'cpu'],
+    [undefined, 0, 'android', 'cpu'],
+    [undefined, 99, 'android', 'cpu'],
+    [undefined, 99, 'ios', 'gpu'],
+    [['Adreno (TM) 750'], 99, 'android', 'gpu'],
+    [['Adreno (TM) 750'], 0, 'android', 'cpu'],
+    [['HTP0'], 99, 'android', 'npu'],
+  ] as const)('%j with %i layers on %s is %s', (devices, layers, os, want) => {
+    expect(
+      memoryBackendFor(devices ? [...devices] : undefined, layers, os),
+    ).toBe(want);
+  });
+});

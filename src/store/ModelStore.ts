@@ -99,7 +99,9 @@ import {ErrorState, createErrorState} from '../utils/errors';
 import {chatSessionRepository} from '../repositories/ChatSessionRepository';
 import {
   checkNow,
+  need,
   proposeChat,
+  readTotalMemory,
   residentNow,
   withAdded,
 } from '../services/memory';
@@ -116,6 +118,7 @@ import {capsMatchBinding, samplerDefaultsFor} from '../utils/remoteCaps';
 import {resolveModelCaps} from '../utils/modelCaps';
 import type {CapabilityEnv, ModelCapabilityView} from '../utils/modelCaps';
 import {t} from '../locales';
+import {formatBytes} from '../utils/formatters';
 import {resolveUseMmap} from '../utils/memorySettings';
 import {vtrace} from '../utils/voiceTrace';
 import {
@@ -125,9 +128,14 @@ import {
 import NativeHardwareInfo from '../specs/NativeHardwareInfo';
 import {defaultFlashAttnType} from '../utils/flashAttnCompatibility';
 import {
+  applyMemoryChanges,
   getModelMemoryRequirement,
+  MemoryChange,
   MemoryEstimateSettings,
+  MemoryVerdict,
+  memoryBackendFor,
   needsGGUFMetadata,
+  planLoad,
   parseGGUFMetadata,
   stateCacheBudgetMb,
   tiedEmbeddingBytes,
@@ -2274,16 +2282,21 @@ class ModelStore {
     isMultimodalInit: boolean,
     projectionModel?: Model,
     draftModel?: Model,
+    memoryChanges: MemoryChange[] = [],
   ): Promise<boolean> => {
     let hasMemoryIssue = false;
     try {
       const target = await this.prepareMetadataForCheck(model);
+      const chat = proposeChat(target, {
+        projector: projectionModel,
+        draft: draftModel ?? null,
+      });
       const memory = await checkNow(
         withAdded(residentNow(), {
-          chat: proposeChat(target, {
-            projector: projectionModel,
-            draft: draftModel ?? null,
-          }),
+          chat:
+            memoryChanges.length > 0
+              ? {...chat, settings: this.plannedEstimateSettings(memoryChanges)}
+              : chat,
         }),
         'load',
       );
@@ -2336,6 +2349,89 @@ class ModelStore {
       ]);
     });
   };
+
+  /** The estimate settings with a memory plan's context and KV changes. */
+  private plannedEstimateSettings = (
+    changes: MemoryChange[],
+  ): MemoryEstimateSettings => {
+    const base = this.memoryEstimateSettings;
+    return {
+      ...base,
+      ...applyMemoryChanges(
+        {
+          n_ctx: base.n_ctx,
+          n_batch: base.n_batch,
+          n_ubatch: base.n_ubatch,
+          cache_type_k: base.cache_type_k,
+          cache_type_v: base.cache_type_v,
+          flash_attn_type: base.flash_attn_type,
+          n_gpu_layers: base.n_gpu_layers,
+        },
+        changes.filter(change => change.field !== 'useMmap'),
+      ),
+    } as MemoryEstimateSettings;
+  };
+
+  /**
+   * Plan the load against the device's total memory with the params it would
+   * use. Undefined (load as today) when memory or the params can't be read.
+   */
+  private planMemoryForLoad = async (
+    model: Model,
+    projectionModel?: Model,
+    draftConfig?: DraftConfig,
+  ): Promise<MemoryVerdict | undefined> => {
+    try {
+      const total = await readTotalMemory();
+      if (total.state !== 'read' || !(total.bytes > 0)) {
+        return undefined;
+      }
+      const target = await this.prepareMetadataForCheck(model);
+      const params = await this.getEffectiveContextInitParams(
+        await this.getModelFullPath(target),
+        draftConfig,
+      );
+      const nGpuLayers = params.n_gpu_layers ?? 0;
+      const tts = residentNow().tts;
+      return planLoad({
+        weightsBytes: target.size,
+        metadata: target.ggufMetadata,
+        nCtx: params.n_ctx ?? this.contextInitParams.n_ctx,
+        nBatch: params.n_batch,
+        nUbatch: params.n_ubatch,
+        kvType: params.cache_type_k ?? CacheType.F16,
+        kvTypeV: params.cache_type_v ?? CacheType.F16,
+        flashAttn: params.flash_attn_type,
+        nGpuLayers,
+        backend: memoryBackendFor(params.devices, nGpuLayers),
+        useMmap: params.use_mmap ?? true,
+        repack: Platform.OS === 'android' && !params.no_extra_bufts,
+        mmprojBytes: projectionModel?.size,
+        draftBytes: pairedDraftModel(draftConfig)?.size,
+        ttsBytes: tts ? need({tts}).needBytes : 0,
+        budgetBytes: total.bytes,
+      });
+    } catch (error) {
+      console.error('Memory plan failed:', error);
+      return undefined;
+    }
+  };
+
+  /** Tell the user why a load was refused; resolves once they dismiss it. */
+  private showMemoryReject = (
+    verdict: Extract<MemoryVerdict, {kind: 'reject'}>,
+  ) =>
+    new Promise<void>(resolve => {
+      Alert.alert(
+        uiStore.l10n.memory.alerts.memoryWarningTitle,
+        t(uiStore.l10n.memory.alerts.loadRejectedMessage, {
+          needed: formatBytes(verdict.peakBytes, 1),
+          available: formatBytes(verdict.budgetBytes, 1),
+        }),
+        [{text: uiStore.l10n.common.ok, onPress: () => resolve()}],
+        {cancelable: true, onDismiss: () => resolve()},
+      );
+    });
 
   /**
    * Take exclusive ownership of the native context for the e2e benchmark
@@ -2435,12 +2531,33 @@ class ModelStore {
 
       const draftConfig = await this.resolveDraftConfig(model);
 
+      // Admit, shrink or refuse the load before it can run the device out of
+      // memory. Admit (or no plan) keeps the settings as they are.
+      const plan = await this.planMemoryForLoad(
+        model,
+        projectionModel,
+        draftConfig,
+      );
+      if (plan?.kind === 'reject') {
+        console.warn(`[ModelStore] Load refused: ${plan.reason}`);
+        await this.showMemoryReject(plan);
+        throw new Error(`Model loading refused: ${plan.reason}`);
+      }
+      const memoryChanges = plan?.kind === 'downgrade' ? plan.changes : [];
+      if (memoryChanges.length > 0) {
+        console.log(
+          `[ModelStore] Memory plan for "${model.name}":`,
+          JSON.stringify(memoryChanges),
+        );
+      }
+
       // Check memory and get user confirmation if needed (no mutex - UI interaction)
       const shouldProceed = await this.checkMemoryAndConfirm(
         model,
         isMultimodalInit,
         projectionModel,
         pairedDraftModel(draftConfig),
+        memoryChanges,
       );
 
       if (!shouldProceed) {
@@ -2499,6 +2616,7 @@ class ModelStore {
           isMultimodalInit,
           projectionModel,
           draftConfig,
+          memoryChanges,
         );
       });
 
@@ -2529,6 +2647,7 @@ class ModelStore {
     isMultimodalInit: boolean = false,
     projectionModel?: Model,
     draftConfig?: DraftConfig,
+    memoryChanges: MemoryChange[] = [],
   ): Promise<LlamaContext> {
     const filePath = await this.getModelFullPath(model);
     if (!filePath) {
@@ -2542,9 +2661,9 @@ class ModelStore {
 
     // Get all effective initialization settings BEFORE try block
     // so they're available for error reporting if initialization fails
-    const effectiveSettings = await this.getEffectiveContextInitParams(
-      filePath,
-      draftConfig,
+    const effectiveSettings = applyMemoryChanges(
+      await this.getEffectiveContextInitParams(filePath, draftConfig),
+      memoryChanges,
     );
 
     try {
@@ -2582,7 +2701,7 @@ class ModelStore {
             use_gpu: !this.contextInitParams.no_gpu_devices,
             image_max_tokens: Math.min(
               this.contextInitParams.image_max_tokens ?? 512,
-              this.contextInitParams.n_ctx,
+              effectiveSettings.n_ctx ?? this.contextInitParams.n_ctx,
             ),
           });
 
@@ -2621,7 +2740,9 @@ class ModelStore {
         const loadedBytes = getModelMemoryRequirement(
           model,
           projectionModel,
-          this.memoryEstimateSettings,
+          memoryChanges.length > 0
+            ? this.plannedEstimateSettings(memoryChanges)
+            : this.memoryEstimateSettings,
           pairedDraftModel(draftConfig),
         );
         runInAction(() => {
