@@ -10,6 +10,11 @@ import {
 } from '../../../jest/fixtures/models';
 
 import {useChatSession} from '../useChatSession';
+import {
+  DEFAULT_THINKING_BUDGET_TOKENS,
+  THINKING_BUDGET_MESSAGE,
+} from '../../services/templates';
+import {ModelOrigin} from '../../utils/types';
 
 import {chatSessionStore, modelStore, palStore, serverStore} from '../../store';
 
@@ -183,6 +188,49 @@ describe('useChatSession reasoning wire (local)', () => {
     // No client-side reasoning-display suppression is added to the params.
     expect(captured.current).not.toHaveProperty('strip_reasoning');
     expect(captured.current.reasoning_format).toBe('auto');
+  });
+});
+
+describe('useChatSession thinking budget (local)', () => {
+  it('caps thinking at the default budget when thinking is on', async () => {
+    setSettings({enable_thinking: true});
+    const captured = captureCompletionParams();
+    await send();
+    expect(captured.current.thinking_budget_tokens).toBe(
+      DEFAULT_THINKING_BUDGET_TOKENS,
+    );
+    expect(captured.current.thinking_budget_message).toBe(
+      THINKING_BUDGET_MESSAGE,
+    );
+  });
+
+  it('keeps a budget the session already set', async () => {
+    setSettings({enable_thinking: true, thinking_budget_tokens: 512});
+    const captured = captureCompletionParams();
+    await send();
+    expect(captured.current.thinking_budget_tokens).toBe(512);
+  });
+
+  it('sends no budget when thinking is off', async () => {
+    setSettings({enable_thinking: false, thinking_budget_tokens: 512});
+    const captured = captureCompletionParams();
+    await send();
+    expect(captured.current).not.toHaveProperty('thinking_budget_tokens');
+    expect(captured.current).not.toHaveProperty('thinking_budget_message');
+  });
+
+  it('sends no budget to a remote model', async () => {
+    setSettings({enable_thinking: true});
+    const model = {
+      ...(modelsList as any)[0],
+      id: 'remote-1',
+      origin: ModelOrigin.REMOTE,
+    };
+    modelStore.models = [model] as any;
+    modelStore.activeModelId = model.id;
+    const captured = captureCompletionParams();
+    await send();
+    expect(captured.current).not.toHaveProperty('thinking_budget_tokens');
   });
 });
 

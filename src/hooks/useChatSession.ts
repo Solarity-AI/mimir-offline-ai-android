@@ -59,6 +59,7 @@ import {
   talentRegistry,
 } from '../services/talents';
 import type {ToolDefinition} from '../services/talents/types';
+import {withThinkingBudget} from '../services/templates';
 import {
   agentStateReducer,
   createTriggerMarkerCache,
@@ -226,6 +227,16 @@ const prepareCompletion = async ({
       reasoning_effort: reasoningEffort,
     };
   }
+  // Thinking budget: a local reply that has not closed its thinking block
+  // after the budget gets it closed and is asked for the answer (llama.rn
+  // enforces it natively). Remote engines never read these keys.
+  const budgetedParams =
+    modelStore.activeModel?.origin === ModelOrigin.REMOTE
+      ? cleanCompletionParams
+      : withThinkingBudget(
+          cleanCompletionParams,
+          isReasoningCapable && !!cleanCompletionParams.enable_thinking,
+        );
 
   // Create the empty AssistantTurn row in the store BEFORE the run
   // flips agentUiState.status to `preparing` so the active-vs-persisted
@@ -259,7 +270,7 @@ const prepareCompletion = async ({
     sessionId: chatSessionStore.activeSessionId!,
   };
 
-  return {cleanCompletionParams, messageInfo};
+  return {cleanCompletionParams: budgetedParams, messageInfo};
 };
 
 // Per-run TTS streaming state. The runner emits content/reasoning
