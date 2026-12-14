@@ -48,7 +48,7 @@ class DownloadMigrationTest {
     fun rowsSurviveTheUpgradeWithEmptyValidatorsAndNoPendingFailure() = runBlocking {
         val database = Room.databaseBuilder(context, DownloadDatabase::class.java, path.absolutePath)
             .setDriver(BundledSQLiteDriver())
-            .addMigrations(DownloadDatabase.MIGRATION_2_3)
+            .addMigrations(DownloadDatabase.MIGRATION_2_3, DownloadDatabase.MIGRATION_3_4)
             .build()
         val dao = database.downloadDao()
 
@@ -59,6 +59,7 @@ class DownloadMigrationTest {
         assertNull(inFlight.etag)
         assertEquals(0, inFlight.stalledRuns)
         assertEquals(false, inFlight.failureUnreported)
+        assertNull(inFlight.expectedSha256)
 
         val sameDestination = dao.byDestination("/models/b.gguf")
         assertEquals(listOf("newer", "older"), sameDestination.map { it.id })
@@ -66,6 +67,7 @@ class DownloadMigrationTest {
             assertNull(it.etag)
             assertEquals(0, it.stalledRuns)
             assertEquals(false, it.failureUnreported)
+            assertNull(it.expectedSha256)
         }
         database.close()
     }

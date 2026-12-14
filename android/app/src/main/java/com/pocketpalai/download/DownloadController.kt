@@ -24,6 +24,8 @@ class DownloadController(
         val priority: Int,
         val networkType: NetworkType,
         val progressIntervalMs: Long,
+        /** The file's SHA-256 when the caller knows it; checked before the file becomes loadable. */
+        val expectedSha256: String? = null,
     )
 
     suspend fun start(request: StartRequest): String = withContext(io) {
@@ -39,6 +41,7 @@ class DownloadController(
         if (reusable != null) {
             dao.setAuthToken(kept.id, request.authToken)
             if (deletePart) dao.resetResource(kept.id, request.url)
+            if (request.expectedSha256 != null) dao.setExpectedSha256(kept.id, request.expectedSha256)
         }
         rows.filter { it.id != kept.id && it.status in LIVE }.forEach { retire(it) }
         if (deletePart) {
@@ -126,6 +129,7 @@ class DownloadController(
             networkType = request.networkType,
             createdAt = clock(),
             authToken = request.authToken,
+            expectedSha256 = request.expectedSha256,
         ).also { dao.insertDownload(it) }
 
     private suspend fun retire(row: DownloadEntity) {

@@ -7,6 +7,8 @@ export interface DownloadConfig {
   networkType?: 'WIFI' | 'ANY';
   progressInterval?: number;
   priority?: number;
+  /** Expected SHA-256 (64 hex chars); the engine checks it before the file becomes loadable. */
+  sha256?: string;
 }
 
 export interface DownloadResponse {

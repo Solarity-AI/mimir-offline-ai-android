@@ -72,8 +72,47 @@ class DownloadControllerTest {
 
     private fun row(id: String) = runBlocking { dao.getDownload(id)!! }
 
-    private fun start(url: String = URL) = runBlocking {
-        controller.start(DownloadController.StartRequest(url, destination, "token", 0, NetworkType.ANY, 500))
+    private fun start(url: String = URL, sha256: String? = null) = runBlocking {
+        controller.start(DownloadController.StartRequest(url, destination, "token", 0, NetworkType.ANY, 500, sha256))
+    }
+
+    private fun insertWithHash(id: String, status: DownloadStatus, sha256: String) = runBlocking {
+        dao.insertDownload(downloadRow(id, destination, status, url = URL, expectedSha256 = sha256))
+    }
+
+    @Test
+    fun freshStartStoresTheExpectedHash() {
+        val id = start(sha256 = H1)
+
+        assertEquals(H1, row(id).expectedSha256)
+    }
+
+    @Test
+    fun reuseTakesTheNewExpectedHash() {
+        insertWithHash("failed", DownloadStatus.FAILED, H1)
+
+        val id = start(sha256 = H2)
+
+        assertEquals("failed", id)
+        assertEquals(H2, row(id).expectedSha256)
+    }
+
+    @Test
+    fun reuseOfTheSameUrlWithoutAHashKeepsTheKnownOne() {
+        insertWithHash("paused", DownloadStatus.PAUSED, H1)
+
+        start()
+
+        assertEquals(H1, row("paused").expectedSha256)
+    }
+
+    @Test
+    fun reuseWithAnotherUrlForgetsTheOldHash() {
+        insertWithHash("failed", DownloadStatus.FAILED, H1)
+
+        start(url = "$URL?revision=2")
+
+        assertNull(row("failed").expectedSha256)
     }
 
     @Test
@@ -345,5 +384,7 @@ class DownloadControllerTest {
     private companion object {
         const val URL = "https://huggingface.co/x/resolve/main/model.gguf"
         const val E1 = "\"etag-1\""
+        const val H1 = "1111111111111111111111111111111111111111111111111111111111111111"
+        const val H2 = "2222222222222222222222222222222222222222222222222222222222222222"
     }
 }

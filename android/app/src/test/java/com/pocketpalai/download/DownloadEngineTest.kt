@@ -30,6 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLPeerUnverifiedException
 
@@ -49,6 +50,7 @@ class DownloadEngineTest {
     private val destination by lazy { File(tmp.root, destinationName) }
     private val part by lazy { File(destination.path + DownloadEngine.PART_SUFFIX) }
     private val requests = mutableListOf<RecordedRequest>()
+    private var free = Long.MAX_VALUE
 
     @After
     fun tearDown() {
@@ -58,12 +60,10 @@ class DownloadEngineTest {
 
     private fun engine(
         client: OkHttpClient = DownloadEngine.sharedClient,
-        openPart: ((File, Boolean) -> java.io.OutputStream)? = null,
-    ) = if (openPart == null) {
-        DownloadEngine(dao, runs, client, now = { clock }, sleep = { clock += it })
-    } else {
-        DownloadEngine(dao, runs, client, now = { clock }, sleep = { clock += it }, openPart = openPart)
-    }
+        openPart: (File, Boolean) -> java.io.OutputStream = { file, append -> java.io.FileOutputStream(file, append) },
+    ) = DownloadEngine(
+        dao, runs, client, now = { clock }, sleep = { clock += it }, openPart = openPart, freeSpace = { free },
+    )
 
     private fun insert(
         id: String = ID,
@@ -72,11 +72,13 @@ class DownloadEngineTest {
         etag: String? = null,
         createdAt: Long = 1,
         stalledRuns: Int = 0,
+        sha256: String? = null,
     ) = runBlocking {
         dao.insertDownload(
             downloadRow(
                 id, destination.path, status, url = server.url(RESOLVE_PATH).toString(),
                 totalBytes = totalBytes, createdAt = createdAt, etag = etag, stalledRuns = stalledRuns,
+                expectedSha256 = sha256,
             )
         )
     }
@@ -87,23 +89,27 @@ class DownloadEngineTest {
         engine.run(ID, runs.register(ID), interval)
     }
 
-    private fun serve(vararg steps: (RecordedRequest) -> MockResponse, linkedSize: Int? = null) {
+    private fun serve(
+        vararg steps: (RecordedRequest) -> MockResponse,
+        linkedSize: Int? = null,
+        linkedEtag: String = quoted(sha(content)),
+    ) {
         val queue = ArrayDeque(steps.toList())
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = synchronized(queue) {
                 requests += request
-                if (linkedSize != null && request.path == RESOLVE_PATH) return resolveRedirect(linkedSize)
+                if (linkedSize != null && request.path == RESOLVE_PATH) return resolveRedirect(linkedSize, linkedEtag)
                 (if (queue.size > 1) queue.removeFirst() else queue.first())(request)
             }
         }
     }
 
-    private fun resolveRedirect(linkedSize: Int) = MockResponse()
+    private fun resolveRedirect(linkedSize: Int, linkedEtag: String = quoted(sha(content))) = MockResponse()
         .setResponseCode(302)
         .setHeader("content-type", "text/plain; charset=utf-8")
         .setHeader("location", CDN_PATH)
         .setHeader("x-linked-size", linkedSize)
-        .setHeader("x-linked-etag", HF_LINKED_ETAG)
+        .setHeader("x-linked-etag", linkedEtag)
         .setBody("Found. Redirecting to $CDN_PATH")
 
     private fun cdn(body: ByteArray = content) = MockResponse()
@@ -319,7 +325,7 @@ class DownloadEngineTest {
         val changed = content.copyOf(content.size + 1_000)
         insert(totalBytes = content.size.toLong(), etag = E1)
         writePart(100)
-        serve({ cdn(changed).setHeader("etag", E2) }, linkedSize = changed.size)
+        serve({ cdn(changed).setHeader("etag", E2) }, linkedSize = changed.size, linkedEtag = quoted(sha(changed)))
 
         assertEquals(Outcome.DONE, run())
 
@@ -846,6 +852,196 @@ class DownloadEngineTest {
         withTimeout(1_000) { runs.withDestinationLock(destination.path) {} }
     }
 
+    private fun assertFailedAndGone(error: String) {
+        assertEquals(DownloadStatus.FAILED, row().status)
+        assertEquals(error, row().error)
+        assertFalse(part.exists())
+        assertFalse(destination.exists())
+    }
+
+    private fun corrupted() = content.copyOf().also { it[200_000] = (it[200_000] + 1).toByte() }
+
+    @Test
+    fun matchingHashCommits() {
+        insert(sha256 = sha(content))
+        serve(honest())
+
+        assertEquals(Outcome.DONE, run())
+
+        assertCompleted()
+    }
+
+    @Test
+    fun expectedHashIsComparedWithoutCase() {
+        insert(sha256 = sha(content).uppercase())
+        serve(honest())
+
+        run()
+
+        assertCompleted()
+    }
+
+    @Test
+    fun wrongHashFailsAndDeletesThePart() {
+        insert(sha256 = sha(content))
+        serve(honest(body = corrupted()))
+
+        assertEquals(Outcome.DONE, run())
+
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+        assertEquals(0L, row().downloadedBytes)
+    }
+
+    @Test
+    fun hashCoversTheBytesFromBeforeAResume() {
+        insert(totalBytes = content.size.toLong(), etag = E1, sha256 = sha(content))
+        part.writeBytes(corrupted().copyOfRange(0, 250_000))
+        serve(honest())
+
+        run()
+
+        assertEquals("bytes=250000-", requests.single().getHeader("Range"))
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+    }
+
+    @Test
+    fun droppedBodyResumesAndPassesTheHash() {
+        insert(sha256 = sha(content))
+        serve({ honest()(it).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY) }, honest())
+
+        run()
+
+        assertTrue(requests.last().getHeader("Range")!!.matches(Regex("bytes=[1-9]\\d*-")))
+        assertCompleted()
+    }
+
+    @Test
+    fun malformedExpectedHashIsSkipped() {
+        insert(sha256 = "not-a-hash")
+        serve(honest())
+
+        run()
+
+        assertCompleted()
+    }
+
+    @Test
+    fun hfLinkedHashCatchesACorruptBodyOfTheRightSize() {
+        insert()
+        serve({ cdn(corrupted()) }, linkedSize = content.size)
+
+        run()
+
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+    }
+
+    @Test
+    fun hfLinkedHashReplacesAStaleExpectedHash() {
+        insert(sha256 = sha(content.reversedArray()))
+        serve({ cdn() }, linkedSize = content.size)
+
+        run()
+
+        assertCompleted()
+        assertEquals(sha(content), row().expectedSha256)
+    }
+
+    @Test
+    fun linkedEtagThatIsNotAHashIsIgnored() {
+        insert()
+        serve({ cdn() }, linkedSize = content.size, linkedEtag = E1)
+
+        run()
+
+        assertCompleted()
+        assertNull(row().expectedSha256)
+    }
+
+    @Test
+    fun fullLengthInPlaceFileWithAWrongHashIsDeleted() {
+        insert(status = DownloadStatus.RUNNING, totalBytes = content.size.toLong(), sha256 = sha(content))
+        destination.writeBytes(corrupted())
+
+        assertEquals(Outcome.DONE, run())
+
+        assertEquals(0, requests.size)
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+    }
+
+    @Test
+    fun fullLengthInPlaceFileWithoutTheMagicIsDeleted() {
+        insert(status = DownloadStatus.RUNNING, totalBytes = content.size.toLong())
+        destination.writeBytes(content.copyOf().also { "<htm".toByteArray().copyInto(it) })
+
+        run()
+
+        assertEquals(0, requests.size)
+        assertFailedAndGone(DownloadEngine.NOT_MODEL_ERROR)
+    }
+
+    @Test
+    fun insufficientSpaceFailsAFreshDownloadBeforeAnyWrite() {
+        free = DownloadChecks.requiredFreeBytes(content.size.toLong()) - 1
+        insert()
+        serve(honest())
+
+        assertEquals(Outcome.DONE, run())
+
+        assertEquals(1, requests.size)
+        assertFailedAndGone(DownloadChecks.noSpaceError(content.size.toLong(), free)!!)
+        assertTrue(row().error!!.startsWith(DownloadChecks.NO_SPACE_ERROR_PREFIX))
+        assertNull(row().etag)
+    }
+
+    @Test
+    fun insufficientSpaceOnResumeKeepsThePartAndItsValidators() {
+        free = 1_000
+        insert(totalBytes = content.size.toLong(), etag = E1)
+        writePart(100_000)
+        serve(honest())
+
+        run()
+
+        assertPartialKept(DownloadChecks.noSpaceError(content.size - 100_000L, free)!!)
+    }
+
+    @Test
+    fun spaceCheckCountsOnlyTheRemainingBytes() {
+        free = DownloadChecks.requiredFreeBytes(content.size - 100_000L)
+        insert(totalBytes = content.size.toLong(), etag = E1)
+        writePart(100_000)
+        serve(honest())
+
+        run()
+
+        assertEquals("bytes=100000-", requests.single().getHeader("Range"))
+        assertCompleted()
+    }
+
+    @Test
+    fun fullResponseOverAStalePartCountsThePartAsFreed() {
+        free = DownloadChecks.requiredFreeBytes(content.size.toLong()) - 50
+        insert(totalBytes = content.size.toLong(), etag = E1)
+        part.writeBytes(seed(100))
+        serve({ MockResponse().setBody(Buffer().write(content)).setHeader("ETag", E2) })
+
+        run()
+
+        assertCompleted()
+    }
+
+    @Test
+    fun unknownSizeSkipsTheSpaceCheck() {
+        free = 0
+        insert()
+        serve({ MockResponse().setChunkedBody(Buffer().write(content), 4096) })
+
+        run()
+
+        assertCompleted()
+        assertEquals(0L, row().totalBytes)
+    }
+
     @Test
     fun userStopFailsAndAwaitsTheUser() = runBlocking {
         insert()
@@ -898,6 +1094,10 @@ class DownloadEngineTest {
         const val RESOLVE_PATH = "/model.gguf"
         const val CDN_PATH = "/xet-bridge-us/69a591f0311144ce3c262890/d97438bd"
         const val HF_ETAG = "\"d97438bdfb705334a9ec568ec87f57f2d6929da2bccf7e61bab37ee002e75533\""
-        const val HF_LINKED_ETAG = "\"0bfe35afc9f05b7fac3fa04925e051ac7939a42a8a17ea11afc99701bea826cc\""
+
+        fun sha(bytes: ByteArray) =
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+        fun quoted(value: String) = "\"$value\""
     }
 }

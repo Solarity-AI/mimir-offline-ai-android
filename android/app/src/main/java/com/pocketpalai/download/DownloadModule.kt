@@ -71,6 +71,13 @@ class DownloadModule(reactContext: ReactApplicationContext) :
                     ?: DownloadWorker.DEFAULT_PROGRESS_INTERVAL
                 Log.d(TAG, "Progress interval: $progressInterval ms")
 
+                val expectedSha256 = if (config.hasKey("sha256")) {
+                    DownloadChecks.normalizeSha256(config.getString("sha256"))
+                } else {
+                    null
+                }
+                Log.d(TAG, "Expected SHA-256 known: ${expectedSha256 != null}")
+
                 val priority = if (config.hasKey("priority")) {
                     config.getInt("priority")
                 } else {
@@ -79,7 +86,9 @@ class DownloadModule(reactContext: ReactApplicationContext) :
                 Log.d(TAG, "Priority: $priority")
 
                 val downloadId = controller.start(
-                    DownloadController.StartRequest(url, destination, authToken, priority, networkType, progressInterval)
+                    DownloadController.StartRequest(
+                        url, destination, authToken, priority, networkType, progressInterval, expectedSha256,
+                    )
                 )
                 attach(downloadId)
 

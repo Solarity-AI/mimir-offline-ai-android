@@ -19,7 +19,8 @@ data class DownloadEntity(
     val authToken: String? = null,
     val etag: String? = null,
     val stalledRuns: Int = 0,
-    val failureUnreported: Boolean = false
+    val failureUnreported: Boolean = false,
+    val expectedSha256: String? = null,
 )
 
 enum class DownloadStatus {

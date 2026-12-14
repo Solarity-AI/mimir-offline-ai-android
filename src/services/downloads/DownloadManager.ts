@@ -20,6 +20,7 @@ import {ensureNotificationPermission} from '../../utils/androidPermission';
 import {excludeModelsFromBackup} from '../../utils/backupExclusion';
 import {NetworkError, SystemStopError} from '../../utils/errors';
 import {uiStore} from '../../store';
+import {t} from '../../locales';
 import NativeDownloadModule from '../../specs/NativeDownloadModule';
 import type {
   DownloadConfig,
@@ -57,7 +58,11 @@ const isHuggingFaceUrl = (url: string | undefined): boolean => {
 const ENGINE_NOT_MODEL_ERRORS = [
   'Downloaded data is not the model',
   'Downloaded file size does not match the expected size',
+  'Downloaded file does not match its SHA-256 checksum',
 ];
+
+const ENGINE_NO_SPACE_ERROR =
+  /^Not enough free space for the download: needs (\d+) MB, (\d+) MB free$/;
 
 const LEGACY_STOPPED_ERROR = 'Download stopped';
 // DownloadEngine.USER_STOPPED_ERROR: the user stopped the download from the
@@ -71,6 +76,17 @@ const androidDownloadError = (engineError: string): Error => {
   if (engineError === USER_STOPPED_ERROR) {
     return new Error(uiStore.l10n.errors.downloadStoppedByUser);
   }
+  const noSpace = ENGINE_NO_SPACE_ERROR.exec(engineError);
+  if (noSpace) {
+    const neededMb = Number(noSpace[1]);
+    const freeMb = Number(noSpace[2]);
+    return new Error(
+      t(uiStore.l10n.errors.downloadNotEnoughSpace, {
+        requiredMb: Math.max(neededMb - freeMb, 1),
+        freeMb,
+      }),
+    );
+  }
   if (engineError === LEGACY_STOPPED_ERROR) {
     return new SystemStopError(uiStore.l10n.errors.downloadStoppedBySystem);
   }
@@ -78,6 +94,20 @@ const androidDownloadError = (engineError: string): Error => {
 };
 
 const GGUF_MAGIC_BASE64 = 'R0dVRg==';
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/**
+ * The model file's SHA-256 when Hugging Face listed it: `lfs.oid` is the LFS
+ * SHA-256 (the top-level `oid` is a git SHA-1, never used). Undefined when unknown.
+ */
+export const expectedModelSha256 = (model: Model): string | undefined => {
+  const oid = model.hfModelFile?.lfs?.oid
+    ?.trim()
+    .toLowerCase()
+    .replace(/^sha256:/, '');
+  return oid && SHA256_HEX.test(oid) ? oid : undefined;
+};
 
 const isHtmlResponse = (headers: Record<string, string> | undefined) => {
   const contentType = Object.entries(headers ?? {}).find(
@@ -589,12 +619,14 @@ export class DownloadManager {
       };
 
       // Start the download first to get the download ID
+      const sha256 = expectedModelSha256(model);
       const config: DownloadConfig = {
         destination: destinationPath,
         networkType: 'ANY',
         priority: 1,
         progressInterval: 1000,
         ...(authToken ? {authToken} : {}),
+        ...(sha256 ? {sha256} : {}),
       };
       await ensureNotificationPermission();
       const response: DownloadResponse =
