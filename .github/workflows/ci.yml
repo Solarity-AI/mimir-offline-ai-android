@@ -42,5 +42,14 @@ jobs:
       - name: Typecheck
         run: yarn typecheck
 
+      # e2e/ is its own package (own lockfile, Node + WebdriverIO types), so
+      # the root typecheck skips it. It imports a few pure app modules, so app
+      # changes can break it too: check it on every pull request.
+      - name: Typecheck e2e
+        working-directory: e2e
+        run: |
+          yarn install --frozen-lockfile --prefer-offline
+          yarn typecheck
+
       - name: Unit tests
         run: yarn test --silent
