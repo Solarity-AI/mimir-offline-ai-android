@@ -69,7 +69,7 @@ platform :android do
 
     upload_to_play_store(
       track: "alpha",
-      package_name: "com.solarityai.pocketpalhardened",
+      package_name: "com.solarityai.mimir",
       # Passed explicitly, and must stay that way. supply otherwise takes the
       # bundle from lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH], which
       # only exists in the process that ran `gradle(task: "bundle")` — a
