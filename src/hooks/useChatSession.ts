@@ -110,6 +110,7 @@ const compactForSend = async ({
   systemPromptFragments,
   userMessage,
   tools,
+  jinja,
   deps,
 }: {
   rows: MessageType.Any[];
@@ -118,6 +119,7 @@ const compactForSend = async ({
   systemPromptFragments: string[];
   userMessage: ChatMessage;
   tools: ToolDefinition[];
+  jinja: boolean;
   deps: ContextCompactionDeps | undefined;
 }): Promise<CompactHistoryResult | undefined> => {
   const model = modelStore.activeModel;
@@ -153,8 +155,10 @@ const compactForSend = async ({
       summarize: createEngineSummarizer(deps.engine, {
         signal: deps.signal,
         stop: toJS(model.stopWords),
+        jinja,
       }),
       memory: deps.memory,
+      signal: deps.signal,
     });
     if (result.droppedNow > 0) {
       vtrace('context.compact', {
@@ -165,7 +169,9 @@ const compactForSend = async ({
     }
     return result;
   } catch (e) {
-    console.warn('[chat] context policy failed; sending full history', e);
+    if (!deps.signal.aborted) {
+      console.warn('[chat] context policy failed; sending full history', e);
+    }
     return undefined;
   }
 };
@@ -255,6 +261,7 @@ const prepareCompletion = async ({
     systemPromptFragments,
     userMessage,
     tools: sessionTools,
+    jinja: (sessionCompletionSettings as CompletionParams)?.jinja !== false,
     deps: compaction,
   });
   let chatMessages = compacted

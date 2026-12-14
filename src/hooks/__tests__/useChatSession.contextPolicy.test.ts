@@ -124,6 +124,19 @@ describe('useChatSession context policy', () => {
     expect(sent[1].role).toBe('user');
   });
 
+  it.each([true, false])(
+    'formats the summary like the reply (jinja %s)',
+    async jinja => {
+      (
+        chatSessionStore.getCurrentCompletionSettings as jest.Mock
+      ).mockResolvedValue({...mockDefaultCompletionParams, jinja});
+      rows = chatRows(12);
+      await send();
+      expect(replyCall().jinja).toBe(jinja);
+      expect(summaryCalls()[0].jinja).toBe(jinja);
+    },
+  );
+
   it('reuses the summary on the next send from the same hook', async () => {
     rows = chatRows(12);
     const hook = await send();

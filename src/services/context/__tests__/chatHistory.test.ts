@@ -2,6 +2,7 @@ import {convertToChatMessages, user, assistant} from '../../../utils/chat';
 import type {MessageType} from '../../../utils/types';
 
 import {
+  SUMMARY_THINKING_BUDGET_TOKENS,
   createEngineSummarizer,
   historyMessages,
   toHistoryEntries,
@@ -69,12 +70,30 @@ describe('createEngineSummarizer', () => {
     expect(reply).toBe('Short summary.');
     const params = (e.completion.mock.calls[0] as any[])[0];
     expect(params.n_predict).toBe(256);
+    expect(params.jinja).toBe(true);
     expect(params.enable_thinking).toBe(false);
+    // A template that thinks anyway still leaves room for the summary.
+    expect(params.thinking_budget_tokens).toBe(SUMMARY_THINKING_BUDGET_TOKENS);
+    expect(params.thinking_budget_tokens).toBeLessThan(256);
     expect(params.chat_template_kwargs).toEqual({enable_thinking: false});
     expect(params.tools).toBeUndefined();
     expect(params.stop).toEqual(['</s>']);
     expect(params.messages[1].content).toContain('Before.');
     expect(params.messages[1].content).toContain('User: hi');
+  });
+
+  it('returns only the parsed answer, never raw thinking', async () => {
+    const e = engine();
+    // A template that opened the block in the prompt: the raw text is
+    // thinking without an open tag, and there is no answer.
+    e.completion.mockResolvedValue({
+      text: 'still weighing what matters',
+      content: '',
+    });
+    const summarize = createEngineSummarizer(e as any);
+    expect(await summarize({transcript: 'User: hi', previousSummary: ''})).toBe(
+      '',
+    );
   });
 
   it('does not run once the send was stopped', async () => {

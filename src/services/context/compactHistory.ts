@@ -69,6 +69,11 @@ export interface CompactHistoryInput {
    */
   summarize?: (request: SummaryRequest) => Promise<string>;
   memory: CompactionMemory;
+  /**
+   * The send's stop signal. A stop during the summary throws and remembers
+   * nothing, so a stop tap never turns a summary into a silent drop.
+   */
+  signal?: AbortSignal;
 }
 
 export type CompactionAction = 'none' | 'reused' | 'summarized' | 'slid';
@@ -173,8 +178,14 @@ export async function compactHistory(
         action = 'summarized';
       }
     } catch (error) {
+      if (input.signal?.aborted) {
+        throw error;
+      }
       console.warn('[context] summary failed; dropping old turns', error);
     }
+  }
+  if (input.signal?.aborted) {
+    throw new Error('compaction aborted');
   }
 
   memory.set(sessionId, {

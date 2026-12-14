@@ -12,7 +12,12 @@ import type {ChatMessage, MessageType} from '../../utils/types';
 
 import type {HistoryEntry, SummaryRequest} from './compactHistory';
 import {DEFAULT_CONTEXT_POLICY} from './policy';
+import {withThinkingBudget} from '../templates';
+
 import {buildSummaryMessages} from './summary';
+
+/** Thinking a summary may take if the template thinks despite the hint. */
+export const SUMMARY_THINKING_BUDGET_TOKENS = 64;
 
 /**
  * Session rows (newest first, as the store keeps them) as history entries,
@@ -46,26 +51,35 @@ export function createEngineSummarizer(
     signal?: AbortSignal;
     stop?: string[];
     maxTokens?: number;
+    /** Format with the model's Jinja template, as the reply does. */
+    jinja?: boolean;
   } = {},
 ): (request: SummaryRequest) => Promise<string> {
   const {
     signal,
     stop,
     maxTokens = DEFAULT_CONTEXT_POLICY.summaryMaxTokens,
+    jinja = true,
   } = options;
   return async ({transcript, previousSummary}) => {
     if (signal?.aborted) {
       throw new Error('summary aborted');
     }
-    const params: ApiCompletionParams = {
-      messages: buildSummaryMessages(transcript, previousSummary),
-      n_predict: maxTokens,
-      temperature: 0.3,
-      enable_thinking: false,
-      reasoning_format: 'auto',
-      chat_template_kwargs: {enable_thinking: false},
-      ...(stop && stop.length > 0 ? {stop} : {}),
-    };
+    // Thinking off; a template that thinks anyway gets a small budget so the
+    // summary still fits in `maxTokens`.
+    const params = withThinkingBudget<ApiCompletionParams>(
+      {
+        messages: buildSummaryMessages(transcript, previousSummary),
+        n_predict: maxTokens,
+        temperature: 0.3,
+        jinja,
+        enable_thinking: false,
+        reasoning_format: 'auto',
+        chat_template_kwargs: {enable_thinking: false},
+        ...(stop && stop.length > 0 ? {stop} : {}),
+      },
+      SUMMARY_THINKING_BUDGET_TOKENS,
+    );
     const onAbort = () => {
       engine.stopCompletion().catch(() => {});
     };
@@ -75,7 +89,9 @@ export function createEngineSummarizer(
       if (signal?.aborted) {
         throw new Error('summary aborted');
       }
-      return result.content || result.text || '';
+      // Only the parsed answer: raw `text` can be thinking whose open tag
+      // was in the prompt. An empty answer means slide.
+      return result.content ?? '';
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }

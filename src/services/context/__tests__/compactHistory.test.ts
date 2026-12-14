@@ -135,6 +135,29 @@ describe('compactHistory', () => {
     expect(result.droppedNow).toBeGreaterThan(0);
   });
 
+  it('remembers nothing when the send is stopped during the summary', async () => {
+    const controller = new AbortController();
+    const memory: CompactionMemory = new Map();
+    const counter = createTokenCounter();
+    const user: ChatMessage = {role: 'user', content: 'next'};
+    await expect(
+      compactHistory({
+        sessionId: 's1',
+        entries: history(12),
+        fixedTokens: await fixedTokensFor(counter, user),
+        nCtx: 2048,
+        counter,
+        memory,
+        signal: controller.signal,
+        summarize: async () => {
+          controller.abort();
+          throw new Error('summary aborted');
+        },
+      }),
+    ).rejects.toThrow();
+    expect(memory.size).toBe(0);
+  });
+
   it('slides when the summary comes back empty or only thinking', async () => {
     const result = await run(history(12), {
       summarize: async () => '<think>hmm</think>  ',
