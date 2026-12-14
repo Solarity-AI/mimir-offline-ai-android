@@ -82,7 +82,6 @@ module.exports = {
       '<rootDir>/__mocks__/external/react-native-vision-camera.ts',
     'react-native-code-highlighter':
       '<rootDir>/__mocks__/external/react-native-code-highlighter.js',
-    '@env': '<rootDir>/__mocks__/external/@env.js',
     '@gorhom/bottom-sheet':
       '<rootDir>/__mocks__/external/@gorhom/bottom-sheet.js',
     '^@pocketpalai/react-native-speech$':

@@ -1,15 +1,3 @@
-const APP_CONFIG_KEYS = [
-  'SUPABASE_URL',
-  'SUPABASE_ANON_KEY',
-  'PALSHUB_API_BASE_URL',
-  'APP_URL',
-  'ENABLE_PALSHUB_INTEGRATION',
-  'ENABLE_AUTHENTICATION',
-  'ENABLE_OFFLINE_MODE',
-  'GOOGLE_IOS_CLIENT_ID',
-  'GOOGLE_WEB_CLIENT_ID',
-];
-
 module.exports = function (api) {
   const cacheKey = api.cache.using(() => {
     const envName =
@@ -30,10 +18,6 @@ module.exports = function (api) {
     plugins: [
       ...(!isTest
         ? [
-            [
-              'module:react-native-dotenv',
-              {moduleName: '@env', allowlist: APP_CONFIG_KEYS},
-            ],
             [
               'transform-define',
               {
@@ -57,5 +41,3 @@ module.exports = function (api) {
     ],
   };
 };
-
-module.exports.APP_CONFIG_KEYS = APP_CONFIG_KEYS;
