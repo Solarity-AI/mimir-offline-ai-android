@@ -1,3 +1,4 @@
+import {hfRequestUrl} from '../../../../config/urls';
 import {Platform} from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
@@ -150,7 +151,7 @@ export class KokoroEngine implements NeuralEngine {
         const fromUrl =
           'url' in file ? file.url : `${KOKORO_MODEL_BASE_URL}/${file.urlPath}`;
         const result = await RNFS.downloadFile({
-          fromUrl,
+          fromUrl: hfRequestUrl(fromUrl),
           toFile: target,
           background: false,
           discretionary: false,

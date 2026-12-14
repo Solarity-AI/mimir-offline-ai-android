@@ -1,3 +1,4 @@
+import {hfRequestUrl} from '../../config/urls';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import {ttsRuntime} from './runtime';
@@ -43,7 +44,7 @@ const fetchIfMissing = async (
     });
     const result = await Promise.race([
       RNFS.downloadFile({
-        fromUrl: url,
+        fromUrl: hfRequestUrl(url),
         toFile: partPath,
         background: false,
         discretionary: false,

@@ -8,11 +8,13 @@ import {
   DownloadManager,
   DownloadCancelledError,
   expectedModelSha256,
+  isSameDownload,
 } from '../DownloadManager';
 import {ensureNotificationPermission} from '../../../utils/androidPermission';
 import * as utils from '../../../utils';
 import {NetworkError, SystemStopError} from '../../../utils/errors';
 import {l10n} from '../../../locales';
+import {setHfBaseUrl} from '../../../config/urls';
 
 jest.mock('../../../utils/androidPermission', () => ({
   ensureNotificationPermission: jest.fn().mockResolvedValue(undefined),
@@ -1002,6 +1004,111 @@ describe('DownloadManager', () => {
 
     const config = NativeModules.DownloadModule.startDownload.mock.calls[0][1];
     expect(config.authToken).toBeUndefined();
+  });
+
+  describe('Hugging Face mirror', () => {
+    const MIRROR = 'https://hf-mirror.example';
+    const mirrorUrl = 'https://hf-mirror.example/test/test-model-1';
+
+    beforeEach(() => {
+      setHfBaseUrl(MIRROR);
+    });
+
+    afterEach(() => {
+      setHfBaseUrl(null);
+    });
+
+    it('sends the Android download to the mirror without the HF token', async () => {
+      NativeModules.DownloadModule.startDownload.mockResolvedValue({
+        downloadId: 'download-mirror',
+      });
+
+      await downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+        'secret-token',
+      );
+
+      const [url, config] =
+        NativeModules.DownloadModule.startDownload.mock.calls[0];
+      expect(url).toBe(mirrorUrl);
+      expect(config.authToken).toBeUndefined();
+      expect(basicModel.downloadUrl).toBe(
+        'https://huggingface.co/test/test-model-1',
+      );
+    });
+
+    it('sends the iOS download to the mirror without the HF token', async () => {
+      (Platform as any).OS = 'ios';
+      const iosDownloadManager = new DownloadManager();
+      iosDownloadManager.setCallbacks({
+        onStart: jest.fn(),
+        onProgress: jest.fn(),
+        onComplete: jest.fn(),
+        onError: jest.fn(),
+      });
+      (RNFS.downloadFile as jest.Mock).mockReturnValue({
+        jobId: 1003,
+        promise: Promise.resolve({
+          statusCode: 200,
+          bytesWritten: basicModel.size,
+        }),
+      });
+
+      await iosDownloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+        'secret-token',
+      );
+
+      const options = (RNFS.downloadFile as jest.Mock).mock.calls[0][0];
+      expect(options.fromUrl).toBe(mirrorUrl);
+      expect(options.headers.Authorization).toBeUndefined();
+    });
+
+    it('reattaches a native download that holds the mirror URL', async () => {
+      NativeModules.DownloadModule.getActiveDownloads.mockResolvedValue([
+        {
+          id: 'download-mirror',
+          url: mirrorUrl,
+          destination: '/path/to/model.bin',
+          progress: 40,
+        },
+      ]);
+
+      await downloadManager.syncWithActiveDownloads([basicModel]);
+
+      expect(downloadManager.isDownloading('model-1')).toBe(true);
+    });
+
+    it('matches a download started on another base by its file path', () => {
+      const stored = 'https://huggingface.co/org/repo/resolve/main/a.gguf';
+      expect(isSameDownload(stored, stored)).toBe(true);
+      expect(
+        isSameDownload(
+          'https://hf-mirror.example/org/repo/resolve/main/a.gguf',
+          stored,
+        ),
+      ).toBe(true);
+      expect(
+        isSameDownload(
+          'https://old-mirror.example/hf/org/repo/resolve/main/a.gguf',
+          stored,
+        ),
+      ).toBe(true);
+      expect(
+        isSameDownload(
+          'https://hf-mirror.example/org/repo/resolve/main/b.gguf',
+          stored,
+        ),
+      ).toBe(false);
+      expect(
+        isSameDownload(
+          'https://hf-mirror.example/model.gguf',
+          'https://example.com/model.gguf',
+        ),
+      ).toBe(false);
+    });
   });
 
   describe('iOS backup exclusion', () => {

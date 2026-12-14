@@ -1,3 +1,4 @@
+import {hfRequestUrl} from '../../../../config/urls';
 import {Platform} from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
@@ -280,10 +281,8 @@ export class PhononEngine implements NeuralEngine {
   private async downloadIosManifest(): Promise<PhononPinnedFile[]> {
     const dest = this.getFilePath(PHONON_IOS_MANIFEST_FILENAME);
     const result = await RNFS.downloadFile({
-      fromUrl: hfUrl(
-        PHONON_IOS_REPO,
-        PHONON_IOS_REVISION,
-        PHONON_IOS_MANIFEST_PATH,
+      fromUrl: hfRequestUrl(
+        hfUrl(PHONON_IOS_REPO, PHONON_IOS_REVISION, PHONON_IOS_MANIFEST_PATH),
       ),
       toFile: dest,
       background: false,
@@ -314,7 +313,7 @@ export class PhononEngine implements NeuralEngine {
     onBytes: (bytesWritten: number) => void,
   ): Promise<void> {
     const result = await RNFS.downloadFile({
-      fromUrl: file.url,
+      fromUrl: hfRequestUrl(file.url),
       toFile: file.dest,
       background: false,
       discretionary: false,

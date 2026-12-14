@@ -1,5 +1,11 @@
 import axios from 'axios';
-import {fetchGGUFSpecs, fetchModelFilesDetails, fetchModels} from '../hf';
+import {
+  fetchGGUFSpecs,
+  fetchModelFilesDetails,
+  fetchModelInfo,
+  fetchModels,
+} from '../hf';
+import {setHfBaseUrl} from '../../config/urls';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -73,5 +79,105 @@ describe('fetchGGUFSpecs', () => {
 
     const result = await fetchGGUFSpecs('model1');
     expect(result).toEqual(mockSpecs);
+  });
+});
+
+describe('Hugging Face base URL and token', () => {
+  const MIRROR = 'https://hf-mirror.example';
+  const okFetch = () =>
+    (global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve([]),
+    }));
+  const fetchCall = () => (global.fetch as jest.Mock).mock.calls[0];
+  const axiosCall = () => mockedAxios.get.mock.calls[0];
+
+  beforeEach(() => {
+    mockedAxios.get.mockReset();
+    mockedAxios.get.mockResolvedValue({data: [], headers: {}});
+  });
+
+  afterEach(() => {
+    setHfBaseUrl(null);
+  });
+
+  it('sends every request and the token to huggingface.co by default', async () => {
+    okFetch();
+    await fetchModels({authToken: 'secret'});
+    await fetchModelInfo({repoId: 'org/repo', authToken: 'secret'});
+    await fetchModelFilesDetails('org/repo', 'secret');
+
+    const [searchUrl, searchConfig] = mockedAxios.get.mock.calls[0];
+    const [infoUrl, infoConfig] = mockedAxios.get.mock.calls[1];
+    const [treeUrl, treeInit] = fetchCall();
+    expect(searchUrl).toBe('https://huggingface.co/api/models');
+    expect(infoUrl).toBe('https://huggingface.co/api/models/org/repo');
+    expect(treeUrl).toBe(
+      'https://huggingface.co/api/models/org/repo/tree/main?recursive=true',
+    );
+    for (const headers of [
+      searchConfig!.headers,
+      infoConfig!.headers,
+      treeInit.headers,
+    ]) {
+      expect(headers.Authorization).toBe('Bearer secret');
+    }
+  });
+
+  it('sends search, file listing and specs to the mirror without the token', async () => {
+    setHfBaseUrl(MIRROR);
+    okFetch();
+
+    await fetchModels({authToken: 'secret'});
+    await fetchModelInfo({
+      repoId: 'org/repo',
+      revision: 'abc',
+      authToken: 'secret',
+    });
+    await fetchModelFilesDetails('org/repo', 'secret');
+    await fetchGGUFSpecs('org/repo', 'secret');
+
+    const [searchUrl, searchConfig] = mockedAxios.get.mock.calls[0];
+    const [infoUrl, infoConfig] = mockedAxios.get.mock.calls[1];
+    const [treeUrl, treeInit] = (global.fetch as jest.Mock).mock.calls[0];
+    const [specsUrl, specsInit] = (global.fetch as jest.Mock).mock.calls[1];
+    expect(searchUrl).toBe(`${MIRROR}/api/models`);
+    expect(infoUrl).toBe(`${MIRROR}/api/models/org/repo/revision/abc`);
+    expect(treeUrl).toBe(
+      `${MIRROR}/api/models/org/repo/tree/main?recursive=true`,
+    );
+    expect(specsUrl).toBe(`${MIRROR}/api/models/org/repo?expand[]=gguf`);
+    for (const headers of [
+      searchConfig!.headers,
+      infoConfig!.headers,
+      treeInit.headers,
+      specsInit.headers,
+    ]) {
+      expect(headers.Authorization).toBeUndefined();
+    }
+  });
+
+  it('keeps paging on the mirror when the next link names huggingface.co', async () => {
+    setHfBaseUrl(MIRROR);
+
+    await fetchModels({
+      nextPageUrl: 'https://huggingface.co/api/models?cursor=abc',
+      authToken: 'secret',
+    });
+
+    const [url, config] = axiosCall();
+    expect(url).toBe(`${MIRROR}/api/models?cursor=abc`);
+    expect(config!.headers!.Authorization).toBeUndefined();
+  });
+
+  it('never sends the token to a next link on another host', async () => {
+    await fetchModels({
+      nextPageUrl: 'https://evil.example/api/models?cursor=abc',
+      authToken: 'secret',
+    });
+
+    const [url, config] = axiosCall();
+    expect(url).toBe('https://evil.example/api/models?cursor=abc');
+    expect(config!.headers!.Authorization).toBeUndefined();
   });
 });

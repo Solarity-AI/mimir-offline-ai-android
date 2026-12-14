@@ -6,6 +6,7 @@ import {
   mockHFModelFiles1,
 } from '../../../jest/fixtures/models';
 import {hfStore} from '../../store/HFStore';
+import {getHfBaseUrl} from '../../config/urls';
 import {
   fetchGGUFSpecs,
   fetchModelFilesDetails,
@@ -277,6 +278,52 @@ describe('HFStore', () => {
 
       expect(fetchModelFilesDetails).toHaveBeenCalled();
       // Should not throw error
+    });
+  });
+
+  describe('setHfBaseUrl', () => {
+    afterEach(() => {
+      hfStore.setHfBaseUrl('');
+    });
+
+    it('defaults to huggingface.co', () => {
+      expect(hfStore.hfBaseUrl).toBe('https://huggingface.co');
+      expect(hfStore.isHfMirrorSet).toBe(false);
+      expect(getHfBaseUrl()).toBe('https://huggingface.co');
+    });
+
+    it('saves a valid mirror, applies it to requests and drops old results', () => {
+      hfStore.models = [mockHFModel1];
+      hfStore.nextPageLink = 'https://huggingface.co/api/models?cursor=1';
+
+      expect(hfStore.setHfBaseUrl(' https://hf-mirror.example/ ')).toBeNull();
+
+      expect(hfStore.hfBaseUrl).toBe('https://hf-mirror.example');
+      expect(hfStore.isHfMirrorSet).toBe(true);
+      expect(getHfBaseUrl()).toBe('https://hf-mirror.example');
+      expect(hfStore.models).toEqual([]);
+      expect(hfStore.nextPageLink).toBeNull();
+    });
+
+    it('refuses an unsafe URL and keeps the current base', () => {
+      hfStore.setHfBaseUrl('https://hf-mirror.example');
+
+      expect(hfStore.setHfBaseUrl('http://other.example')).toBe('notHttps');
+      expect(hfStore.setHfBaseUrl('https://me:pw@other.example')).toBe(
+        'credentials',
+      );
+      expect(hfStore.setHfBaseUrl('other.example')).toBe('invalid');
+      expect(hfStore.hfBaseUrl).toBe('https://hf-mirror.example');
+      expect(getHfBaseUrl()).toBe('https://hf-mirror.example');
+    });
+
+    it('restores huggingface.co when cleared', () => {
+      hfStore.setHfBaseUrl('https://hf-mirror.example');
+
+      expect(hfStore.setHfBaseUrl('')).toBeNull();
+
+      expect(hfStore.hfBaseUrl).toBe('https://huggingface.co');
+      expect(getHfBaseUrl()).toBe('https://huggingface.co');
     });
   });
 });

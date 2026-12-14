@@ -46,6 +46,7 @@ import {
   SearchProviderKeySheet,
   InputSlider,
 } from '../../components';
+import type {HfBaseUrlError} from '../../config/urls';
 import {LocalApiServerCard} from './LocalApiServerCard';
 
 import {useTheme} from '../../hooks';
@@ -117,6 +118,10 @@ export const SettingsScreen: React.FC = observer(() => {
   const draftModelMenu = useMenuAnchor();
   const searchProviderMenu = useMenuAnchor();
   const [showHfTokenDialog, setShowHfTokenDialog] = useState(false);
+  const [hfBaseUrlInput, setHfBaseUrlInput] = useState(hfStore.hfBaseUrl);
+  const [hfBaseUrlError, setHfBaseUrlError] = useState<HfBaseUrlError | null>(
+    null,
+  );
   const [showSearchKeySheet, setShowSearchKeySheet] = useState(false);
   const [gpuSupported, setGpuSupported] = useState(false);
   const [deviceOptions, setDeviceOptions] = useState<DeviceOption[]>([]);
@@ -183,6 +188,20 @@ export const SettingsScreen: React.FC = observer(() => {
       debouncedUpdateStore.cancel();
     };
   }, [debouncedUpdateStore]);
+
+  const saveHfBaseUrl = () => {
+    const error = hfStore.setHfBaseUrl(hfBaseUrlInput);
+    setHfBaseUrlError(error);
+    if (!error) {
+      setHfBaseUrlInput(hfStore.hfBaseUrl);
+    }
+  };
+
+  const hfBaseUrlErrorText: Record<HfBaseUrlError, string> = {
+    notHttps: l10n.settings.hfBaseUrlErrorNotHttps,
+    credentials: l10n.settings.hfBaseUrlErrorCredentials,
+    invalid: l10n.settings.hfBaseUrlErrorInvalid,
+  };
 
   const handleOutsidePress = () => {
     Keyboard.dismiss();
@@ -1579,6 +1598,40 @@ export const SettingsScreen: React.FC = observer(() => {
                     disabled={!hfStore.isTokenPresent}
                     onValueChange={value => hfStore.setUseHfToken(value)}
                   />
+                </View>
+
+                {/* Hugging Face base URL (official site or a mirror) */}
+                <Divider style={styles.divider} />
+                <View>
+                  <Text variant="titleMedium" style={styles.textLabel}>
+                    {l10n.settings.hfBaseUrlLabel}
+                  </Text>
+                  <TextInput
+                    testID="hf-base-url-input"
+                    style={[
+                      styles.textInput,
+                      hfBaseUrlError !== null && styles.invalidInput,
+                    ]}
+                    value={hfBaseUrlInput}
+                    onChangeText={text => {
+                      setHfBaseUrlInput(text);
+                      setHfBaseUrlError(null);
+                    }}
+                    onBlur={saveHfBaseUrl}
+                    onSubmitEditing={saveHfBaseUrl}
+                    placeholder={l10n.settings.hfBaseUrlPlaceholder}
+                    keyboardType="url"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  {hfBaseUrlError !== null && (
+                    <Text testID="hf-base-url-error" style={styles.errorText}>
+                      {hfBaseUrlErrorText[hfBaseUrlError]}
+                    </Text>
+                  )}
+                  <Text variant="labelSmall" style={styles.textDescription}>
+                    {l10n.settings.hfBaseUrlDescription}
+                  </Text>
                 </View>
               </View>
             </Card.Content>

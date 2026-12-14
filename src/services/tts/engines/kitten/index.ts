@@ -1,3 +1,4 @@
+import {hfRequestUrl} from '../../../../config/urls';
 import {Platform} from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
@@ -110,7 +111,7 @@ export class KittenEngine implements NeuralEngine {
         const file = allFiles[i]!;
         const target = this.getFilePath(file.name);
         const result = await RNFS.downloadFile({
-          fromUrl: file.url,
+          fromUrl: hfRequestUrl(file.url),
           toFile: target,
           background: false,
           discretionary: false,
