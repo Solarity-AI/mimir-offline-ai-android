@@ -15,7 +15,7 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -35,13 +35,16 @@ jobs:
     # The signing secrets live only in the `release` environment, which only
     # the main branch may deploy to.
     environment: release
+    # Only this job may write: it creates the tag and the release.
+    permissions:
+      contents: write
     timeout-minutes: 180
     env:
       ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'false'
       ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           clean: true
           # Dependency install and build scripts must not find a write token

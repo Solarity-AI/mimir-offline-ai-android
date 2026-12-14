@@ -865,6 +865,24 @@ class DownloadEngineTest {
     }
 
     @Test
+    fun userStopThenCancelledJobStillFails() = runBlocking {
+        insert()
+        serve({ throttled() })
+        val signal = runs.register(ID)
+        val job = launch(Dispatchers.Default) { engine().run(ID, signal, 0) }
+        awaitPartBytes()
+
+        // What DownloadJobService.onStopJob does for STOP_REASON_USER.
+        signal.stop(user = true)
+        job.cancelAndJoin()
+
+        assertTrue(signal.userStop)
+        assertEquals(DownloadStatus.FAILED, row().status)
+        assertEquals(DownloadEngine.USER_STOPPED_ERROR, row().error)
+        assertTrue(part.length() > 0)
+    }
+
+    @Test
     fun sharedClientWaitsSixtySecondsForData() {
         assertEquals(60_000, DownloadEngine.sharedClient.readTimeoutMillis)
     }

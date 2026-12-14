@@ -27,7 +27,10 @@ describe('release workflow', () => {
   });
 
   it('can only be started by hand', () => {
-    const on = release.slice(release.indexOf('\non:'), release.indexOf('\npermissions:'));
+    const on = release.slice(
+      release.indexOf('\non:'),
+      release.indexOf('\npermissions:'),
+    );
     expect(on).toMatch(/workflow_dispatch:/);
     expect(on).not.toMatch(/pull_request|push:|schedule:|workflow_run:/);
   });
@@ -36,7 +39,9 @@ describe('release workflow', () => {
     const write = release.indexOf('base64 --decode');
     expect(write).toBeGreaterThan(-1);
     expect(release.lastIndexOf('umask 077', write)).toBeGreaterThan(-1);
-    expect(release).toMatch(/if: always\(\)\n\s+run: \|\n\s+rm -f android\/app\/pocketpal-release-key\.keystore/);
+    expect(release).toMatch(
+      /if: always\(\)\n\s+run: \|\n\s+rm -f android\/app\/pocketpal-release-key\.keystore/,
+    );
   });
 
   it('is the only workflow that uses the release runner or release secrets', () => {
@@ -50,7 +55,10 @@ describe('release workflow', () => {
         name,
         usesSecret: false,
       });
-      expect({name, usesEnv: /^\s+environment:\s*release\b/m.test(text)}).toEqual({
+      expect({
+        name,
+        usesEnv: /^\s+environment:\s*release\b/m.test(text),
+      }).toEqual({
         name,
         usesEnv: false,
       });
@@ -63,11 +71,26 @@ describe('release workflow', () => {
       const checkouts = text.split('uses: actions/checkout@').slice(1);
       for (const step of checkouts) {
         const block = step.split(/\n\s+- (name|uses):/)[0];
-        expect({name, persists: !/persist-credentials: false/.test(block)}).toEqual({
+        expect({
+          name,
+          persists: !/persist-credentials: false/.test(block),
+        }).toEqual({
           name,
           persists: false,
         });
       }
+    }
+  });
+
+  it('pins every action to a full commit SHA', () => {
+    for (const name of workflowFiles()) {
+      const unpinned = read(name)
+        .split('\n')
+        .filter(line => /^\s+(- )?uses: /.test(line))
+        .filter(
+          line => !/uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40}(\s|$)/.test(line),
+        );
+      expect({name, unpinned}).toEqual({name, unpinned: []});
     }
   });
 });
