@@ -24,8 +24,11 @@ import {
   ServerConfig,
 } from '../../utils/types';
 import {getDisplayNameFromFilename} from '../../utils/formatters';
-import {getModelMemoryRequirement} from '../../utils/memoryEstimator';
-import {hasEnoughMemory} from '../../hooks/useMemoryCheck';
+import {
+  getModelMemoryRequirement,
+  parseGGUFMetadata,
+} from '../../utils/memoryEstimator';
+import {checkNow} from '../../services/memory';
 import NativeHardwareInfo from '../../specs/NativeHardwareInfo';
 import {
   basicModel,
@@ -2284,7 +2287,15 @@ describe('ModelStore', () => {
       }) as Model;
     const modelA = localModel('a');
     const modelB = localModel('b');
-    const hasEnoughMemoryMock = hasEnoughMemory as jest.Mock;
+    const checkNowMock = checkNow as jest.Mock;
+    const fitsCheck = {
+      kind: 'checked',
+      status: 'fits',
+      needBytes: 0,
+      fitBytes: 0,
+      totalBytes: 0,
+      rows: [],
+    };
     const getAvailableMemory =
       NativeHardwareInfo.getAvailableMemory as jest.Mock;
 
@@ -2298,9 +2309,7 @@ describe('ModelStore', () => {
     let availableMemoryImpl: ReturnType<
       typeof getAvailableMemory.getMockImplementation
     >;
-    let hasEnoughMemoryImpl: ReturnType<
-      typeof hasEnoughMemoryMock.getMockImplementation
-    >;
+    let checkNowImpl: ReturnType<typeof checkNowMock.getMockImplementation>;
     let calibration: {
       largestSuccessfulLoad: number | undefined;
       availableMemoryCeiling: number | undefined;
@@ -2367,7 +2376,7 @@ describe('ModelStore', () => {
       );
       await flushTicks();
       expect(modelStore.wasAutoReleased).toBe(false);
-      expect(hasEnoughMemoryMock).not.toHaveBeenCalled();
+      expect(checkNowMock).not.toHaveBeenCalled();
       expect(initLlama).not.toHaveBeenCalled();
       return handlers;
     };
@@ -2380,12 +2389,12 @@ describe('ModelStore', () => {
       initGate = undefined;
       openInitGate = () => {};
       availableMemoryImpl = getAvailableMemory.getMockImplementation();
-      hasEnoughMemoryImpl = hasEnoughMemoryMock.getMockImplementation();
+      checkNowImpl = checkNowMock.getMockImplementation();
       calibration = {
         largestSuccessfulLoad: modelStore.largestSuccessfulLoad,
         availableMemoryCeiling: modelStore.availableMemoryCeiling,
       };
-      hasEnoughMemoryMock.mockClear();
+      checkNowMock.mockClear();
       runInAction(() => {
         modelStore.useAutoRelease = true;
         modelStore.benchmarkActive = false;
@@ -2420,8 +2429,8 @@ describe('ModelStore', () => {
       openInitGate();
       releaseHeld();
       await drainMutex();
-      hasEnoughMemoryMock.mockReset();
-      hasEnoughMemoryMock.mockImplementation(hasEnoughMemoryImpl);
+      checkNowMock.mockReset();
+      checkNowMock.mockImplementation(checkNowImpl);
       getAvailableMemory.mockReset();
       getAvailableMemory.mockImplementation(availableMemoryImpl);
       (modelStore as any).contextOperationMutex = Promise.resolve();
@@ -2577,8 +2586,8 @@ describe('ModelStore', () => {
         modelStore.availableMemoryCeiling = req / 2;
       });
       getAvailableMemory.mockResolvedValueOnce(req * 2);
-      hasEnoughMemoryMock.mockImplementation(
-        jest.requireActual('../../hooks/useMemoryCheck').hasEnoughMemory,
+      checkNowMock.mockImplementation(
+        jest.requireActual('../../services/memory').checkNow,
       );
       alertSpy = jest
         .spyOn(Alert, 'alert')
@@ -2596,7 +2605,7 @@ describe('ModelStore', () => {
       await settle(...handlers);
 
       expect(alertSpy).not.toHaveBeenCalled();
-      expect(hasEnoughMemoryMock).toHaveBeenCalledTimes(1);
+      expect(checkNowMock).toHaveBeenCalledTimes(1);
       expect(events).toEqual(['release:a', `init:${modelA.fullPath}`]);
       expect(initLlama).toHaveBeenCalledTimes(1);
       expect(modelStore.wasAutoReleased).toBe(false);
@@ -2670,7 +2679,7 @@ describe('ModelStore', () => {
       await settle(...handlers, pick);
 
       expect(initLlama).not.toHaveBeenCalled();
-      expect(hasEnoughMemoryMock).not.toHaveBeenCalled();
+      expect(checkNowMock).not.toHaveBeenCalled();
       expect(modelStore.activeModelId).toBe(remote.id);
       expect(modelStore.activeRemoteBinding?.modelId).toBe(remote.id);
       expect(modelStore.wasAutoReleased).toBe(false);
@@ -2689,7 +2698,7 @@ describe('ModelStore', () => {
       await settle(...handlers, eject);
 
       expect(initLlama).not.toHaveBeenCalled();
-      expect(hasEnoughMemoryMock).not.toHaveBeenCalled();
+      expect(checkNowMock).not.toHaveBeenCalled();
       expect(modelStore.context).toBeUndefined();
       expect(modelStore.activeModelId).toBeUndefined();
       expect(modelStore.wasAutoReleased).toBe(false);
@@ -2697,17 +2706,17 @@ describe('ModelStore', () => {
     });
 
     it('eject while a manual load awaits its memory check cancels the load', async () => {
-      let answer: (enough: boolean) => void = () => {};
-      hasEnoughMemoryMock.mockImplementation(
+      let answer: () => void = () => {};
+      checkNowMock.mockImplementation(
         () =>
-          new Promise<boolean>(resolve => {
-            answer = resolve;
+          new Promise(resolve => {
+            answer = () => resolve(fitsCheck);
           }),
       );
       const load = modelStore.initContext(modelB);
-      await waitUntil(() => hasEnoughMemoryMock.mock.calls.length > 0);
+      await waitUntil(() => checkNowMock.mock.calls.length > 0);
       const eject = modelStore.manualReleaseContext();
-      answer(true);
+      answer();
       await settle(load, eject);
 
       expect(initLlama).not.toHaveBeenCalled();
@@ -2727,17 +2736,17 @@ describe('ModelStore', () => {
           {id: 'srv-1', name: 'LM Studio', url: 'http://localhost:1234'},
         ];
       });
-      let answer: (enough: boolean) => void = () => {};
-      hasEnoughMemoryMock.mockImplementation(
+      let answer: () => void = () => {};
+      checkNowMock.mockImplementation(
         () =>
-          new Promise<boolean>(resolve => {
-            answer = resolve;
+          new Promise(resolve => {
+            answer = () => resolve(fitsCheck);
           }),
       );
       const load = modelStore.initContext(modelB);
-      await waitUntil(() => hasEnoughMemoryMock.mock.calls.length > 0);
+      await waitUntil(() => checkNowMock.mock.calls.length > 0);
       await modelStore.selectModel(remote);
-      answer(true);
+      answer();
       await settle(load);
 
       expect(initLlama).not.toHaveBeenCalled();
@@ -5826,6 +5835,75 @@ describe('ModelStore', () => {
         modelStore.deviceTier = null;
       });
     });
+
+    it.each(['ios', 'android'])(
+      'on %s, records the estimate a reload of the same model re-checks against',
+      async os => {
+        const originalOS = Platform.OS;
+        const originalParams = modelStore.contextInitParams;
+        const {largestSuccessfulLoad, availableMemoryCeiling} = modelStore;
+        Object.defineProperty(Platform, 'OS', {
+          get: () => os,
+          configurable: true,
+        });
+        try {
+          const model = {
+            ...basicModel,
+            size: 2497280960,
+            ggufMetadata: parseGGUFMetadata({
+              'general.architecture': 'qwen3',
+              'qwen3.block_count': '36',
+              'qwen3.embedding_length': '2560',
+              'qwen3.feed_forward_length': '9728',
+              'qwen3.attention.head_count': '32',
+              'qwen3.attention.head_count_kv': '8',
+              'qwen3.attention.key_length': '128',
+              'qwen3.attention.value_length': '128',
+              'tokenizer.ggml.tokens.length': 151936,
+            }),
+          };
+          initLlamaMock.mockReset();
+          initLlamaMock.mockResolvedValue({
+            release: jest.fn(),
+          } as unknown as LlamaContext);
+          runInAction(() => {
+            modelStore.contextInitParams = {
+              ...modelStore.contextInitParams,
+              n_ctx: 4096,
+              flash_attn_type: undefined,
+            };
+            modelStore.largestSuccessfulLoad = undefined;
+            modelStore.availableMemoryCeiling = undefined;
+          });
+
+          await modelStore.initContext(model);
+
+          expect(modelStore.largestSuccessfulLoad).toBe(
+            getModelMemoryRequirement(model, undefined, {
+              ...modelStore.memoryEstimateSettings,
+              state_cache_budget_mb: 0,
+            }),
+          );
+          const memory = jest.requireActual('../../services/memory');
+          expect(
+            await memory.checkNow(
+              {chat: memory.proposeChat(model, {draft: null})},
+              'load',
+            ),
+          ).toMatchObject({kind: 'checked', status: 'fits'});
+        } finally {
+          Object.defineProperty(Platform, 'OS', {
+            get: () => originalOS,
+            configurable: true,
+          });
+          runInAction(() => {
+            modelStore.contextInitParams = originalParams;
+            modelStore.largestSuccessfulLoad = largestSuccessfulLoad;
+            modelStore.availableMemoryCeiling = availableMemoryCeiling;
+          });
+        }
+      },
+    );
 
     it('keeps the loaded model estimate, with checkpoints, until release', async () => {
       const model = {

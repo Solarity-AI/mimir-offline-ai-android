@@ -4,7 +4,8 @@ import {runInAction} from 'mobx';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import {createModel} from '../../../jest/fixtures/models';
-import {hasEnoughMemory} from '../../hooks/useMemoryCheck';
+import {checkNow} from '../../services/memory';
+import {GGUF_METADATA_VERSION} from '../../utils/memoryEstimator';
 import {isDraftOnlyModel, isDraftVerdictPending} from '../../utils/mtp';
 import {Model, ModelOrigin} from '../../utils/types';
 import {modelStore} from '..';
@@ -136,8 +137,9 @@ describe('draft-only GGUF after its header is read (real headers)', () => {
 
     await readHeader(model, mtpQwen35_4B);
 
-    expect(model.ggufMetadata).toEqual({
+    expect(model.ggufMetadata).toMatchObject({
       ...persistedDraftRecord.ggufMetadata,
+      n_vocab: mtpQwen35_4B.modelInfo['tokenizer.ggml.tokens.length'],
       has_trunk: false,
     });
   });
@@ -350,11 +352,19 @@ describe('loading a draft-only GGUF (real headers)', () => {
     await readHeader(chat, qwen35_08B);
     await readHeader(draft, mtpQwen35_4B);
     modelStore.models = [chat, draft];
-    let memoryChecked: ((hasMemory: boolean) => void) | undefined;
-    (hasEnoughMemory as jest.Mock).mockImplementationOnce(
+    let memoryChecked: (() => void) | undefined;
+    (checkNow as jest.Mock).mockImplementationOnce(
       () =>
-        new Promise<boolean>(resolve => {
-          memoryChecked = resolve;
+        new Promise(resolve => {
+          memoryChecked = () =>
+            resolve({
+              kind: 'checked',
+              status: 'fits',
+              needBytes: 0,
+              fitBytes: 0,
+              totalBytes: 0,
+              rows: [],
+            });
         }),
     );
 
@@ -364,7 +374,7 @@ describe('loading a draft-only GGUF (real headers)', () => {
     }
 
     await expect(modelStore.initContext(draft)).resolves.toBeNull();
-    memoryChecked(true);
+    memoryChecked();
     await chatLoad;
 
     expect(initLlama).toHaveBeenCalledTimes(1);
@@ -479,6 +489,8 @@ describe('a tensor-name read that fails (real headers)', () => {
 
   it('selects records whose header has not answered for the launch read', async () => {
     const unread = JSON.parse(JSON.stringify(persistedDraftRecord)) as Model;
+    // Stamped as the current parse, so only the draft verdict selects.
+    unread.ggufMetadata!.metadataVersion = GGUF_METADATA_VERSION;
     const decided = {
       ...unread,
       id: 'decided',

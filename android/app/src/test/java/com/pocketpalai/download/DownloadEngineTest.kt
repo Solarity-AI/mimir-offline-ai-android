@@ -814,13 +814,16 @@ class DownloadEngineTest {
     fun systemStopMidBodyRequeuesAndKeepsPart() = runBlocking {
         insert()
         serve({ throttled() })
-        val running = async(Dispatchers.Default) { engine().run(ID, runs.register(ID), 0) }
+        val signal = runs.register(ID)
+        val running = async(Dispatchers.Default) { engine().run(ID, signal, 0) }
         awaitPartBytes()
 
         runs.stop(ID)
 
         assertEquals(Outcome.RESCHEDULE, withTimeout(5_000) { running.await() })
+        assertFalse(signal.userStop)
         assertEquals(DownloadStatus.QUEUED, row().status)
+        assertNull(row().error)
         assertTrue(part.length() > 0)
     }
 
@@ -838,14 +841,13 @@ class DownloadEngineTest {
 
         assertTrue("took $elapsedMs ms", elapsedMs < 5_000)
         assertTrue(signal.stopped)
-        assertFalse(signal.userStop)
         assertEquals(DownloadStatus.QUEUED, row().status)
         assertTrue(part.length() > 0)
         withTimeout(1_000) { runs.withDestinationLock(destination.path) {} }
     }
 
     @Test
-    fun userStopFailsAndAwaitsReporting() = runBlocking {
+    fun userStopFailsAndAwaitsTheUser() = runBlocking {
         insert()
         serve({ throttled() })
         val signal = runs.register(ID)
@@ -856,10 +858,28 @@ class DownloadEngineTest {
 
         assertEquals(Outcome.DONE, withTimeout(5_000) { running.await() })
         assertEquals(DownloadStatus.FAILED, row().status)
-        assertEquals(DownloadEngine.STOPPED_ERROR, row().error)
+        assertEquals(DownloadEngine.USER_STOPPED_ERROR, row().error)
         assertTrue(row().failureUnreported)
         assertTrue(part.length() > 0)
         assertEquals(part.length(), row().downloadedBytes)
+    }
+
+    @Test
+    fun userStopThenCancelledJobStillFails() = runBlocking {
+        insert()
+        serve({ throttled() })
+        val signal = runs.register(ID)
+        val job = launch(Dispatchers.Default) { engine().run(ID, signal, 0) }
+        awaitPartBytes()
+
+        // What DownloadJobService.onStopJob does for STOP_REASON_USER.
+        signal.stop(user = true)
+        job.cancelAndJoin()
+
+        assertTrue(signal.userStop)
+        assertEquals(DownloadStatus.FAILED, row().status)
+        assertEquals(DownloadEngine.USER_STOPPED_ERROR, row().error)
+        assertTrue(part.length() > 0)
     }
 
     @Test

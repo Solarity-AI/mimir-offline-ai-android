@@ -1,5 +1,6 @@
 package com.pocketpal.download
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Call
@@ -10,6 +11,7 @@ class StopSignal {
     var stopped = false
         private set
 
+    /** True when the person using the phone stopped the run (not the system or the app). */
     @Volatile
     var userStop = false
         private set
@@ -17,11 +19,16 @@ class StopSignal {
     @Volatile
     var call: Call? = null
 
-    fun stop(user: Boolean) {
+    private val stopEvent = CompletableDeferred<Unit>()
+
+    fun stop(user: Boolean = false) {
         if (user) userStop = true
         stopped = true
+        stopEvent.complete(Unit)
         call?.cancel()
     }
+
+    suspend fun awaitStop() = stopEvent.await()
 }
 
 class DownloadRuns {
@@ -46,7 +53,7 @@ class DownloadRuns {
     }
 
     fun stop(downloadId: String) {
-        signals[downloadId]?.forEach { it.stop(user = false) }
+        signals[downloadId]?.forEach { it.stop() }
     }
 
     fun isActive(downloadId: String): Boolean = !signals[downloadId].isNullOrEmpty()

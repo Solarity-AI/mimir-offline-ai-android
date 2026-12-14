@@ -1,0 +1,63 @@
+name: Android build
+
+# Debug APK for arm64 phones plus the JVM unit tests, on the self-hosted runner.
+# Uses llama.rn's prebuilt native libraries (no Hexagon SDK on this runner).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'patches/**'
+      - 'package.json'
+      - 'yarn.lock'
+      - 'src/specs/**'
+      - 'index.js'
+      - '.github/workflows/android-build.yml'
+      - 'scripts/ci/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Android debug build and JVM tests
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, pocketpal-ci]
+    timeout-minutes: 90
+    env:
+      ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'false'
+      ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # No job step needs to push, so no token stays in .git/config.
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --prefer-offline
+
+      - name: Restore enriched-markdown native assets
+        run: INIT_CWD="$GITHUB_WORKSPACE" node node_modules/react-native-enriched-markdown/postinstall.mjs
+
+      - name: Write placeholder build config
+        run: scripts/ci/write-placeholder-config.sh
+
+      - name: Build the debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleProdDebug
+
+      - name: JVM unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon testProdDebugUnitTest
+
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: app-prod-debug-arm64
+          path: android/app/build/outputs/apk/prod/debug/*.apk
+          retention-days: 7

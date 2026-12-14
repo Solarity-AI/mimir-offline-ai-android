@@ -88,6 +88,10 @@ class DownloadJobService : JobService() {
 
         fun stopKind(reason: Int): StopKind = when (reason) {
             JobParameters.STOP_REASON_CANCELLED_BY_APP -> StopKind.APP
+            // The user stopped the app's work from the system UI (for example the
+            // task manager): keep the partial file, but never restart on our own.
+            // Xiaomi phones, whose battery saver cancels jobs about 10 s in, run
+            // downloads in DownloadForegroundService instead of this job.
             JobParameters.STOP_REASON_USER -> StopKind.USER
             else -> StopKind.SYSTEM
         }

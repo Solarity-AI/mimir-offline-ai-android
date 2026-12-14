@@ -8,6 +8,7 @@ import {user} from '../../../../jest/fixtures';
 import {l10n} from '../../../locales';
 import {UserContext} from '../../../utils';
 import {ChatInput} from '../ChatInput';
+import {Menu} from '../../Menu';
 import {render} from '../../../../jest/test-utils';
 import {
   asrStore,
@@ -849,12 +850,12 @@ describe('input', () => {
       expect(modelStore.disableAutoRelease).toHaveBeenCalledWith(
         'camera-photo',
       );
-      await waitFor(
-        () => {
-          expect(screen.queryByText(l10n.en.camera.takePhoto)).toBeNull();
-        },
-        {timeout: 3000},
-      );
+      // Check the menu's visible prop, not the item text: Paper's Menu keeps
+      // its items mounted until a 250 ms real-time hide animation ends, which
+      // can outlast any waitFor timeout on a busy CI machine.
+      await waitFor(() => {
+        expect(screen.UNSAFE_getByType(Menu).props.visible).toBe(false);
+      });
     });
 
     it('handles image library selection successfully', async () => {

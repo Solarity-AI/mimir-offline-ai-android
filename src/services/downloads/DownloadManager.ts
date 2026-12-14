@@ -18,7 +18,7 @@ import {
 } from '../../utils';
 import {ensureNotificationPermission} from '../../utils/androidPermission';
 import {excludeModelsFromBackup} from '../../utils/backupExclusion';
-import {NetworkError} from '../../utils/errors';
+import {NetworkError, SystemStopError} from '../../utils/errors';
 import {uiStore} from '../../store';
 import NativeDownloadModule from '../../specs/NativeDownloadModule';
 import type {
@@ -59,10 +59,23 @@ const ENGINE_NOT_MODEL_ERRORS = [
   'Downloaded file size does not match the expected size',
 ];
 
-const androidDownloadError = (engineError: string): Error =>
-  ENGINE_NOT_MODEL_ERRORS.includes(engineError)
-    ? new NetworkError(uiStore.l10n.errors.downloadNotTheModel)
-    : new Error(engineError);
+const LEGACY_STOPPED_ERROR = 'Download stopped';
+// DownloadEngine.USER_STOPPED_ERROR: the user stopped the download from the
+// system UI, so it waits for them to resume it.
+const USER_STOPPED_ERROR = 'Download stopped by the user';
+
+const androidDownloadError = (engineError: string): Error => {
+  if (ENGINE_NOT_MODEL_ERRORS.includes(engineError)) {
+    return new NetworkError(uiStore.l10n.errors.downloadNotTheModel);
+  }
+  if (engineError === USER_STOPPED_ERROR) {
+    return new Error(uiStore.l10n.errors.downloadStoppedByUser);
+  }
+  if (engineError === LEGACY_STOPPED_ERROR) {
+    return new SystemStopError(uiStore.l10n.errors.downloadStoppedBySystem);
+  }
+  return new Error(engineError);
+};
 
 const GGUF_MAGIC_BASE64 = 'R0dVRg==';
 

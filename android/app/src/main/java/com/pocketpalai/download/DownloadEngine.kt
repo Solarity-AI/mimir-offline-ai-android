@@ -68,7 +68,7 @@ class DownloadEngine(
                 }
                 withContext(NonCancellable) { finish(row, signal, end) }
             } catch (e: CancellationException) {
-                signal.stop(user = false)
+                signal.stop()
                 withContext(NonCancellable) {
                     finish(row, signal, loop.await().getOrNull() ?: End.Stopped)
                 }
@@ -90,8 +90,10 @@ class DownloadEngine(
                 dao.casStatus(id, RUNNING, DownloadStatus.CANCELLED)
                 Outcome.DONE
             }
+            // A stop the user asked for ends the run and waits for them to resume it;
+            // any other stop goes back to the queue and resumes on its own.
             End.Stopped -> if (signal.userStop) {
-                dao.fail(id, STOPPED_ERROR, keptBytes())
+                dao.fail(id, USER_STOPPED_ERROR, keptBytes())
                 Outcome.DONE
             } else if (dao.casStatus(id, RUNNING, DownloadStatus.QUEUED) == 1) {
                 Outcome.RESCHEDULE
@@ -379,7 +381,7 @@ class DownloadEngine(
     companion object {
         private const val TAG = "DownloadEngine"
         const val PART_SUFFIX = ".part"
-        const val STOPPED_ERROR = "Download stopped"
+        const val USER_STOPPED_ERROR = "Download stopped by the user"
         const val STALLED_ERROR = "Download stalled: no data received"
         const val REMOTE_CHANGED_ERROR = "Remote file changed during download"
         const val SIZE_MISMATCH_ERROR = "Downloaded file size does not match the expected size"
