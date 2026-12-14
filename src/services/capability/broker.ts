@@ -1,0 +1,170 @@
+import type {NativeBackendDeviceInfo} from 'llama.rn';
+
+import {LLAMARN_ERROR_PATTERNS} from '../../utils/llamaRnErrors';
+import type {GpuCapabilities} from '../../utils/deviceCapabilities';
+
+import {backendForDevices, buildLadder, rungsBelow} from './ladder';
+import type {Quarantine} from './quarantine';
+import {
+  BackendId,
+  BackendParams,
+  BackendPlan,
+  CapabilityReport,
+  QuarantineEntry,
+} from './types';
+
+// Runs one model load through the backend ladder. With nothing quarantined and
+// no init failure it calls `init` once with the caller's settings untouched and
+// makes no extra native calls, so a working load behaves exactly as before.
+
+export interface BrokerDeps {
+  platform: () => string;
+  discoverDevices: () => Promise<NativeBackendDeviceInfo[]>;
+  checkGpu: () => Promise<GpuCapabilities>;
+  fingerprint: () => Promise<string>;
+  quarantine: Quarantine;
+  now: () => number;
+}
+
+export interface BrokerModel {
+  /** File name, for the OpenCL weight-type check. */
+  filename: string;
+  /** Quarantine key: the SHA-256 when known (see `modelQuarantineKey`). */
+  key: string;
+}
+
+export interface BrokerResult<C, P> {
+  ctx: C;
+  /** The settings the context actually loaded with. */
+  params: P;
+  backend: BackendId;
+}
+
+/** A llama.rn init failure a different backend may get past. */
+export function isBackendInitError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return LLAMARN_ERROR_PATTERNS.modelLoad.test(message);
+}
+
+/** Quarantine key for a model: its SHA-256, or a stable id before hashing. */
+export function modelQuarantineKey(model: {
+  id: string;
+  size?: number;
+  hash?: string;
+}): string {
+  return model.hash ? model.hash : `id:${model.id}:${model.size ?? 0}`;
+}
+
+/** Read the backends the phone reports. Only called when a plan needs it. */
+export async function probeCapabilities(
+  deps: Pick<BrokerDeps, 'discoverDevices' | 'checkGpu'>,
+): Promise<CapabilityReport> {
+  const [devices, gpu] = await Promise.all([
+    deps.discoverDevices().catch(() => [] as NativeBackendDeviceInfo[]),
+    deps
+      .checkGpu()
+      .catch((): GpuCapabilities => ({isSupported: false, reason: 'unknown'})),
+  ]);
+  const hexagon = devices.find(
+    d => d.deviceName?.startsWith('HTP') && !/[*?]/.test(d.deviceName),
+  );
+  const opencl = devices.find(d => d.type === 'gpu');
+  return {
+    hexagonDevice: hexagon?.deviceName,
+    openclDevice: opencl?.deviceName,
+    gpu: {isSupported: gpu.isSupported, reason: gpu.reason},
+  };
+}
+
+async function safeFingerprint(deps: BrokerDeps): Promise<string> {
+  try {
+    return (await deps.fingerprint()) || 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Load with the user's resolved settings; on a typed llama.rn init error try
+ * each remaining backend down the ladder once, ending with CPU. A failed
+ * backend is quarantined only once a lower one loads, so a broken model file
+ * (which fails everywhere) never quarantines a working backend.
+ */
+export async function initWithFallback<P extends BackendParams, C>(args: {
+  params: P;
+  model: BrokerModel;
+  init: (params: P) => Promise<C>;
+  deps: BrokerDeps;
+}): Promise<BrokerResult<C, P>> {
+  const {params, model, init, deps} = args;
+  const preferred = backendForDevices(params.devices);
+
+  // iOS (Metal) and an Android CPU selection have nothing to fall back to.
+  if (deps.platform() !== 'android' || preferred === 'cpu') {
+    return {ctx: await init(params), params, backend: preferred};
+  }
+
+  const fingerprint = await safeFingerprint(deps);
+  const quarantined = await deps.quarantine.backendsFor(fingerprint, model.key);
+
+  let plan: BackendPlan | null = null;
+  const getPlan = async () => {
+    if (!plan) {
+      plan = buildLadder({
+        preferred,
+        request: {
+          nGpuLayers: params.n_gpu_layers,
+          flashAttnType: params.flash_attn_type,
+          modelFilename: model.filename,
+        },
+        report: await probeCapabilities(deps),
+        quarantined,
+      });
+      if (plan.denied.length > 0) {
+        console.log('[capability] denied backends:', plan.denied);
+      }
+    }
+    return plan;
+  };
+
+  // The user's selection first, unless it already failed here before.
+  const queue = quarantined.has(preferred)
+    ? (await getPlan()).rungs
+    : [{backend: preferred, overrides: {}}];
+
+  const failed: QuarantineEntry[] = [];
+  let lastError: unknown;
+  for (let i = 0; i < queue.length; i++) {
+    const rung = queue[i];
+    const attempt = {...params, ...rung.overrides} as P;
+    try {
+      const ctx = await init(attempt);
+      await deps.quarantine.record(...failed);
+      if (rung.backend !== preferred) {
+        console.warn(
+          `[capability] loaded on ${rung.backend} instead of ${preferred}`,
+        );
+      }
+      return {ctx, params: attempt, backend: rung.backend};
+    } catch (error) {
+      if (rung.backend === 'cpu' || !isBackendInitError(error)) {
+        throw error;
+      }
+      lastError = error;
+      console.warn(`[capability] ${rung.backend} init failed:`, error);
+      failed.push({
+        fingerprint,
+        modelSha256: model.key,
+        backend: rung.backend,
+        nGpuLayers: attempt.n_gpu_layers ?? 0,
+        reason: 'init-error',
+        at: deps.now(),
+      });
+      if (i === queue.length - 1) {
+        queue.push(...rungsBelow(await getPlan(), rung.backend));
+      }
+    }
+  }
+  // Unreachable: the plan always ends with CPU, whose failure throws above.
+  throw lastError;
+}

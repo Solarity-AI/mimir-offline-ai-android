@@ -3,4 +3,5 @@ export const LLAMARN_ERROR_PATTERNS = {
   contextFull: /context is full/i,
   speculativeInit: /failed to create draft context/i,
   toolArgsParse: /Failed to parse tool call arguments as JSON/i,
+  modelLoad: /Failed to load model/i,
 };

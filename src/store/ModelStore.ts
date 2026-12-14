@@ -59,6 +59,11 @@ import {fetchRules} from '../services/deviceRules/rules';
 import {readDeviceSignals} from '../services/deviceRules/signals';
 import {readTotalMemoryLine} from '../services/memory/budget';
 import {
+  capabilityDeps,
+  initWithFallback,
+  modelQuarantineKey,
+} from '../services/capability';
+import {
   DeviceRules,
   DeviceSignals,
   RuleCandidate,
@@ -2667,22 +2672,30 @@ class ModelStore {
     );
 
     try {
-      // Create properly versioned ContextInitParams
-      const contextInitParams = createContextInitParams(effectiveSettings);
-
       const t0 = Date.now();
-      const ctx = await initLlama(
-        {
-          model: filePath,
-          ...effectiveSettings, // Use effectiveSettings without version for llama.rn
-          use_progress_callback: true,
-        },
-        (_progress: number) => {
-          //console.log('progress: ', _progress);
-        },
-      );
+      // The broker loads the user's selection first; on a typed llama.rn init
+      // error it retries down the backend ladder to CPU (Android only).
+      const {ctx, params: loadedSettings} = await initWithFallback({
+        params: effectiveSettings,
+        model: {filename: model.filename, key: modelQuarantineKey(model)},
+        init: settings =>
+          initLlama(
+            {
+              model: filePath,
+              ...settings, // Use effectiveSettings without version for llama.rn
+              use_progress_callback: true,
+            },
+            (_progress: number) => {
+              //console.log('progress: ', _progress);
+            },
+          ),
+        deps: capabilityDeps,
+      });
       const t1 = Date.now();
       console.log('init time: ', t1 - t0);
+
+      // Create properly versioned ContextInitParams from what actually loaded
+      const contextInitParams = createContextInitParams(loadedSettings);
 
       await this.updateModelStopTokens(ctx, model);
 
