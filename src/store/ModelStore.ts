@@ -57,6 +57,7 @@ import {classify, ClassifyPlatform} from '../services/deviceRules/classify';
 import {deriveUrl, parseDeviceRules} from '../services/deviceRules/parse';
 import {fetchRules} from '../services/deviceRules/rules';
 import {readDeviceSignals} from '../services/deviceRules/signals';
+import {readTotalMemoryLine} from '../services/memory/budget';
 import {
   DeviceRules,
   DeviceSignals,
@@ -998,16 +999,18 @@ class ModelStore {
           '[ModelStore] Native getAvailableMemory failed, using fallback:',
           error,
         );
-        const totalMemory = await DeviceInfo.getTotalMemory();
-        // Use conservative heuristic: min(60% of RAM, RAM - 1.2GB)
-        const fallbackCeiling = Math.min(
-          totalMemory * 0.6,
-          totalMemory - 1.2 * 1e9,
-        );
-        runInAction(() => {
-          this.availableMemoryCeiling = Math.max(fallbackCeiling, 0); // Ensure non-negative
-        });
+        // min(60% of RAM, RAM - 1.2 GB); left unset if the total is unread.
+        const line = await readTotalMemoryLine();
+        if (line !== undefined) {
+          runInAction(() => {
+            this.availableMemoryCeiling = line;
+          });
+        }
       }
+    }
+
+    if (Platform.OS === 'android') {
+      await this.raiseCeilingToTotalMemoryLine();
     }
 
     // Load missing GGUF metadata for downloaded models (background, non-blocking)
@@ -1015,6 +1018,28 @@ class ModelStore {
 
     // Check if we need to reload an auto-released model (for app restarts)
     this.checkAndReloadAutoReleasedModel();
+  };
+
+  /**
+   * Android's free-memory figure (availMem) counts only free and cached pages,
+   * not what the OS frees by closing cached background apps, so it can read
+   * ~2 GB on a 12 GB phone (upstream #982). Every launch, raise the saved
+   * ceiling to at least the total-RAM line; this also heals a low value an
+   * earlier launch saved. Never lowers it; an unreadable total changes nothing.
+   */
+  private raiseCeilingToTotalMemoryLine = async () => {
+    const line = await readTotalMemoryLine();
+    if (line === undefined) {
+      return;
+    }
+    runInAction(() => {
+      if (
+        this.availableMemoryCeiling === undefined ||
+        line > this.availableMemoryCeiling
+      ) {
+        this.availableMemoryCeiling = line;
+      }
+    });
   };
 
   // Synthesize the minimal {hfModel, modelFile} pair the unchanged hfAsModel

@@ -305,6 +305,13 @@ describe('memory module', () => {
       );
       expect(result).toEqual({kind: 'unavailable', error});
     });
+
+    it('treats a -1 total (Android cannot read it) as a failed read', async () => {
+      calibrate(undefined, undefined);
+      (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValue(-1);
+      const result = await checkNow({chat: proposeChat(model())}, 'load');
+      expect(result.kind).toBe('unavailable');
+    });
   });
 
   describe('on any input', () => {

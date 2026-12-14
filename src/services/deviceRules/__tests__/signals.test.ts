@@ -90,6 +90,17 @@ describe('readDeviceSignals', () => {
     expect(signals.ramBytes).toBeLessThan(3 * 1024 * 1024 * 1024);
   });
 
+  it('degrades to the same floor when Android resolves a -1 total', async () => {
+    Object.defineProperty(Platform, 'OS', {value: 'android'});
+    (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValue(-1);
+    (NativeHardwareInfo.getCPUInfo as jest.Mock).mockResolvedValue({cores: 8});
+
+    const signals = await readDeviceSignals();
+
+    expect(signals.ramBytes).toBeGreaterThan(0);
+    expect(signals.ramBytes).toBeLessThan(3 * 1024 * 1024 * 1024);
+  });
+
   it('degrades to ram-only when the native cpu read throws (Android)', async () => {
     Object.defineProperty(Platform, 'OS', {value: 'android'});
     (NativeHardwareInfo.getCPUInfo as jest.Mock).mockRejectedValue(
