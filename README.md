@@ -46,7 +46,7 @@ Needs Node 22, JDK 17 and the Android SDK (platform 37, NDK 27.3.13750724).
 
 Pick an open issue; each one says what done means and what it depends on.
 
-`yarn lint`, `yarn typecheck` and `yarn test` must pass; CI runs them on every pull request.
+`yarn lint`, `yarn typecheck` and `yarn test` must pass; CI runs them on every pull request from a branch of this repository. CI does not run on pull requests from forks; a maintainer reviews those first.
 
 ## License
 

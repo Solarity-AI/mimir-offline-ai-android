@@ -23,6 +23,9 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@v4
+        with:
+          # No job step needs to push, so no token stays in .git/config.
+          persist-credentials: false
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile --prefer-offline

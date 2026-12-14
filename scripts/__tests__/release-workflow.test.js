@@ -56,4 +56,18 @@ describe('release workflow', () => {
       });
     }
   });
+
+  it('never leaves a token in .git/config after checkout', () => {
+    for (const name of workflowFiles()) {
+      const text = read(name);
+      const checkouts = text.split('uses: actions/checkout@').slice(1);
+      for (const step of checkouts) {
+        const block = step.split(/\n\s+- (name|uses):/)[0];
+        expect({name, persists: !/persist-credentials: false/.test(block)}).toEqual({
+          name,
+          persists: false,
+        });
+      }
+    }
+  });
 });
