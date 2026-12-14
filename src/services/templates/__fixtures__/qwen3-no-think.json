@@ -1,7 +1,7 @@
 {
   "family": "qwen3-no-think",
   "description": "Qwen3 hybrid model, thinking off (enable_thinking false closes an empty block in the prompt)",
-  "source": "Qwen/Qwen3-0.6B",
+  "source": "llama.cpp models/templates/Qwen-Qwen3-0.6B.jinja",
   "bosToken": "",
   "eosToken": "<|im_end|>",
   "templateKwargs": {

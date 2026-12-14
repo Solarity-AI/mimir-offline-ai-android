@@ -192,7 +192,7 @@ describe('useChatSession reasoning wire (local)', () => {
 });
 
 describe('useChatSession thinking budget (local)', () => {
-  it('caps thinking at the default budget when thinking is on', async () => {
+  it('caps thinking at the default budget', async () => {
     setSettings({enable_thinking: true});
     const captured = captureCompletionParams();
     await send();
@@ -211,8 +211,17 @@ describe('useChatSession thinking budget (local)', () => {
     expect(captured.current.thinking_budget_tokens).toBe(512);
   });
 
-  it('sends no budget when thinking is off', async () => {
-    setSettings({enable_thinking: false, thinking_budget_tokens: 512});
+  it('keeps the budget with thinking off, for templates that think anyway', async () => {
+    setSettings({enable_thinking: false});
+    const captured = captureCompletionParams();
+    await send();
+    expect(captured.current.thinking_budget_tokens).toBe(
+      DEFAULT_THINKING_BUDGET_TOKENS,
+    );
+  });
+
+  it('sends no budget when the session turned it off', async () => {
+    setSettings({enable_thinking: true, thinking_budget_tokens: -1});
     const captured = captureCompletionParams();
     await send();
     expect(captured.current).not.toHaveProperty('thinking_budget_tokens');

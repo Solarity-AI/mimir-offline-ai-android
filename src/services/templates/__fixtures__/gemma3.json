@@ -1,7 +1,7 @@
 {
   "family": "gemma3",
   "description": "Gemma 3 instruct, system prompt folded into the first user turn",
-  "source": "google/gemma-3-1b-it",
+  "source": "Hugging Face unsloth/gemma-3-1b-it tokenizer_config.json",
   "bosToken": "<bos>",
   "eosToken": "<end_of_turn>",
   "templateKwargs": {

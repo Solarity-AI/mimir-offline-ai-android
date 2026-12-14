@@ -11,6 +11,5 @@ export type {
 export {
   DEFAULT_THINKING_BUDGET_TOKENS,
   THINKING_BUDGET_MESSAGE,
-  forcedThinkingClose,
   withThinkingBudget,
 } from './thinkingBudget';

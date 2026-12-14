@@ -1,7 +1,7 @@
 {
   "family": "qwen3-thinking",
   "description": "Qwen3 Thinking 2507, the prompt opens the block so the stream starts inside it",
-  "source": "Qwen/Qwen3-4B-Thinking-2507",
+  "source": "Hugging Face Qwen/Qwen3-4B-Thinking-2507 tokenizer_config.json",
   "bosToken": "",
   "eosToken": "<|im_end|>",
   "templateKwargs": {

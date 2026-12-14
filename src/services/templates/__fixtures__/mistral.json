@@ -1,7 +1,7 @@
 {
   "family": "mistral",
   "description": "Mistral Nemo instruct, system prompt joined to the last user turn",
-  "source": "mistralai/Mistral-Nemo-Instruct-2407",
+  "source": "llama.cpp models/templates/mistralai-Mistral-Nemo-Instruct-2407.jinja",
   "bosToken": "<s>",
   "eosToken": "</s>",
   "templateKwargs": {

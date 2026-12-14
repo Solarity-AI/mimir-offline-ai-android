@@ -1,7 +1,7 @@
 {
   "family": "phi4",
   "description": "Phi-4, ChatML with an <|im_sep|> separator",
-  "source": "microsoft/phi-4",
+  "source": "Hugging Face microsoft/phi-4 tokenizer_config.json",
   "bosToken": "<|endoftext|>",
   "eosToken": "<|im_end|>",
   "templateKwargs": {

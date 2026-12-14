@@ -229,14 +229,12 @@ const prepareCompletion = async ({
   }
   // Thinking budget: a local reply that has not closed its thinking block
   // after the budget gets it closed and is asked for the answer (llama.rn
-  // enforces it natively). Remote engines never read these keys.
+  // enforces it natively). Set even with thinking off, since some templates
+  // open the block in the prompt regardless. Remote engines never read it.
   const budgetedParams =
     modelStore.activeModel?.origin === ModelOrigin.REMOTE
       ? cleanCompletionParams
-      : withThinkingBudget(
-          cleanCompletionParams,
-          isReasoningCapable && !!cleanCompletionParams.enable_thinking,
-        );
+      : withThinkingBudget(cleanCompletionParams);
 
   // Create the empty AssistantTurn row in the store BEFORE the run
   // flips agentUiState.status to `preparing` so the active-vs-persisted

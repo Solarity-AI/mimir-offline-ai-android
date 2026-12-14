@@ -32,24 +32,23 @@ export function forcedThinkingClose(tags: ReasoningTags): string {
 /**
  * Returns `params` with the thinking budget set for a local completion.
  *
- * - Thinking off: both budget keys are removed (nothing to cap).
- * - Thinking on: a finite `thinking_budget_tokens` already on the params (from
- *   a pal or session setting) wins; a negative one turns the budget off;
- *   otherwise `DEFAULT_THINKING_BUDGET_TOKENS` applies. The message defaults to
- *   `THINKING_BUDGET_MESSAGE`.
+ * Applied whatever the thinking toggle says: some templates (Qwen3 Thinking
+ * 2507) open the block in the prompt and think anyway, and the budget does
+ * nothing for a reply that never opens a block or a template without tags.
+ *
+ * A finite `thinking_budget_tokens` already on the params (from a pal or
+ * session setting) wins; a negative one turns the budget off; otherwise
+ * `DEFAULT_THINKING_BUDGET_TOKENS` applies. The message defaults to
+ * `THINKING_BUDGET_MESSAGE`.
  */
 export function withThinkingBudget<T extends ApiCompletionParams>(
   params: T,
-  thinkingEnabled: boolean,
 ): T {
   const {
     thinking_budget_tokens: requested,
     thinking_budget_message: message,
     ...rest
   } = params;
-  if (!thinkingEnabled) {
-    return rest as T;
-  }
   const budget =
     typeof requested === 'number' && Number.isFinite(requested)
       ? Math.floor(requested)

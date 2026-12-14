@@ -7,7 +7,7 @@ import type {ReasoningTags} from '../reasoningSplit';
 export interface TemplateFixture {
   family: string;
   description: string;
-  /** Hugging Face repo the template was taken from. */
+  /** Where the template text was taken from. */
   source: string;
   bosToken: string;
   eosToken: string;

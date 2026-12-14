@@ -9,8 +9,8 @@ import {
 const THINK = {open: '<think>', close: '</think>'};
 
 describe('withThinkingBudget', () => {
-  it('sets the default budget and message when thinking is on', () => {
-    expect(withThinkingBudget({n_predict: 10}, true)).toEqual({
+  it('sets the default budget and message', () => {
+    expect(withThinkingBudget({n_predict: 10})).toEqual({
       n_predict: 10,
       thinking_budget_tokens: DEFAULT_THINKING_BUDGET_TOKENS,
       thinking_budget_message: THINKING_BUDGET_MESSAGE,
@@ -20,39 +20,34 @@ describe('withThinkingBudget', () => {
 
   it('keeps a budget and message already on the params', () => {
     expect(
-      withThinkingBudget(
-        {thinking_budget_tokens: 256.7, thinking_budget_message: 'Stop.'},
-        true,
-      ),
+      withThinkingBudget({
+        thinking_budget_tokens: 256.7,
+        thinking_budget_message: 'Stop.',
+      }),
     ).toEqual({thinking_budget_tokens: 256, thinking_budget_message: 'Stop.'});
   });
 
   it('turns the budget off for a negative value', () => {
     expect(
-      withThinkingBudget({thinking_budget_tokens: -1, n_predict: 5}, true),
+      withThinkingBudget({
+        thinking_budget_tokens: -1,
+        thinking_budget_message: 'x',
+        n_predict: 5,
+      }),
     ).toEqual({n_predict: 5});
   });
 
   it('falls back to the default for a value that is not a finite number', () => {
     expect(
-      withThinkingBudget({thinking_budget_tokens: Number.NaN}, true)
+      withThinkingBudget({thinking_budget_tokens: Number.NaN})
         .thinking_budget_tokens,
     ).toBe(DEFAULT_THINKING_BUDGET_TOKENS);
   });
 
-  it('removes the budget when thinking is off', () => {
-    expect(
-      withThinkingBudget(
-        {thinking_budget_tokens: 100, thinking_budget_message: 'x', seed: 1},
-        false,
-      ),
-    ).toEqual({seed: 1});
-  });
-
   it('does not change the params it was given', () => {
-    const params = {thinking_budget_tokens: 100};
-    withThinkingBudget(params, false);
-    expect(params).toEqual({thinking_budget_tokens: 100});
+    const params = {thinking_budget_tokens: -1};
+    withThinkingBudget(params);
+    expect(params).toEqual({thinking_budget_tokens: -1});
   });
 });
 
