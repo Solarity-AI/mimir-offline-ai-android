@@ -1,17 +1,9 @@
 default_platform :android
 
 platform :android do
-  private_lane :write_google_services do
-    File.write(
-      File.join(File.expand_path('..', Dir.pwd), "app/google-services.json"),
-      ENV["GOOGLE_SERVICES_JSON"]
-    )
-  end
-
   desc "Build the Android release APK for the GitHub Release"
   lane :build_android_apk do
     android_dir = File.expand_path('..', Dir.pwd)
-    write_google_services
 
     # flavor: "prod" is MANDATORY — task: "assemble" is a gradle meta-task
     # that, post-flavor, would build both prodRelease AND e2eRelease
@@ -39,7 +31,6 @@ platform :android do
   desc "Build the Android release AAB for Google Play"
   lane :build_android_aab do
     android_dir = File.expand_path('..', Dir.pwd)
-    write_google_services
 
     # Build Bundle for Play Store (same reasoning — pin to prod flavor).
     gradle(

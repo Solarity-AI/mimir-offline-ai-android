@@ -120,7 +120,8 @@ class MockModelStore {
   generationSlot = new GenerationSlot();
   benchmarkActive: boolean = false;
   isContextLoading: boolean = false;
-  loadingModel: Model | undefined;
+  // Initialized so makeAutoObservable tracks it, as in the real store.
+  loadingModel: Model | undefined = undefined;
   appState: AppStateStatus = 'active';
 
   constructor() {

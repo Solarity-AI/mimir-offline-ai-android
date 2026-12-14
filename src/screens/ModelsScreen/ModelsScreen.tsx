@@ -20,7 +20,6 @@ import {
   DownloadErrorDialog,
   ErrorSnackbar,
   ModelSettingsSheet,
-  ModelErrorReportSheet,
   RemoteModelSheet,
   ServerDetailsSheet,
 } from '../../components';
@@ -44,10 +43,6 @@ export const ModelsScreen: React.FC = observer(() => {
   // Centralized error state tracking - derive directly from MobX stores
   const [activeError, setActiveError] = useState<ErrorState | null>(null);
   const [isShowingErrorDialog, setIsShowingErrorDialog] = useState(false);
-
-  // Model error report sheet state
-  const [isErrorReportVisible, setIsErrorReportVisible] = useState(false);
-  const [errorToReport, setErrorToReport] = useState<ErrorState | null>(null);
 
   // Remote model / server details sheets
   const [remoteModelSheetVisible, setRemoteModelSheetVisible] = useState(false);
@@ -168,19 +163,6 @@ export const ModelsScreen: React.FC = observer(() => {
       }
     }
     handleDismissError();
-  };
-
-  const handleReportModelError = () => {
-    if (activeError?.context === 'modelInit') {
-      setErrorToReport(activeError);
-      setIsErrorReportVisible(true);
-      handleDismissError();
-    }
-  };
-
-  const handleCloseErrorReport = () => {
-    setIsErrorReportVisible(false);
-    setErrorToReport(null);
   };
 
   const handleAddLocalModel = async () => {
@@ -393,7 +375,6 @@ export const ModelsScreen: React.FC = observer(() => {
           error={activeError}
           onDismiss={handleDismissError}
           onRetry={handleRetryAction}
-          onReport={handleReportModelError}
         />
       )}
 
@@ -456,11 +437,6 @@ export const ModelsScreen: React.FC = observer(() => {
         isVisible={settingsVisible}
         onClose={handleCloseSettings}
         model={selectedModel}
-      />
-      <ModelErrorReportSheet
-        isVisible={isErrorReportVisible}
-        onClose={handleCloseErrorReport}
-        error={errorToReport}
       />
       <RemoteModelSheet
         isVisible={remoteModelSheetVisible}
