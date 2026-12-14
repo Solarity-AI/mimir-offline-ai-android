@@ -21,7 +21,7 @@ REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 # The one place the app id lives. The e2e flavor carries the automation
 # bridge; the prod flavor ignores the runner deep link.
-APP_ID="${S25_APP_ID:-com.solarityai.pocketpalhardened.e2e}"
+APP_ID="${S25_APP_ID:-com.solarityai.mimir.e2e}"
 
 ADB="${ADB:-adb}"
 NODE="${NODE:-node}"

@@ -103,7 +103,7 @@ Environment:
 
 - `ANDROID_SERIAL` picks the phone when adb sees more than one device.
 
-- `S25_APP_ID` overrides the app id. The default is `com.solarityai.pocketpalhardened.e2e`.
+- `S25_APP_ID` overrides the app id. The default is `com.solarityai.mimir.e2e`.
 
 - `S25_RUN_TIMEOUT_S`, `S25_DOWNLOAD_TIMEOUT_S` and `S25_POLL_S` change the waits.
 
