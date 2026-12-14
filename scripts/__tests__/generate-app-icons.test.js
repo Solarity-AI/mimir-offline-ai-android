@@ -198,7 +198,7 @@ describe('buildTextOutputs', () => {
     ).toBe(adaptive);
     expect(
       outputs['android/app/src/main/res/values/ic_launcher_background.xml'],
-    ).toContain('<color name="ic_launcher_background">#FFFFFF</color>');
+    ).toContain('<color name="ic_launcher_background">#0A1A2E</color>');
   });
 
   it('writes Contents.json in Xcode single-size form', () => {
@@ -563,11 +563,11 @@ function applyTransform(transform, [x, y], radius) {
   ];
 }
 
-function palPointsOutsideSafeCircle(text) {
+function markPointsOutsideSafeCircle(text) {
   const outside = [];
-  const visit = (node, transforms, inPal) => {
+  const visit = (node, transforms, inMark) => {
     if (node.type === 'path') {
-      if (!inPal) {
+      if (!inMark) {
         return;
       }
       const strokeReach = node.attrs.stroke
@@ -591,21 +591,21 @@ function palPointsOutsideSafeCircle(text) {
       ? [...transforms, node.transform]
       : transforms;
     for (const child of node.children) {
-      visit(child, nested, inPal || node.id === 'pal');
+      visit(child, nested, inMark || node.id === 'mark');
     }
   };
   const tree = parseSvg(text);
-  let palGroups = 0;
-  const countPal = nodes => {
+  let markGroups = 0;
+  const countMark = nodes => {
     for (const node of nodes) {
       if (node.type === 'group') {
-        palGroups += node.id === 'pal' ? 1 : 0;
-        countPal(node.children);
+        markGroups += node.id === 'mark' ? 1 : 0;
+        countMark(node.children);
       }
     }
   };
-  countPal(tree.children);
-  expect(palGroups).toBe(1);
+  countMark(tree.children);
+  expect(markGroups).toBe(1);
   for (const node of tree.children) {
     visit(node, [], false);
   }
@@ -613,7 +613,7 @@ function palPointsOutsideSafeCircle(text) {
 }
 
 const outsideIds = text => [
-  ...new Set(palPointsOutsideSafeCircle(text).map(({id}) => id)),
+  ...new Set(markPointsOutsideSafeCircle(text).map(({id}) => id)),
 ];
 
 describe('committed sources', () => {
@@ -624,23 +624,20 @@ describe('committed sources', () => {
     );
 
   it.each(Object.keys(SOURCE_FILES))(
-    'keeps the pal of %s inside the safe circle',
+    'keeps the mark of %s inside the safe circle',
     key => {
-      expect(palPointsOutsideSafeCircle(readSource(key))).toEqual([]);
+      expect(markPointsOutsideSafeCircle(readSource(key))).toEqual([]);
     },
   );
 
-  it('names the pal path that leaves the safe circle', () => {
-    const moved = readSource('foregroundLight').replace(
-      'M85.7529 46.8772',
-      'M115.7529 46.8772',
-    );
-    expect(outsideIds(moved)).toEqual(['band']);
+  it('names the mark path that leaves the safe circle', () => {
+    const moved = readSource('foregroundLight').replace('M56 33L', 'M56 3L');
+    expect(outsideIds(moved)).toEqual(['drop']);
   });
 
   it('applies group transforms before measuring', () => {
     const shifted = canvas(
-      '<g id="pal"><g transform="translate(60 0)"><path id="nudged" d="M56 56H60" fill="#000000"/></g></g>',
+      '<g id="mark"><g transform="translate(60 0)"><path id="nudged" d="M56 56H60" fill="#000000"/></g></g>',
     );
     expect(outsideIds(shifted)).toEqual(['nudged']);
   });
@@ -662,11 +659,11 @@ describe('committed outputs', () => {
     );
   });
 
-  it('cuts the face out of the monochrome layer and clips it at the pocket', () => {
+  it('cuts the letter and the drop out of the well in one monochrome path', () => {
     const monochrome =
       textOutputs[`${ANDROID_RES}/drawable/ic_launcher_monochrome.xml`];
     expect(monochrome).toContain('android:fillType="evenOdd"');
-    expect(monochrome).toContain('<clip-path');
+    expect(monochrome.match(/android:pathData/g)).toHaveLength(1);
   });
 
   it('ships exactly three opaque 1024 iOS icons', () => {
@@ -855,25 +852,25 @@ describe('safe-circle scan', () => {
     ],
   ])('flags %s', (_, body) => {
     const [id] = body.match(/id="([^"]+)"/).slice(1);
-    expect(outsideIds(canvas(`<g id="pal">${body}</g>`))).toEqual([id]);
+    expect(outsideIds(canvas(`<g id="mark">${body}</g>`))).toEqual([id]);
   });
 
-  it('ignores clip geometry and paths outside the pal group', () => {
+  it('ignores clip geometry and paths outside the mark group', () => {
     const text = canvas(
       '<defs><clipPath id="c"><path d="M-28 -28H140V140Z"/></clipPath></defs>' +
         '<path id="rim" d="M-28 -28H140" fill="none" stroke="#000000" stroke-width="1"/>' +
-        '<g clip-path="url(#c)"><g id="pal"><path id="inside" d="M50 50H60V60Z" fill="#000000"/></g></g>',
+        '<g clip-path="url(#c)"><g id="mark"><path id="inside" d="M50 50H60V60Z" fill="#000000"/></g></g>',
     );
     expect(outsideIds(text)).toEqual([]);
   });
 });
 
-function drawnPathIds(nodes, inPal = false, out = {pal: [], rest: []}) {
+function drawnPathIds(nodes, inMark = false, out = {mark: [], rest: []}) {
   for (const node of nodes) {
     if (node.type === 'path') {
-      (inPal ? out.pal : out.rest).push(node.attrs.id);
+      (inMark ? out.mark : out.rest).push(node.attrs.id);
     } else {
-      drawnPathIds(node.children, inPal || node.id === 'pal', out);
+      drawnPathIds(node.children, inMark || node.id === 'mark', out);
     }
   }
   return out;
@@ -885,36 +882,33 @@ describe('committed source structure', () => {
       path.join(__dirname, '..', '..', SOURCE_DIR, SOURCE_FILES[key]),
       'utf-8',
     );
-  const FOREGROUND_PAL = [
-    'body',
-    'band',
-    'mouth',
-    'eye-left',
-    'eye-right',
-    'highlight-1',
-    'highlight-2',
-  ];
+  const FOREGROUND_MARK = ['well', 'letter', 'drop'];
+  const pathD = (text, id) =>
+    (text.match(new RegExp(`id="${id}" d="([^"]+)"`)) || [])[1];
 
   it.each([
-    ['foregroundLight', FOREGROUND_PAL, ['rim', 'pocket', 'road']],
-    ['foregroundDark', FOREGROUND_PAL, ['rim', 'pocket', 'road']],
-    ['monochrome', ['silhouette'], ['pocket-edge']],
+    ['foregroundLight', FOREGROUND_MARK, []],
+    ['foregroundDark', FOREGROUND_MARK, []],
+    ['monochrome', ['silhouette'], []],
   ])(
-    'puts the whole pal of %s in the pal group and only bleed shapes outside',
-    (key, pal, rest) => {
+    'puts the whole mark of %s in the mark group and only bleed shapes outside',
+    (key, mark, rest) => {
       expect(drawnPathIds(parseSvg(readSource(key)).children)).toEqual({
-        pal,
+        mark,
         rest,
       });
     },
   );
 
-  it('clips the monochrome pal on a wrapper group, never inside it', () => {
-    const {children} = parseSvg(readSource('monochrome'));
-    const wrapper = children.find(node => node.clipId);
-    expect(wrapper.clipId).toBe('pal-clip');
-    expect(wrapper.children.map(node => node.id)).toEqual(['pal']);
-    expect(wrapper.children[0].clipD).toBeUndefined();
+  it('draws the monochrome mark with the foreground geometry, unclipped', () => {
+    const light = readSource('foregroundLight');
+    const silhouette = pathD(readSource('monochrome'), 'silhouette');
+    expect(silhouette).toBe(
+      FOREGROUND_MARK.map(id => pathD(light, id)).join(''),
+    );
+    expect(
+      parseSvg(readSource('monochrome')).children.some(n => n.clipId),
+    ).toBe(false);
   });
 
   it('draws the monochrome layer in opaque white only', () => {
@@ -923,15 +917,15 @@ describe('committed source structure', () => {
     const paints = [...text.matchAll(/(?:fill|stroke)="([^"]+)"/g)].map(
       ([, value]) => value,
     );
-    expect(new Set(paints)).toEqual(new Set(['#FFFFFF', 'none']));
+    expect(new Set(paints)).toEqual(new Set(['#FFFFFF']));
     expect(text).toContain('fill-rule="evenodd"');
   });
 
-  it('gives the dark foreground the light geometry with only the pal recoloured', () => {
+  it('gives the dark foreground the light geometry with only the well recoloured', () => {
     const light = readSource('foregroundLight');
     const dark = readSource('foregroundDark');
-    expect(light).toContain('id="body" d="');
-    expect(dark.replace('fill="#A86C34"', 'fill="#F5DBBC"')).toBe(light);
+    expect(light).toContain('id="well" d="');
+    expect(dark.replace('fill="#0B3743"', 'fill="#0F4C5A"')).toBe(light);
   });
 });
 
@@ -1155,22 +1149,23 @@ describe('committed PNG content', () => {
   const png = relative =>
     decodePng(fs.readFileSync(path.join(repoRoot, relative)));
   const BACKDROP = [1, 1];
-  const PAL_BODY = [49, 33];
-  const RIGHT_EYE = [66, 46.5];
-  const POCKET = [88, 92];
+  const WELL = [56, 88];
+  const LETTER = [39, 60];
+  const DROP = [56, 43];
 
   it.each([
-    ['AppIcon.png', '#FFFFFF', '#F5DBBC', '#000000'],
-    ['AppIcon-dark.png', '#181715', '#A86C34', '#000000'],
-    ['AppIcon-tinted.png', '#000000', '#FFFFFF', '#000000'],
+    ['AppIcon.png', '#0A1A2E', '#0F4C5A', '#E6F6F3', '#FFC247'],
+    ['AppIcon-dark.png', '#050D18', '#0B3743', '#E6F6F3', '#FFC247'],
+    ['AppIcon-tinted.png', '#000000', '#FFFFFF', '#000000', '#000000'],
   ])(
-    '%s paints backdrop %s, pal %s and eye %s with no transparency chunk',
-    (name, backdrop, pal, eye) => {
+    '%s paints backdrop %s, well %s, letter %s and drop %s with no transparency chunk',
+    (name, backdrop, well, letter, drop) => {
       const icon = png(`${APPICONSET}/${name}`);
       expect(icon.chunks).toEqual(['IHDR', 'IDAT', 'IEND']);
       expect(icon.at(...BACKDROP)).toEqual({color: backdrop, alpha: 255});
-      expect(icon.at(...PAL_BODY)).toEqual({color: pal, alpha: 255});
-      expect(icon.at(...RIGHT_EYE)).toEqual({color: eye, alpha: 255});
+      expect(icon.at(...WELL)).toEqual({color: well, alpha: 255});
+      expect(icon.at(...LETTER)).toEqual({color: letter, alpha: 255});
+      expect(icon.at(...DROP)).toEqual({color: drop, alpha: 255});
     },
   );
 
@@ -1185,11 +1180,11 @@ describe('committed PNG content', () => {
       for (const icon of [square, round]) {
         expect(icon.colorType).toBe(6);
         expect(icon.at(0, 0).alpha).toBe(0);
-        for (const point of [PAL_BODY, POCKET]) {
+        for (const point of [WELL, LETTER]) {
           expect(icon.at(...point)).toEqual(ios.at(...point));
         }
       }
-      expect(square.at(14, 14)).toEqual({color: '#FFFFFF', alpha: 255});
+      expect(square.at(14, 14)).toEqual({color: '#0A1A2E', alpha: 255});
       expect(round.at(14, 14).alpha).toBe(0);
     },
   );
