@@ -38,12 +38,12 @@ export class LocalCompletionEngine implements CompletionEngine {
   ): Promise<CompletionResult> {
     const result = await this.context.completion(
       params,
-      callback || this.onFirstOutput
+      callback
         ? data => {
             if (data.token) {
               this.noteOutput();
             }
-            callback?.({
+            callback({
               token: data.token,
               content: data.content,
               reasoning_content: data.reasoning_content,

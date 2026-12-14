@@ -199,7 +199,7 @@ describe('LocalCompletionEngine', () => {
       expect(onFirstOutput).toHaveBeenCalledTimes(1);
     });
 
-    it('runs when a completion without a callback finishes', async () => {
+    it('runs when a completion without a callback finishes, still not streaming', async () => {
       const onFirstOutput = jest.fn();
       engine = new LocalCompletionEngine(mockContext, onFirstOutput);
       (mockContext.completion as jest.Mock).mockResolvedValueOnce({
@@ -209,6 +209,10 @@ describe('LocalCompletionEngine', () => {
 
       await engine.completion({} as any);
 
+      expect(mockContext.completion).toHaveBeenCalledWith(
+        expect.anything(),
+        undefined,
+      );
       expect(onFirstOutput).toHaveBeenCalledTimes(1);
     });
 

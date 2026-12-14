@@ -1,5 +1,7 @@
 package com.pocketpal.crash
 
+import android.app.ActivityManager.RunningAppProcessInfo
+import android.app.ApplicationExitInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,5 +67,33 @@ class ExitHistoryTest {
     fun aFailedReadMeansNoHistory() {
         val result = ExitHistory.read(30, app, 5) { throw SecurityException("denied") }
         assertNull(result)
+    }
+
+    /** The JS side (src/services/capability/sentinel.ts) hard-codes these numbers. */
+    @Test
+    fun exitReasonNumbersMatchTheJsTable() {
+        val js = mapOf(
+            "UNKNOWN" to (0 to ApplicationExitInfo.REASON_UNKNOWN),
+            "EXIT_SELF" to (1 to ApplicationExitInfo.REASON_EXIT_SELF),
+            "SIGNALED" to (2 to ApplicationExitInfo.REASON_SIGNALED),
+            "LOW_MEMORY" to (3 to ApplicationExitInfo.REASON_LOW_MEMORY),
+            "CRASH" to (4 to ApplicationExitInfo.REASON_CRASH),
+            "CRASH_NATIVE" to (5 to ApplicationExitInfo.REASON_CRASH_NATIVE),
+            "ANR" to (6 to ApplicationExitInfo.REASON_ANR),
+            "INITIALIZATION_FAILURE" to (7 to ApplicationExitInfo.REASON_INITIALIZATION_FAILURE),
+            "PERMISSION_CHANGE" to (8 to ApplicationExitInfo.REASON_PERMISSION_CHANGE),
+            "EXCESSIVE_RESOURCE_USAGE" to (9 to ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE),
+            "USER_REQUESTED" to (10 to ApplicationExitInfo.REASON_USER_REQUESTED),
+            "USER_STOPPED" to (11 to ApplicationExitInfo.REASON_USER_STOPPED),
+            "DEPENDENCY_DIED" to (12 to ApplicationExitInfo.REASON_DEPENDENCY_DIED),
+            "OTHER" to (13 to ApplicationExitInfo.REASON_OTHER),
+            "FREEZER" to (14 to ApplicationExitInfo.REASON_FREEZER),
+            "PACKAGE_STATE_CHANGE" to (15 to ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE),
+            "PACKAGE_UPDATED" to (16 to ApplicationExitInfo.REASON_PACKAGE_UPDATED),
+        )
+        for ((name, pair) in js) {
+            assertEquals(name, pair.second, pair.first)
+        }
+        assertEquals(200, RunningAppProcessInfo.IMPORTANCE_VISIBLE)
     }
 }
