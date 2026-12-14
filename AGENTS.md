@@ -1,9 +1,60 @@
 # Agent Instructions
 
-Before opening a pull request:
+This repository is a hardened Android fork of [PocketPal AI](https://github.com/a-ghorbani/pocketpal-ai).
 
-- `yarn lint`, `yarn typecheck` and `yarn test` pass. PRs with failing CI are not reviewed.
-- One logical change, on a feature branch off the latest `main`. Follow the existing pattern for what you're changing; don't add parallel stores, registries or abstractions.
-- Edit only `src/locales/en.json`; other locales come from Weblate.
-- Run the change on at least one platform (device, simulator or emulator) and say on the PR how you verified it. For visible UI changes, attach screenshots or a recording to the PR. Never claim a check you didn't run.
-- E2E builds and specs: `e2e/README.md`. Maintainer workflows, for reference: https://github.com/a-ghorbani/pocketpal-dev-team
+These rules are for people and AI agents who pick up issues here.
+
+## Work unit
+
+- 1 issue = 1 branch = 1 pull request.
+
+- Branch names: `feat/<issue>-<slug>` or `fix/<issue>-<slug>`, from the latest `main`.
+
+- The pull request body says `Fixes #<issue>` and how the change was tested.
+
+- Commit messages follow Conventional Commits with type `feat`, `fix`, `docs` or `chore`; end the subject with `(#<issue>)`.
+
+## Before opening a pull request
+
+- `yarn lint`, `yarn typecheck` and `yarn test` pass. Pull requests with failing CI are not merged.
+
+- Kotlin changes compile: `cd android && ./gradlew :app:compileProdDebugKotlin`, and their JVM tests pass with `:app:testProdDebugUnitTest`.
+
+- One logical change. Follow the existing pattern for what you change; don't add parallel stores or registries.
+
+- Edit only `src/locales/en.json`; other locales are translated later.
+
+- A bug fix comes with a regression test that fails before the fix.
+
+- Never claim a check you didn't run.
+
+## New services the fork allows
+
+The fork plan adds these modules; new code for them goes in their own folders:
+
+| Folder | Purpose |
+|---|---|
+| `src/services/capability/` | Backend ladder, quarantine and crash sentinel |
+| `src/utils/memoryEstimator.ts` | Memory planner (admit, shrink or reject a load) |
+| `src/services/downloads/` | Transactional, verified model downloads |
+| `scripts/s25/` | Galaxy S25 gate harness |
+
+## Device issues
+
+- An issue labeled `needs-device: s25` merges only with a Galaxy S25 gate report attached to the pull request (from `scripts/s25/run-gates.sh` or the `device-gates` workflow).
+
+- Without a paired phone, say "device gate not run" in the pull request; the gate is then recorded on the MVP device-gate issue.
+
+## Public repository rules
+
+- No personal information anywhere: no emails, machine names, hostnames, local absolute paths, tokens or internal links in code, docs, commits, issues or CI logs.
+
+- No AI credit lines in commits or pull requests.
+
+- Keep upstream's MIT `LICENSE` unchanged and keep the upstream credit in `README.md` and `NOTICE.md`.
+
+## More
+
+- Labels: [docs/LABELS.md](docs/LABELS.md).
+
+- E2E builds and specs: [e2e/README.md](e2e/README.md).
