@@ -8,6 +8,7 @@ import {
   BackendRung,
   CapabilityReport,
   DenyReason,
+  ProbeVerdict,
 } from './types';
 
 // Pure ladder planning: no native calls, no storage. The broker feeds it the
@@ -56,6 +57,42 @@ const GPU_REASON_TO_DENY: Record<
   ios_version: 'gpu-unknown',
   unknown: 'gpu-unknown',
 };
+
+/**
+ * Probe verdicts that mean a load on the backend would end the app (a driver
+ * crash, hang or exit), so even the user's own selection is skipped.
+ */
+export function probeBlocksSelection(
+  verdict: ProbeVerdict | undefined,
+): verdict is ProbeVerdict & {
+  reason: 'probe-crashed' | 'probe-timeout' | 'denylisted';
+} {
+  return (
+    !!verdict &&
+    !verdict.available &&
+    (verdict.reason === 'probe-crashed' ||
+      verdict.reason === 'probe-timeout' ||
+      verdict.reason === 'denylisted')
+  );
+}
+
+// What the separate-process probe says about a backend. A clean negative
+// (library missing, kernel build rejected) only skips a fallback: on the
+// user's selection llama.rn fails cleanly and the ladder handles it.
+function probeDenial(
+  backend: BackendId,
+  report: CapabilityReport,
+  isSelection: boolean,
+): DenyReason | null {
+  const verdict = backend === 'cpu' ? undefined : report.probe?.[backend];
+  if (!verdict || verdict.available) {
+    return null;
+  }
+  if (probeBlocksSelection(verdict)) {
+    return verdict.reason;
+  }
+  return isSelection ? null : 'probe-failed';
+}
 
 // Checks for a backend the user did not pick, reached only as a fallback. The
 // user's own selection is never second-guessed by these heuristics so a load
@@ -132,10 +169,17 @@ export function buildLadder(input: LadderInput): BackendPlan {
       return;
     }
     if (backend === preferred) {
-      rungs.push({backend, overrides: {}});
+      const blocked = probeDenial(backend, input.report, true);
+      if (blocked) {
+        denied.push({backend, reason: blocked});
+      } else {
+        rungs.push({backend, overrides: {}});
+      }
       return;
     }
-    const reason = fallbackDenial(backend, input);
+    const reason =
+      fallbackDenial(backend, input) ??
+      probeDenial(backend, input.report, false);
     if (reason) {
       denied.push({backend, reason});
       return;

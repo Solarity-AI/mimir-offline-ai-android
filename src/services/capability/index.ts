@@ -8,8 +8,10 @@ import NativeProcessExit from '../../specs/NativeProcessExit';
 
 import {checkGpuSupport} from '../../utils/deviceCapabilities';
 import {getAvailableDevices} from '../../utils/deviceSelection';
+import NativeCapabilityBroker from '../../specs/NativeCapabilityBroker';
 
 import {BrokerDeps} from './broker';
+import {CapabilityProbe} from './probe';
 import {Quarantine} from './quarantine';
 import {
   ExitHistory,
@@ -24,9 +26,23 @@ export {
   isBackendInitError,
   modelQuarantineKey,
   probeCapabilities,
+  probeVerdict,
 } from './broker';
 export type {BrokerDeps, BrokerModel, BrokerResult} from './broker';
-export {backendForDevices, buildLadder, rungsBelow} from './ladder';
+export {
+  backendForDevices,
+  buildLadder,
+  probeBlocksSelection,
+  rungsBelow,
+} from './ladder';
+export {
+  CapabilityProbe,
+  OPENCL_DENYLIST,
+  PROBE_STORAGE_KEY,
+  parseProbeLines,
+  verdictFromLines,
+} from './probe';
+export type {OpenClDenyRule, ProbeDeps} from './probe';
 export {Quarantine, QUARANTINE_STORAGE_KEY} from './quarantine';
 export {LoadSentinel, classifyLeftover, EXIT_REASON} from './sentinel';
 export type {CrashRecovery, ExitRecord, SentinelRecord} from './sentinel';
@@ -83,10 +99,23 @@ export const loadSentinel = new LoadSentinel({
   now: Date.now,
 });
 
+/**
+ * The app-wide separate-process probe (Android with the native module only;
+ * elsewhere it gives no verdict and the broker plans as before).
+ */
+export const capabilityProbe = new CapabilityProbe({
+  run: NativeCapabilityBroker
+    ? (target, timeoutMs) => NativeCapabilityBroker!.runProbe(target, timeoutMs)
+    : null,
+  storage: AsyncStorage,
+  now: Date.now,
+});
+
 export const capabilityDeps: BrokerDeps = {
   platform: () => Platform.OS,
   discoverDevices: getAvailableDevices,
   checkGpu: checkGpuSupport,
+  probe: (target, fingerprint) => capabilityProbe.verdict(target, fingerprint),
   fingerprint: deviceFingerprint,
   quarantine: backendQuarantine,
   now: Date.now,

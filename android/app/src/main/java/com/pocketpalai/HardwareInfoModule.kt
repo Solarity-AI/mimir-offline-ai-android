@@ -34,15 +34,7 @@ class HardwareInfoModule(reactContext: ReactApplicationContext) :
 
   override fun getChipset(promise: Promise) {
     try {
-      // Prefer SOC_MODEL (Android S+) for more specific chipset info
-      val chipset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Build.SOC_MODEL.takeUnless { it.isNullOrEmpty() }
-          ?: Build.HARDWARE.takeUnless { it.isNullOrEmpty() }
-          ?: Build.BOARD
-      } else {
-        Build.HARDWARE.takeUnless { it.isNullOrEmpty() } ?: Build.BOARD
-      }
-      promise.resolve(chipset)
+      promise.resolve(readChipset())
     } catch (e: Exception) {
       promise.reject("ERROR", e.message)
     }
@@ -52,62 +44,7 @@ class HardwareInfoModule(reactContext: ReactApplicationContext) :
     try {
       val gpuInfo = Arguments.createMap()
 
-      // Get GPU renderer info
-      var renderer = ""
-      var vendor = ""
-      var version = ""
-
-      try {
-        val egl = EGLContext.getEGL() as EGL10
-        val display = egl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY)
-
-        if (display != EGL10.EGL_NO_DISPLAY) {
-          val version_array = IntArray(2)
-          egl.eglInitialize(display, version_array)
-
-          val configsCount = IntArray(1)
-          val configs = arrayOfNulls<EGLConfig>(1)
-          val configSpec = intArrayOf(
-            EGL10.EGL_RENDERABLE_TYPE, 4,
-            EGL10.EGL_NONE
-          )
-
-          egl.eglChooseConfig(display, configSpec, configs, 1, configsCount)
-
-          if (configsCount[0] > 0) {
-            val context = egl.eglCreateContext(
-              display,
-              configs[0],
-              EGL10.EGL_NO_CONTEXT,
-              intArrayOf(0x3098, 2, EGL10.EGL_NONE)
-            )
-
-            if (context != null && context != EGL10.EGL_NO_CONTEXT) {
-              val surfaceAttribs = intArrayOf(
-                EGL10.EGL_WIDTH, 1,
-                EGL10.EGL_HEIGHT, 1,
-                EGL10.EGL_NONE
-              )
-              val surface = egl.eglCreatePbufferSurface(display, configs[0], surfaceAttribs)
-
-              if (surface != null && surface != EGL10.EGL_NO_SURFACE) {
-                egl.eglMakeCurrent(display, surface, surface, context)
-
-                renderer = GLES20.glGetString(GLES20.GL_RENDERER) ?: ""
-                vendor = GLES20.glGetString(GLES20.GL_VENDOR) ?: ""
-                version = GLES20.glGetString(GLES20.GL_VERSION) ?: ""
-
-                egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
-                egl.eglDestroySurface(display, surface)
-              }
-              egl.eglDestroyContext(display, context)
-            }
-          }
-          egl.eglTerminate(display)
-        }
-      } catch (e: Exception) {
-        // Fallback: GPU info not available
-      }
+      val (renderer, vendor, version) = readGlStrings()
 
       gpuInfo.putString("renderer", renderer)
       gpuInfo.putString("vendor", vendor)
@@ -228,13 +165,8 @@ class HardwareInfoModule(reactContext: ReactApplicationContext) :
 
   override fun getAvailableMemory(promise: Promise) {
     try {
-      val activityManager = reactApplicationContext
-        .getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-      val memInfo = ActivityManager.MemoryInfo()
-      activityManager.getMemoryInfo(memInfo)
-
       // availMem is already in bytes
-      promise.resolve(memInfo.availMem.toDouble())
+      promise.resolve(readMemoryInfo(reactApplicationContext).availMem.toDouble())
     } catch (e: Exception) {
       promise.reject("ERROR", e.message)
     }
@@ -362,5 +294,89 @@ class HardwareInfoModule(reactContext: ReactApplicationContext) :
       promise.reject("ERROR", e.message)
     }
   }
-}
 
+  // Shared with the capability probe (capability/ProbeRunner.kt), which runs
+  // in its own process without a React context.
+  companion object {
+    /** SOC_MODEL on Android 12+ (more specific), else HARDWARE, else BOARD. */
+    fun readChipset(): String =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Build.SOC_MODEL.takeUnless { it.isNullOrEmpty() }
+          ?: Build.HARDWARE.takeUnless { it.isNullOrEmpty() }
+          ?: Build.BOARD
+      } else {
+        Build.HARDWARE.takeUnless { it.isNullOrEmpty() } ?: Build.BOARD
+      }
+
+    /**
+     * The system memory picture: `availMem`, plus `totalMem` and `threshold`
+     * (the low-memory line) for the capability probe.
+     */
+    fun readMemoryInfo(context: Context): ActivityManager.MemoryInfo {
+      val activityManager =
+        context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+      return ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+    }
+
+    /** GL renderer, vendor and version from a 1x1 pbuffer; empty when unavailable. */
+    fun readGlStrings(): Triple<String, String, String> {
+      var renderer = ""
+      var vendor = ""
+      var version = ""
+
+      try {
+        val egl = EGLContext.getEGL() as EGL10
+        val display = egl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY)
+
+        if (display != EGL10.EGL_NO_DISPLAY) {
+          val version_array = IntArray(2)
+          egl.eglInitialize(display, version_array)
+
+          val configsCount = IntArray(1)
+          val configs = arrayOfNulls<EGLConfig>(1)
+          val configSpec = intArrayOf(
+            EGL10.EGL_RENDERABLE_TYPE, 4,
+            EGL10.EGL_NONE
+          )
+
+          egl.eglChooseConfig(display, configSpec, configs, 1, configsCount)
+
+          if (configsCount[0] > 0) {
+            val context = egl.eglCreateContext(
+              display,
+              configs[0],
+              EGL10.EGL_NO_CONTEXT,
+              intArrayOf(0x3098, 2, EGL10.EGL_NONE)
+            )
+
+            if (context != null && context != EGL10.EGL_NO_CONTEXT) {
+              val surfaceAttribs = intArrayOf(
+                EGL10.EGL_WIDTH, 1,
+                EGL10.EGL_HEIGHT, 1,
+                EGL10.EGL_NONE
+              )
+              val surface = egl.eglCreatePbufferSurface(display, configs[0], surfaceAttribs)
+
+              if (surface != null && surface != EGL10.EGL_NO_SURFACE) {
+                egl.eglMakeCurrent(display, surface, surface, context)
+
+                renderer = GLES20.glGetString(GLES20.GL_RENDERER) ?: ""
+                vendor = GLES20.glGetString(GLES20.GL_VENDOR) ?: ""
+                version = GLES20.glGetString(GLES20.GL_VERSION) ?: ""
+
+                egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
+                egl.eglDestroySurface(display, surface)
+              }
+              egl.eglDestroyContext(display, context)
+            }
+          }
+          egl.eglTerminate(display)
+        }
+      } catch (e: Exception) {
+        // Fallback: GPU info not available
+      }
+
+      return Triple(renderer, vendor, version)
+    }
+  }
+}
