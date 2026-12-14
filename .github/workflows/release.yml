@@ -24,23 +24,43 @@ concurrency:
 jobs:
   release:
     name: Signed release APK
+    # Signed builds come only from main, never from a branch a pull request
+    # could have changed.
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, pocketpal-ci]
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'false'
       ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
     steps:
       - name: Check out code
         uses: actions/checkout@v4
+        with:
+          clean: true
 
       - name: Check the tag
         env:
           TAG: ${{ inputs.tag }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::tag must look like v1.2.3 or v1.2.3-mvp.1"; exit 1; }
+          # An existing tag must point at the commit being built, so the tag
+          # and the APK always name the same source.
+          git fetch --quiet --tags origin
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            TAG_SHA="$(git rev-list -n 1 "$TAG")"
+            [ "$TAG_SHA" = "$GITHUB_SHA" ] || { echo "::error::tag $TAG points at $TAG_SHA, not the built commit $GITHUB_SHA"; exit 1; }
+          fi
+          [ -f "docs/release-notes/$TAG.md" ] || { echo "::error::docs/release-notes/$TAG.md is missing"; exit 1; }
+
+      # Fresh Gradle and yarn caches for every release: nothing a pull-request
+      # job wrote to the shared runner caches reaches the signed build.
+      - name: Use fresh build caches
+        run: |
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/release-gradle" >> "$GITHUB_ENV"
+          echo "YARN_CACHE_FOLDER=$RUNNER_TEMP/release-yarn" >> "$GITHUB_ENV"
 
       - name: Install dependencies
-        run: yarn install --frozen-lockfile --prefer-offline
+        run: yarn install --frozen-lockfile
 
       - name: Restore enriched-markdown native assets
         run: INIT_CWD="$GITHUB_WORKSPACE" node node_modules/react-native-enriched-markdown/postinstall.mjs
@@ -62,9 +82,11 @@ jobs:
           APP_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleProdRelease
 
-      - name: Remove the signing key
+      - name: Remove the signing key and release caches
         if: always()
-        run: rm -f android/app/pocketpal-release-key.keystore
+        run: |
+          rm -f android/app/pocketpal-release-key.keystore
+          rm -rf "$RUNNER_TEMP/release-gradle" "$RUNNER_TEMP/release-yarn"
 
       - name: Publish the release
         env:
