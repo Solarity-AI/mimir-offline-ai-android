@@ -988,6 +988,28 @@ class DownloadEngineTest {
     }
 
     @Test
+    fun mirrorRedirectToAnOfficialFileCannotLendItsHash() {
+        val pinned = sha(content.reversedArray())
+        insert(sha256 = pinned)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request
+                return when (request.path) {
+                    RESOLVE_PATH -> MockResponse().setResponseCode(302).setHeader("location", "/hop")
+                    "/hop" -> resolveRedirect(content.size)
+                    else -> cdn()
+                }
+            }
+        }
+
+        // Only the "/hop" redirect counts as huggingface.co; the download started on the mirror.
+        run(engine(hashAuthority = { it.encodedPath == "/hop" }))
+
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+        assertEquals(pinned, row().expectedSha256)
+    }
+
+    @Test
     fun mirrorLinkedHashIsNotLearnedWithoutAPin() {
         insert()
         serve({ cdn() }, linkedSize = content.size, linkedEtag = quoted(sha(corrupted())))

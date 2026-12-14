@@ -395,10 +395,19 @@ class DownloadEngine(
         generateSequence(response.priorResponse) { it.priorResponse }
             .firstNotNullOfOrNull { redirect -> redirect.header(LINKED_SIZE)?.toLongOrNull()?.takeIf { it > 0 } }
 
-    private fun linkedSha256(response: Response): String? =
-        generateSequence(response.priorResponse) { it.priorResponse }
+    /**
+     * The `x-linked-etag` SHA-256 from a huggingface.co redirect, only when the download itself
+     * started on huggingface.co: a mirror that redirects to some huggingface.co file cannot lend
+     * that file's hash to its own download.
+     */
+    private fun linkedSha256(response: Response): String? {
+        val redirects = generateSequence(response.priorResponse) { it.priorResponse }.toList()
+        val origin = redirects.lastOrNull()?.request?.url ?: return null
+        if (!hashAuthority(origin)) return null
+        return redirects
             .filter { redirect -> hashAuthority(redirect.request.url) }
             .firstNotNullOfOrNull { redirect -> DownloadChecks.normalizeSha256(redirect.header(LINKED_ETAG)) }
+    }
 
     private fun strongEtag(response: Response): String? =
         response.header("ETag")?.takeUnless { it.startsWith("W/") }

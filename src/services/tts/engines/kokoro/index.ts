@@ -206,7 +206,8 @@ export class KokoroEngine implements NeuralEngine {
 
     // Write voices manifest pointing at the voices/ directory.
     const manifest = {
-      baseUrl: KOKORO_VOICES_BASE_URL,
+      // Fallback source for a missing voice; on the configured base.
+      baseUrl: hfRequestUrl(KOKORO_VOICES_BASE_URL),
       voices: KOKORO_VOICES.map(v => v.id),
     };
     await RNFS.writeFile(manifestPath, JSON.stringify(manifest, null, 2));
