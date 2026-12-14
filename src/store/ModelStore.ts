@@ -2373,8 +2373,10 @@ class ModelStore {
   };
 
   /**
-   * Plan the load against the device's total memory with the params it would
-   * use. Undefined (load as today) when memory or the params can't be read.
+   * Plan the load against the device's total memory with the settings it
+   * would use. Reads the saved selection without device discovery, so the
+   * load itself still takes the one device snapshot. Undefined (load as
+   * today) when total memory can't be read or planning fails.
    */
   private planMemoryForLoad = async (
     model: Model,
@@ -2387,25 +2389,25 @@ class ModelStore {
         return undefined;
       }
       const target = await this.prepareMetadataForCheck(model);
-      const params = await this.getEffectiveContextInitParams(
-        await this.getModelFullPath(target),
-        draftConfig,
-      );
-      const nGpuLayers = params.n_gpu_layers ?? 0;
+      const settings = this.contextInitParams;
+      const nGpuLayers = settings.n_gpu_layers ?? 99;
+      const nBatch = Math.min(settings.n_batch, settings.n_ctx);
       const tts = residentNow().tts;
       return planLoad({
         weightsBytes: target.size,
         metadata: target.ggufMetadata,
-        nCtx: params.n_ctx ?? this.contextInitParams.n_ctx,
-        nBatch: params.n_batch,
-        nUbatch: params.n_ubatch,
-        kvType: params.cache_type_k ?? CacheType.F16,
-        kvTypeV: params.cache_type_v ?? CacheType.F16,
-        flashAttn: params.flash_attn_type,
+        nCtx: settings.n_ctx,
+        nBatch,
+        nUbatch: Math.min(settings.n_ubatch, nBatch),
+        kvType: settings.cache_type_k ?? CacheType.F16,
+        kvTypeV: settings.cache_type_v ?? CacheType.F16,
+        flashAttn:
+          settings.flash_attn_type ??
+          defaultFlashAttnType(draftConfig?.mode ?? 'off'),
         nGpuLayers,
-        backend: memoryBackendFor(params.devices, nGpuLayers),
-        useMmap: params.use_mmap ?? true,
-        repack: Platform.OS === 'android' && !params.no_extra_bufts,
+        backend: memoryBackendFor(settings.devices, nGpuLayers),
+        useMmap: await resolveUseMmap(settings.use_mmap, ''),
+        repack: Platform.OS === 'android' && !settings.no_extra_bufts,
         mmprojBytes: projectionModel?.size,
         draftBytes: pairedDraftModel(draftConfig)?.size,
         ttsBytes: tts ? need({tts}).needBytes : 0,
@@ -2417,21 +2419,19 @@ class ModelStore {
     }
   };
 
-  /** Tell the user why a load was refused; resolves once they dismiss it. */
+  /** Tell the user why a load was refused. Nothing waits on the answer. */
   private showMemoryReject = (
     verdict: Extract<MemoryVerdict, {kind: 'reject'}>,
-  ) =>
-    new Promise<void>(resolve => {
-      Alert.alert(
-        uiStore.l10n.memory.alerts.memoryWarningTitle,
-        t(uiStore.l10n.memory.alerts.loadRejectedMessage, {
-          needed: formatBytes(verdict.peakBytes, 1),
-          available: formatBytes(verdict.budgetBytes, 1),
-        }),
-        [{text: uiStore.l10n.common.ok, onPress: () => resolve()}],
-        {cancelable: true, onDismiss: () => resolve()},
-      );
-    });
+  ) => {
+    Alert.alert(
+      uiStore.l10n.memory.alerts.memoryWarningTitle,
+      t(uiStore.l10n.memory.alerts.loadRejectedMessage, {
+        needed: formatBytes(verdict.peakBytes, 1),
+        available: formatBytes(verdict.budgetBytes, 1),
+      }),
+      [{text: uiStore.l10n.common.ok}],
+    );
+  };
 
   /**
    * Take exclusive ownership of the native context for the e2e benchmark
@@ -2540,7 +2540,7 @@ class ModelStore {
       );
       if (plan?.kind === 'reject') {
         console.warn(`[ModelStore] Load refused: ${plan.reason}`);
-        await this.showMemoryReject(plan);
+        this.showMemoryReject(plan);
         throw new Error(`Model loading refused: ${plan.reason}`);
       }
       const memoryChanges = plan?.kind === 'downgrade' ? plan.changes : [];

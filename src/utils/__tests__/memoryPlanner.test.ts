@@ -111,6 +111,20 @@ describe('planLoad', () => {
     },
   );
 
+  it.each([
+    // weights + f16 KV + CPU scratch (128 MiB) + reserve (600 MiB)
+    ['8B', 4096, 4_920_734_016 + 4096 * 131_072 + 128 * MiB + 600 * MiB],
+    ['4B', 8192, 2_497_280_960 + 8192 * 147_456 + 128 * MiB + 600 * MiB],
+  ] as const)(
+    'admits %s at %i ctx with its exact peak',
+    (model, nCtx, peak) => {
+      expect(planLoad(input(model, nCtx, 8, 'cpu'))).toEqual({
+        kind: 'admit',
+        peakBytes: peak,
+      });
+    },
+  );
+
   it('counts mmap + repack as a second copy of the weights', () => {
     const both = planPeakTerms(input('8B', 4096, 8, 'cpu+mmap'));
     const mmapOnly = planPeakTerms(

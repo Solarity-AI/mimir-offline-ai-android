@@ -1,7 +1,7 @@
 jest.unmock('../../store');
 import {initLlama, loadLlamaModelInfo} from 'llama.rn';
 import {runInAction} from 'mobx';
-import {Alert} from 'react-native';
+import {Alert, Platform} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 
 import {createModel} from '../../../jest/fixtures/models';
@@ -411,6 +411,34 @@ describe('load memory check', () => {
         expect(requirement.mock.calls[0][2].n_ctx).toBe(params.n_ctx);
       });
       expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it('turns mmap off on Android when mmap and repack would double the weights', async () => {
+      requirement.mockReturnValue(GB);
+      const originalOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+      try {
+        await withParams(
+          {n_ctx: 4096, use_mmap: 'true', no_extra_bufts: false},
+          async () => {
+            await load(big());
+
+            expect((initLlama as jest.Mock).mock.calls[0][0]).toMatchObject({
+              n_ctx: 4096,
+              use_mmap: false,
+              n_gpu_layers: 0,
+            });
+          },
+        );
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          value: originalOS,
+          configurable: true,
+        });
+      }
     });
 
     it('keeps the settings as they are when the load fits', async () => {

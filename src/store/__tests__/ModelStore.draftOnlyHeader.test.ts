@@ -2,6 +2,7 @@ jest.unmock('../../store');
 import {initLlama, loadLlamaModelInfo} from 'llama.rn';
 import {runInAction} from 'mobx';
 import * as RNFS from '@dr.pogodin/react-native-fs';
+import DeviceInfo from 'react-native-device-info';
 
 import {createModel} from '../../../jest/fixtures/models';
 import {checkNow} from '../../services/memory';
@@ -398,6 +399,10 @@ describe('loading a draft-only GGUF (real headers)', () => {
     modelStore.models = [target, draft];
     modelStore.setSpeculativeEnabled(true);
     modelStore.setSelectedDraftModel(draft.id);
+    // A 16 GB device, so the load-time memory plan admits target + draft.
+    const totalMemory = DeviceInfo.getTotalMemory as jest.Mock;
+    const deviceTotal = totalMemory.getMockImplementation();
+    totalMemory.mockReturnValue(16 * 1e9);
 
     try {
       expect(isDraftOnlyModel(draft)).toBe(true);
@@ -409,6 +414,7 @@ describe('loading a draft-only GGUF (real headers)', () => {
       expect(params.model).toMatch(/Qwen3\.5-4B-Q4_K_M\.gguf$/);
       expect(params.model_draft).toMatch(/mtp-Qwen3\.5-4B-Q4_0\.gguf$/);
     } finally {
+      totalMemory.mockImplementation(deviceTotal);
       modelStore.setSpeculativeEnabled(false);
       modelStore.setSelectedDraftModel(undefined);
     }
