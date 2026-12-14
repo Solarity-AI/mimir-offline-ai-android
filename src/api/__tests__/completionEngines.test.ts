@@ -175,6 +175,55 @@ describe('LocalCompletionEngine', () => {
     await engine.stopCompletion();
     expect(mockContext.stopCompletion).toHaveBeenCalled();
   });
+
+  describe('onFirstOutput', () => {
+    it('runs once, on the first streamed token', async () => {
+      const onFirstOutput = jest.fn();
+      engine = new LocalCompletionEngine(mockContext, onFirstOutput);
+      const seenAtToken: number[] = [];
+      (mockContext.completion as jest.Mock).mockImplementation(
+        async (_params: any, cb: any) => {
+          cb({token: ''});
+          seenAtToken.push(onFirstOutput.mock.calls.length);
+          cb({token: 'a'});
+          seenAtToken.push(onFirstOutput.mock.calls.length);
+          cb({token: 'b'});
+          return {text: 'ab', content: 'ab'};
+        },
+      );
+
+      await engine.completion({} as any, jest.fn());
+      await engine.completion({} as any, jest.fn());
+
+      expect(seenAtToken).toEqual([0, 1, 1, 1]);
+      expect(onFirstOutput).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs when a completion without a callback finishes', async () => {
+      const onFirstOutput = jest.fn();
+      engine = new LocalCompletionEngine(mockContext, onFirstOutput);
+      (mockContext.completion as jest.Mock).mockResolvedValueOnce({
+        text: 'x',
+        content: 'x',
+      });
+
+      await engine.completion({} as any);
+
+      expect(onFirstOutput).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not run when the completion fails before any token', async () => {
+      const onFirstOutput = jest.fn();
+      engine = new LocalCompletionEngine(mockContext, onFirstOutput);
+      (mockContext.completion as jest.Mock).mockRejectedValueOnce(
+        new Error('decode failed'),
+      );
+
+      await expect(engine.completion({} as any)).rejects.toThrow();
+
+      expect(onFirstOutput).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('OpenAICompletionEngine', () => {

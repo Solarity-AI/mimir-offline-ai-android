@@ -60,7 +60,9 @@ import {readDeviceSignals} from '../services/deviceRules/signals';
 import {readTotalMemoryLine} from '../services/memory/budget';
 import {
   capabilityDeps,
+  CrashRecovery,
   initWithFallback,
+  loadSentinel,
   modelQuarantineKey,
 } from '../services/capability';
 import {
@@ -949,6 +951,10 @@ class ModelStore {
   initializeStore = async () => {
     const storedVersion = this.version || 0;
     console.log('models: ', this.models);
+
+    // Not awaited: the load path awaits the same check before it reads the
+    // quarantine, so an early auto-load cannot crash the same way again.
+    this.checkLastLoadCrash();
 
     this.healDraftVisionClassification();
     this.healShadowedVisionClassification();
@@ -2742,7 +2748,10 @@ class ModelStore {
 
       runInAction(() => {
         this.context = ctx;
-        this.engine = new LocalCompletionEngine(ctx);
+        // The first token clears the load sentinel: the backend works.
+        this.engine = new LocalCompletionEngine(ctx, () => {
+          loadSentinel.disarm();
+        });
         this.activeRemoteBinding = undefined;
         this.activeContextSettings = contextInitParams;
         this.setActiveModel(model.id);
@@ -2806,6 +2815,8 @@ class ModelStore {
       runInAction(() => {
         this.modelLoadError = errorState;
       });
+      // A clean load failure: the process survived it.
+      await loadSentinel.disarm();
 
       throw error;
     } finally {
@@ -2814,6 +2825,27 @@ class ModelStore {
       });
     }
   }
+
+  /**
+   * On Android, a model load that crashed the last process quarantined its
+   * backend (see services/capability/sentinel.ts); say so once.
+   */
+  checkLastLoadCrash = async (): Promise<CrashRecovery | null> => {
+    const crash = await loadSentinel.recover();
+    if (crash) {
+      uiStore.setChatWarning({
+        code: 'unknown',
+        message:
+          crash.backend === 'hexagon'
+            ? uiStore.l10n.chat.loadCrashedOnNpu
+            : uiStore.l10n.chat.loadCrashedOnGpu,
+        context: 'chat',
+        recoverable: true,
+        severity: 'warning',
+      });
+    }
+    return crash;
+  };
 
   /** Internal release - caller must already hold the mutex. */
   private _releaseContextInternal = async (
@@ -2890,6 +2922,8 @@ class ModelStore {
     } catch (error) {
       console.error('Error during context release:', error);
     } finally {
+      // Unloaded without a crash: a later death is not this load's fault.
+      await loadSentinel.disarm();
       runInAction(() => {
         this.context = undefined;
         this.engine = undefined;
@@ -4278,6 +4312,7 @@ class ModelStore {
         cleanCompletionParams,
         data => {
           if (data.token) {
+            loadSentinel.disarm();
             params.onToken?.(data.token);
           }
         },

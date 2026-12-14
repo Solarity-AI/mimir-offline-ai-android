@@ -1,4 +1,9 @@
-import {BACKEND_ORDER, BackendId, QuarantineEntry} from './types';
+import {
+  BACKEND_ORDER,
+  BackendId,
+  QUARANTINE_REASONS,
+  QuarantineEntry,
+} from './types';
 
 // Backends that failed to init for a model on this device build, kept in
 // AsyncStorage as one small JSON list (the FeedbackStore pattern). An entry is
@@ -35,7 +40,7 @@ const isEntry = (value: unknown): value is QuarantineEntry => {
     typeof e.modelSha256 === 'string' &&
     BACKEND_ORDER.includes(e.backend) &&
     typeof e.nGpuLayers === 'number' &&
-    e.reason === 'init-error' &&
+    QUARANTINE_REASONS.includes(e.reason) &&
     typeof e.at === 'number'
   );
 };
