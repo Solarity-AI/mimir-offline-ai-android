@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 620" fill="none" role="img" aria-labelledby="mimir-art-title mimir-art-desc">
+  <title id="mimir-art-title">Mimir's Well beneath the Nordic night sky</title>
+  <desc id="mimir-art-desc">A golden solar halo crowns the sculpted profile of Mimir above a glowing sky-blue and lagoon well framed by forest hills, beside an Android phone running local AI offline.</desc>
+  <defs>
+    <linearGradient id="night-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0A1230"/>
+      <stop offset="0.52" stop-color="#0E2258"/>
+      <stop offset="1" stop-color="#12387A"/>
+    </linearGradient>
+    <radialGradient id="well-aura" cx="350" cy="300" r="290" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#74C7FF" stop-opacity="0.55"/>
+      <stop offset="0.42" stop-color="#46B1FF" stop-opacity="0.28"/>
+      <stop offset="0.76" stop-color="#12387A" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#0A1230" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="well-water" x1="0" y1="430" x2="0" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0A5560"/>
+      <stop offset="0.5" stop-color="#0C3B5E"/>
+      <stop offset="1" stop-color="#0A1230"/>
+    </linearGradient>
+    <linearGradient id="phone-body" x1="560" y1="120" x2="790" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#10275E"/>
+      <stop offset="1" stop-color="#0A163B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Framed rounded sky plate -->
+  <rect width="880" height="620" rx="28" fill="url(#night-sky)"/>
+  <rect width="880" height="620" rx="28" fill="url(#well-aura)"/>
+
+  <!-- Yggdrasil celestial canopy arcs & constellations -->
+  <g stroke="#46B1FF" stroke-opacity="0.34" stroke-width="1.6" stroke-linecap="round">
+    <path d="M76 116 L154 78 L244 96 L320 58"/>
+    <path d="M454 68 L538 92 L620 62 L718 86"/>
+    <path d="M110 210 C190 130 270 95 350 92 C430 95 510 130 590 210" stroke-dasharray="4 8"/>
+  </g>
+  <g fill="#74C7FF">
+    <circle cx="76" cy="116" r="3.5"/>
+    <circle cx="154" cy="78" r="4.5"/>
+    <circle cx="244" cy="96" r="3"/>
+    <circle cx="320" cy="58" r="4"/>
+    <circle cx="454" cy="68" r="3.5"/>
+    <circle cx="538" cy="92" r="4.5"/>
+    <circle cx="620" cy="62" r="3.5"/>
+    <circle cx="718" cy="86" r="4"/>
+    <circle cx="806" cy="128" r="3"/>
+    <circle cx="96" cy="244" r="3"/>
+    <circle cx="188" cy="176" r="2.5"/>
+  </g>
+  <g fill="#FFDC66">
+    <circle cx="154" cy="78" r="2"/>
+    <circle cx="350" cy="44" r="4.5"/>
+    <circle cx="538" cy="92" r="2"/>
+    <circle cx="758" cy="64" r="3.5"/>
+  </g>
+
+  <!-- Solar halo & geometric rays behind Mimir (wisdom sun) -->
+  <g fill="#FFDC66">
+    <polygon points="350,74 341,134 359,134"/>
+    <polygon points="242,108 278,157 292,145"/>
+    <polygon points="458,108 408,145 422,157"/>
+    <polygon points="174,192 232,213 238,196"/>
+    <polygon points="526,192 462,196 468,213"/>
+    <polygon points="154,294 215,288 215,304"/>
+    <polygon points="546,294 485,304 485,288"/>
+  </g>
+  <circle cx="350" cy="264" r="118" fill="#FFCF33"/>
+  <circle cx="350" cy="264" r="96" fill="#FFDC66"/>
+
+  <!-- Sculpted Nordic bust / profile of Mimir, the Wise Counselor -->
+  <path d="M292 362 L292 324 C272 310 262 286 264 258 C266 214 298 182 344 182 C384 182 414 205 424 240 L440 268 C443 274 440 280 433 282 L422 285 L420 308 C419 322 408 332 392 334 L382 335 L382 362 Z" fill="#0A1230"/>
+  <!-- Inner wisdom circuit / eye of counsel inside Mimir's silhouette -->
+  <circle cx="342" cy="244" r="22" stroke="#46B1FF" stroke-width="3"/>
+  <circle cx="342" cy="244" r="9" fill="#FFCF33"/>
+  <circle cx="394" cy="252" r="4.5" fill="#74C7FF"/>
+  <path d="M312 244 H320 M364 244 H390 M342 266 V306 M342 290 L372 308" stroke="#22D3C0" stroke-width="2.6" stroke-linecap="round"/>
+
+  <!-- Distant forest & meadow ridgelines framing Mimir's Well -->
+  <path d="M0 412 C110 382 206 376 296 398 C392 420 492 384 610 388 C718 392 806 408 880 396 V620 H0 Z" fill="#0F5A34"/>
+  <path d="M0 446 C128 424 226 432 336 446 C456 460 560 426 692 434 C774 440 834 448 880 442 V620 H0 Z" fill="#A6E22E"/>
+
+  <!-- Mimir's Well basin & luminous reflection ripples -->
+  <path d="M36 482 C164 460 282 458 416 468 C544 478 696 468 844 484 C862 486 880 492 880 492 V620 H0 V490 C12 486 24 484 36 482 Z" fill="url(#well-water)"/>
+  <ellipse cx="350" cy="506" rx="164" ry="22" stroke="#46B1FF" stroke-width="3"/>
+  <ellipse cx="350" cy="506" rx="108" ry="13" stroke="#22D3C0" stroke-width="2.6"/>
+  <ellipse cx="350" cy="506" rx="52" ry="6" fill="#FFCF33"/>
+  <path d="M180 548 C258 536 442 536 520 548" stroke="#74C7FF" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M236 578 C302 570 398 570 464 578" stroke="#22D3C0" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Wireless wisdom arc flowing from Mimir's Well into the local Android phone (no cloud!) -->
+  <path d="M438 256 C494 240 534 248 576 276" stroke="#FFCF33" stroke-width="3" stroke-dasharray="6 8" stroke-linecap="round"/>
+
+  <!-- Illustrated Android handset running Mimir locally offline -->
+  <g>
+    <rect x="576" y="124" width="232" height="428" rx="32" fill="url(#phone-body)" stroke="#46B1FF" stroke-width="3"/>
+    <rect x="592" y="144" width="200" height="388" rx="22" fill="#0A1230"/>
+    <!-- Speaker pill / camera dot -->
+    <rect x="668" y="158" width="48" height="6" rx="3" fill="#2A3A75"/>
+    <!-- Top offline status chip inside phone -->
+    <rect x="612" y="180" width="160" height="30" rx="15" fill="#0F5A34"/>
+    <circle cx="630" cy="195" r="6" fill="#A6E22E"/>
+    <rect x="646" y="191" width="106" height="8" rx="4" fill="#F2F7FF"/>
+
+    <!-- User prompt bubble (sky blue) -->
+    <rect x="640" y="230" width="134" height="48" rx="14" fill="#46B1FF"/>
+    <rect x="656" y="246" width="96" height="7" rx="3.5" fill="#07112B"/>
+    <rect x="656" y="260" width="68" height="7" rx="3.5" fill="#07112B"/>
+
+    <!-- Mimir local AI reply card (lagoon + solar wisdom badge) -->
+    <rect x="610" y="296" width="164" height="118" rx="16" fill="#0A5560" stroke="#22D3C0" stroke-width="2"/>
+    <circle cx="632" cy="320" r="10" fill="#FFCF33"/>
+    <rect x="650" y="316" width="84" height="8" rx="4" fill="#FFDC66"/>
+    <rect x="626" y="342" width="132" height="7" rx="3.5" fill="#F2F7FF"/>
+    <rect x="626" y="358" width="120" height="7" rx="3.5" fill="#F2F7FF"/>
+    <rect x="626" y="374" width="128" height="7" rx="3.5" fill="#F2F7FF"/>
+    <rect x="626" y="390" width="82" height="7" rx="3.5" fill="#22D3C0"/>
+
+    <!-- On-device RAM / GGUF meter bar inside phone -->
+    <rect x="610" y="432" width="164" height="40" rx="12" fill="#10275E"/>
+    <rect x="624" y="445" width="92" height="6" rx="3" fill="#74C7FF"/>
+    <rect x="624" y="457" width="136" height="7" rx="3.5" fill="#0A1230"/>
+    <rect x="624" y="457" width="94" height="7" rx="3.5" fill="#A6E22E"/>
+
+    <!-- Bottom prompt input bar -->
+    <rect x="610" y="488" width="164" height="28" rx="14" fill="#10275E" stroke="#46B1FF" stroke-width="1.5"/>
+    <circle cx="758" cy="502" r="9" fill="#FFCF33"/>
+  </g>
+</svg>

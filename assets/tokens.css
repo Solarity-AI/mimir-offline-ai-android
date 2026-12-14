@@ -1,0 +1,227 @@
+/* Mimir · Offline AI design tokens (Solarity Night Sky & Well of Wisdom).
+   Every color, font size, spacing step, radius and glow comes from here.
+   No raw hex values appear outside this file and @media print. */
+
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('./fonts/bricolage-grotesque-latin-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('./fonts/bricolage-grotesque-latin-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Source Serif 4';
+  src: url('./fonts/source-serif-4-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Source Serif 4';
+  src: url('./fonts/source-serif-4-latin-400-italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Source Serif 4';
+  src: url('./fonts/source-serif-4-latin-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Cormorant';
+  src: url('./fonts/cormorant-italic.woff2') format('woff2');
+  font-weight: 500;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Deep night-blue page base: never white, never matched by any card or band. */
+  --canvas: #0A1230;
+  --surface-well: #10245A;
+  --ink-light: #F2F7FF;       /* 17.09:1 on canvas, 7.71:1 on forest, 7.87:1 on tide */
+  --ink: var(--ink-light);
+  --muted: #C9D6F0;           /* 12.57:1 on canvas; used on canvas only */
+  --ink-dark: #07112B;        /* 8.00–12.65:1 on bright hue surfaces */
+  --ink-solar: #0B2A80;       /* 8.58:1 on solar; anti-aliased edges blend through blue, never olive */
+  --line: #2F4387;            /* subtle structural dividers on canvas */
+  --control-line: #7F95D6;    /* 5.62:1 control edges on canvas */
+
+  /* Vivid distinct color worlds (zero brown, red, olive, pink, magenta or purple). */
+  --sky: #46B1FF;
+  --solar: #FFCF33;
+  --lagoon: #22D3C0;
+  --meadow: #A6E22E;
+  --forest: #0F5A34;
+  --tide: #0A5560;
+
+  /* Same-hue sheens that preserve >= 7.5:1 text contrast across card gradients. */
+  --sky-sheen: #74C7FF;
+  --solar-sheen: #FFDC66;
+  --lagoon-sheen: #5EE3D3;
+  --meadow-sheen: #BEEC5E;
+  --forest-sheen: #0A4429;
+  --tide-sheen: #073F48;
+
+  /* Semantic roles */
+  --link: #74C7FF;            /* 9.94:1 on canvas */
+  --action: var(--solar);
+  --action-hover: #FFDC66;
+  --on-action: var(--ink-solar);
+  --focus: var(--solar);
+  --raised: var(--tide);
+  --on-raised: var(--ink-light);
+
+  /* Soft colored card glows */
+  --glow-sky: 0 16px 44px -16px rgba(70, 177, 255, 0.55);
+  --glow-solar: 0 8px 24px -12px rgba(255, 220, 110, 0.6);
+  --glow-lagoon: 0 16px 44px -16px rgba(34, 211, 192, 0.5);
+  --glow-meadow: 0 16px 44px -16px rgba(166, 226, 46, 0.45);
+  --glow-forest: 0 16px 44px -16px rgba(31, 170, 98, 0.5);
+  --glow-tide: 0 16px 44px -16px rgba(20, 160, 180, 0.5);
+  --shadow-float: 0 24px 48px -16px rgba(2, 6, 20, 0.72);
+
+  /* Typography: modern sans headings + readable serif body, zero text under 17 px (1.0625rem). */
+  --font-display: 'Bricolage Grotesque', 'Avenir Next', sans-serif;
+  --font-ui: 'Bricolage Grotesque', 'Avenir Next', sans-serif;
+  --font-reading: 'Source Serif 4', Georgia, serif;
+  --font-voice: 'Cormorant', 'Source Serif 4', Georgia, serif;
+
+  --t-small: 1.0625rem;       /* 17 px floor: badges, chips, captions, code, nav, footer */
+  --t-ui: 1.0625rem;          /* 17 px controls & summaries */
+  --t-body: 1.1875rem;        /* 19 px generous reading prose */
+  --t-lead: 1.375rem;         /* 22 px hero lead & epigraph */
+  --t-sub: 1.5rem;            /* 24 px h3 card & step titles */
+  --t-sec: 2.25rem;           /* 36 px h2 section titles */
+  --t-metric: 2.25rem;        /* 36 px display numbers on feature cards */
+  --t-hero: 4.25rem;          /* 68 px h1 title */
+
+  --lh-heading: 1.24;
+  --lh-body: 1.62;
+  --measure: 62ch;
+
+  /* Strict 4/8 px spacing scale */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-12: 48px;
+  --s-16: 64px;
+  --s-24: 96px;
+
+  --space-card: var(--s-8);
+  --space-card-gap: var(--s-6);
+  --space-section: var(--s-24);
+
+  /* 3 distinct radius tiers */
+  --r-control: 8px;
+  --r-surface: 16px;
+  --r-feature: 28px;
+
+  /* Subtle motion tokens */
+  --dur-fast: 150ms;
+  --dur-base: 240ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --container-max: 1360px;
+  --gutter: 32px;
+}
+
+@media (min-width: 2000px) {
+  :root {
+    --container-max: 1800px;
+    --gutter: 64px;
+    --t-hero: 5rem;
+  }
+}
+
+@media (max-width: 880px) {
+  :root {
+    --t-body: 1.125rem;       /* 18 px on phone: still generously above 17 px */
+    --t-lead: 1.25rem;        /* 20 px on phone */
+    --t-sec: 1.75rem;         /* 28 px on phone */
+    --t-metric: 2rem;         /* 32 px on phone */
+    --t-hero: 2.75rem;        /* 44 px on phone */
+    --space-card: var(--s-6);
+    --space-card-gap: var(--s-6);
+    --space-section: var(--s-16);
+    --gutter: 16px;
+  }
+}
+
+/* Hue worlds: each sets its vivid solid fill, re-points foreground roles to >= 7.7:1 contrast, and wires its glow. */
+[data-hue] {
+  background: var(--hue);
+  color: var(--on-hue);
+  --ink: var(--on-hue);
+  --muted: var(--on-hue);
+  --link: var(--on-hue);
+  --focus: var(--on-hue);
+  --line: var(--on-hue);
+  --control-line: var(--on-hue);
+}
+
+[data-hue][data-glow] {
+  box-shadow: var(--hue-glow);
+}
+
+[data-hue="sky"] {
+  --hue: var(--sky);
+  --hue-sheen: var(--sky-sheen);
+  --on-hue: var(--ink-dark);
+  --hue-glow: var(--glow-sky);
+}
+
+[data-hue="solar"] {
+  --hue: var(--solar);
+  --hue-sheen: var(--solar-sheen);
+  --on-hue: var(--ink-solar);
+  --hue-glow: var(--glow-solar);
+}
+
+[data-hue="lagoon"] {
+  --hue: var(--lagoon);
+  --hue-sheen: var(--lagoon-sheen);
+  --on-hue: var(--ink-dark);
+  --hue-glow: var(--glow-lagoon);
+}
+
+[data-hue="meadow"] {
+  --hue: var(--meadow);
+  --hue-sheen: var(--meadow-sheen);
+  --on-hue: var(--ink-dark);
+  --hue-glow: var(--glow-meadow);
+}
+
+[data-hue="forest"] {
+  --hue: var(--forest);
+  --hue-sheen: var(--forest-sheen);
+  --on-hue: var(--ink-light);
+  --hue-glow: var(--glow-forest);
+}
+
+[data-hue="tide"] {
+  --hue: var(--tide);
+  --hue-sheen: var(--tide-sheen);
+  --on-hue: var(--ink-light);
+  --hue-glow: var(--glow-tide);
+}
