@@ -1,0 +1,44 @@
+{
+  "family": "phi4",
+  "description": "Phi-4, ChatML with an <|im_sep|> separator",
+  "source": "microsoft/phi-4",
+  "bosToken": "<|endoftext|>",
+  "eosToken": "<|im_end|>",
+  "templateKwargs": {
+    "add_generation_prompt": true
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a concise assistant."
+    },
+    {
+      "role": "user",
+      "content": "What is the capital of France?"
+    },
+    {
+      "role": "assistant",
+      "content": "The capital of France is Paris."
+    },
+    {
+      "role": "user",
+      "content": "And of Italy?"
+    }
+  ],
+  "expectedPrompt": "<|im_start|>system<|im_sep|>You are a concise assistant.<|im_end|><|im_start|>user<|im_sep|>What is the capital of France?<|im_end|><|im_start|>assistant<|im_sep|>The capital of France is Paris.<|im_end|><|im_start|>user<|im_sep|>And of Italy?<|im_end|><|im_start|>assistant<|im_sep|>",
+  "reasoning": null,
+  "stream": {
+    "tokens": [
+      "The",
+      " capital",
+      " of",
+      " Italy",
+      " is",
+      " Rome",
+      "."
+    ],
+    "expectedReasoning": "",
+    "expectedContent": "The capital of Italy is Rome."
+  },
+  "chatTemplate": "{% for message in messages %}{% if (message['role'] == 'system') %}{{'<|im_start|>system<|im_sep|>' + message['content'] + '<|im_end|>'}}{% elif (message['role'] == 'user') %}{{'<|im_start|>user<|im_sep|>' + message['content'] + '<|im_end|>'}}{% elif (message['role'] == 'assistant') %}{{'<|im_start|>assistant<|im_sep|>' + message['content'] + '<|im_end|>'}}{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant<|im_sep|>' }}{% endif %}\n"
+}
