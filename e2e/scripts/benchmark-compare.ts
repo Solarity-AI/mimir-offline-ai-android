@@ -418,6 +418,6 @@ function main(): void {
   process.exit(1);
 }
 
-if (require.main === module) {
+if (typeof require !== 'undefined' && require.main === module) {
   main();
 }

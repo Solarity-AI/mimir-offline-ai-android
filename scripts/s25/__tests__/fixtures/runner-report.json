@@ -1,0 +1,40 @@
+{
+  "version": "1.1",
+  "platform": "android",
+  "timestamp": "2026-12-01T10:00:00.000Z",
+  "preseeded": true,
+  "bench": {"pp": 512, "tg": 128, "pl": 1, "nr": 1},
+  "inter_cell_settle_ms": 5000,
+  "runs": [
+    {
+      "model_id": "qwen3-1.7b",
+      "quant": "q4_0",
+      "requested_backend": "gpu",
+      "effective_backend": "opencl",
+      "pp_avg": 412.37,
+      "tg_avg": 31.08,
+      "wall_ms": 18234,
+      "init_ms": 1412,
+      "peak_memory_mb": 1890.5,
+      "log_signals": {
+        "opencl_init": true,
+        "opencl_device_name": "QUALCOMM Adreno(TM) 830",
+        "adreno_gen": "A8X",
+        "large_buffer_enabled": false,
+        "large_buffer_unsupported": false,
+        "hexagon_init": false,
+        "hexagon_device_name": null,
+        "offloaded_layers": 29,
+        "total_layers": 29,
+        "raw_matches": ["load_tensors: offloaded 29/29 layers to GPU"]
+      },
+      "init_settings": {},
+      "effective_init_params": {"n_ctx": 2048, "n_gpu_layers": 99},
+      "settings_overrides": {},
+      "settings_fingerprint": "app-default",
+      "status": "ok",
+      "timestamp": "2026-12-01T10:00:18.000Z"
+    }
+  ],
+  "outcome": "complete"
+}
