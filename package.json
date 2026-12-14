@@ -19,6 +19,7 @@
     "clean": "yarn clean:ios && yarn clean:android",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "check:push": "node scripts/check-push.js",
     "l10n:validate": "node scripts/validate-l10n.js",
     "verify:fonts": "node scripts/verify-fonts.js",
     "icons:generate": "node scripts/generate-app-icons.js",
