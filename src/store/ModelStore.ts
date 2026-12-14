@@ -292,6 +292,9 @@ class ModelStore {
   // Auto-release tracking (persistent)
   wasAutoReleased: boolean = false;
   lastAutoReleasedModelId: string | undefined = undefined;
+  // Runtime-only: the flags above were set by this process, not inherited
+  // from the last one (which may have died in a model load).
+  private autoReleasedHere = false;
 
   // System UI protection (runtime)
   private autoReleaseDisabledReasons = new Set<string>();
@@ -351,11 +354,13 @@ class ModelStore {
       | 'generationSlot'
       | 'isReleasingContext'
       | 'loadsInFlight'
+      | 'autoReleasedHere'
     >(this, {
       postCompletionProbeFor: false,
       generationSlot: false,
       isReleasingContext: false,
       loadsInFlight: false,
+      autoReleasedHere: false,
       isGenerationBusy: false,
       activeModel: computed,
       activeModelCaps: computed({equals: comparer.structural}),
@@ -1353,6 +1358,7 @@ class ModelStore {
       return;
     }
     console.log('Marking auto-released: ', modelId);
+    this.autoReleasedHere = true;
     runInAction(() => {
       this.wasAutoReleased = true;
       this.lastAutoReleasedModelId = modelId;
@@ -1368,6 +1374,14 @@ class ModelStore {
   };
 
   checkAndReloadAutoReleasedModel = async () => {
+    if (this.wasAutoReleased && !this.autoReleasedHere) {
+      // Flags from the last process: a model load that crashed it never
+      // auto-reloads (see services/capability/sentinel.ts).
+      if (await loadSentinel.recover()) {
+        this.clearAutoReleaseFlags();
+        return;
+      }
+    }
     if (this.wasAutoReleased && this.lastAutoReleasedModelId) {
       // Skip if the auto-released model ID refers to a remote model
       if (this.lastAutoReleasedModelId.includes('/')) {
@@ -1404,21 +1418,15 @@ class ModelStore {
 
   /**
    * A process killed in the background leaves the auto-release flags behind
-   * (they are persisted). Reload that model at launch only in the foreground,
-   * only when nothing else is loading or loaded, and never after a model load
-   * crashed the last process (see services/capability/sentinel.ts).
+   * (they are persisted). Reload that model at launch only in the foreground
+   * and only when nothing else is loading or loaded; the reload itself skips
+   * a model whose load crashed the last process.
    */
   restoreAutoReleasedModel = async () => {
     if (!this.wasAutoReleased) {
       return;
     }
-    const crash = await loadSentinel.recover();
-    if (
-      crash ||
-      this.engine ||
-      this.isContextLoading ||
-      this.loadsInFlight.size > 0
-    ) {
+    if (this.engine || this.isContextLoading || this.loadsInFlight.size > 0) {
       this.clearAutoReleaseFlags();
       return;
     }
@@ -1450,10 +1458,18 @@ class ModelStore {
    * settled without an engine, nothing is loaded and it must not say so.
    */
   private dropStaleActiveModel = () => {
-    if (!this.engine && !this.wasAutoReleased && this.activeModelId) {
+    const loaded = this.engine || this.context;
+    if (!loaded && !this.wasAutoReleased && this.activeModelId) {
       runInAction(() => {
         this.activeModelId = undefined;
       });
+    }
+  };
+
+  /** dropStaleActiveModel, unless another load still owns the outcome. */
+  private settleShownModel = () => {
+    if (this.loadsInFlight.size === 0) {
+      this.dropStaleActiveModel();
     }
   };
 
@@ -2589,6 +2605,7 @@ class ModelStore {
 
     if (isDraftOnlyModel(model)) {
       this.logDraftOnlyRefusal(model);
+      this.settleShownModel();
       return null;
     }
 
@@ -2731,6 +2748,9 @@ class ModelStore {
         this.isContextLoading = false;
         this.loadingModel = undefined;
       });
+      // A caller may have released the context before this load (the
+      // increase-context sheet); a cancel or refusal leaves nothing loaded.
+      this.settleShownModel();
     }
   };
 

@@ -2987,6 +2987,26 @@ describe('ModelStore', () => {
         expectNothingShownLoaded();
       });
 
+      it('a context reload cancelled at the memory prompt after the release', async () => {
+        // The increase-context sheet: release, then load again with new params.
+        await modelStore.selectModel(modelA);
+        await modelStore.releaseContext();
+        checkNowMock.mockResolvedValueOnce({...fitsCheck, status: 'wont_fit'});
+        alertSpy = jest
+          .spyOn(Alert, 'alert')
+          .mockImplementation((_title, _message, buttons) =>
+            buttons?.[0]?.onPress?.(),
+          );
+
+        await expect(modelStore.initContext(modelA)).rejects.toThrow(
+          'Model loading cancelled by user',
+        );
+        await drainMutex();
+
+        expect(loaded[0].release).toHaveBeenCalled();
+        expectNothingShownLoaded();
+      });
+
       it('a send right after the return waits for the reload instead of failing', async () => {
         await modelStore.selectModel(modelA);
         await modelStore.handleAppStateChange('background');
@@ -3045,6 +3065,15 @@ describe('ModelStore', () => {
             modelStore.wasAutoReleased = true;
             modelStore.lastAutoReleasedModelId = modelA.id;
           });
+          (modelStore as any).autoReleasedHere = false;
+        };
+
+        const lastProcessCrashedInALoad = () => {
+          recoverSpy = jest.spyOn(loadSentinel, 'recover').mockResolvedValue({
+            backend: 'opencl',
+            modelSha256: 'sha',
+            cause: 'native-crash',
+          });
         };
 
         const launch = async () => {
@@ -3073,11 +3102,7 @@ describe('ModelStore', () => {
         });
 
         it('never auto-reloads after a load crashed the last process', async () => {
-          recoverSpy = jest.spyOn(loadSentinel, 'recover').mockResolvedValue({
-            backend: 'opencl',
-            modelSha256: 'sha',
-            cause: 'native-crash',
-          });
+          lastProcessCrashedInALoad();
           restartAfterBackgroundKill('active');
 
           await launch();
@@ -3118,6 +3143,29 @@ describe('ModelStore', () => {
           await settle(modelStore.handleAppStateChange('active'));
 
           expect(loadedPaths()).toEqual([modelA.fullPath]);
+          expect(modelStore.activeModelId).toBe(modelA.id);
+        });
+
+        it('a return before the launch finishes never reloads after a crashed load', async () => {
+          lastProcessCrashedInALoad();
+          restartAfterBackgroundKill('background');
+
+          await settle(modelStore.handleAppStateChange('active'));
+
+          expect(initLlama).not.toHaveBeenCalled();
+          expectNothingShownLoaded();
+          expect(modelStore.wasAutoReleased).toBe(false);
+          expect(modelStore.lastAutoReleasedModelId).toBeUndefined();
+        });
+
+        it('a model auto-released by this process still reloads after an earlier crash', async () => {
+          lastProcessCrashedInALoad();
+          await modelStore.selectModel(modelA);
+          await modelStore.handleAppStateChange('background');
+
+          await settle(modelStore.handleAppStateChange('active'));
+
+          expect(loadedPaths()).toEqual([modelA.fullPath, modelA.fullPath]);
           expect(modelStore.activeModelId).toBe(modelA.id);
         });
       });
