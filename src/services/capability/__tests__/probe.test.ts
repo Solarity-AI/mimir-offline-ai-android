@@ -92,7 +92,7 @@ describe('verdictFromLines', () => {
   it.each([['probe-unavailable'], ['nonsense'], [undefined]])(
     'gives no verdict when the probe could not run (status %s)',
     status => {
-      const parsed = status ? {status} : {};
+      const parsed: Record<string, string> = status ? {status} : {};
       expect(verdictFromLines('opencl', parsed)).toBeUndefined();
     },
   );

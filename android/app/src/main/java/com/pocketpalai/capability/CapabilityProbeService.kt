@@ -51,7 +51,14 @@ class CapabilityProbeService : Service() {
     if (BuildConfig.DEBUG) {
       simulateFailure(simulate)
     }
-    val lines = ProbeRunner(applicationContext).run(target)
+    // Only a native death (driver crash, exit) may read as `probe-crashed`. A
+    // bug in this Kotlin code is reported as an error, which the app maps to
+    // "no probe", so it can never block a working backend.
+    val lines = try {
+      ProbeRunner(applicationContext).run(target)
+    } catch (e: Throwable) {
+      ProbeLines.format(mapOf(ProbeClient.PROBE_ERROR_KEY to e.javaClass.simpleName))
+    }
     send(reply, Message.obtain(null, MSG_REPORT).apply {
       data = Bundle().apply { putString(KEY_LINES, lines) }
     })

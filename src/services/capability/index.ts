@@ -51,15 +51,6 @@ export * from './types';
 /** The app-wide quarantine list (one per process, cached after first read). */
 export const backendQuarantine = new Quarantine({storage: AsyncStorage});
 
-/**
- * Android build fingerprint plus the llama.rn build, so a system update or a
- * new engine build gives quarantined backends a fresh try. Stays on device.
- */
-async function deviceFingerprint(): Promise<string> {
-  const build = await DeviceInfo.getFingerprint();
-  return `${build}|llama.rn:${BuildInfo.number}`;
-}
-
 /** `files/engine/load.sentinel` in the app's private storage. */
 const sentinelFile = (): SentinelFile => {
   const dir = `${RNFS.DocumentDirectoryPath}/${SENTINEL_DIR}`;
@@ -110,6 +101,15 @@ export const capabilityProbe = new CapabilityProbe({
   storage: AsyncStorage,
   now: Date.now,
 });
+
+/**
+ * Android build fingerprint plus the llama.rn build, so a system update or a
+ * new engine build gives quarantined backends a fresh try. Stays on device.
+ */
+async function deviceFingerprint(): Promise<string> {
+  const build = await DeviceInfo.getFingerprint();
+  return `${build}|llama.rn:${BuildInfo.number}`;
+}
 
 export const capabilityDeps: BrokerDeps = {
   platform: () => Platform.OS,
