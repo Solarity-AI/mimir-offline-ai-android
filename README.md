@@ -28,7 +28,7 @@ Upstream's own README, unchanged, is in [docs/UPSTREAM_README.md](docs/UPSTREAM_
 
 ## Install
 
-Download the APK from [Releases](https://github.com/Solarity-AI/pocketpal-hardened-android/releases) and open it on an arm64 Android phone (Android 7 or newer).
+Download the APK from [Releases](https://github.com/Solarity-AI/mimir-offline-ai-android/releases) and open it on an arm64 Android phone (Android 7 or newer).
 
 Pre-releases are test builds: expect rough edges.
 

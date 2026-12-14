@@ -27,11 +27,14 @@ jobs:
     # Signed builds come only from main, never from a branch a pull request
     # could have changed.
     if: github.ref == 'refs/heads/main'
-    # The signing key must never share a machine account with pull-request
-    # jobs, which run untrusted code. So releases run only on a runner with
-    # its own label, registered under a separate OS user or on a disposable
-    # machine. Until one is registered this job waits in the queue.
+    # The signing key must never reach a machine that ran other jobs. Releases
+    # run only on a runner with its own label, registered as an ephemeral
+    # (single-job) runner on a fresh machine or OS user just before a release
+    # and removed after it. Until one is registered this job waits in the queue.
     runs-on: [self-hosted, pocketpal-release]
+    # The signing secrets live only in the `release` environment, which only
+    # the main branch may deploy to.
+    environment: release
     timeout-minutes: 180
     env:
       ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'false'
@@ -77,6 +80,8 @@ jobs:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
         run: |
           [ -n "$KEYSTORE_B64" ] || { echo "::error::secret RELEASE_KEYSTORE_B64 is missing"; exit 1; }
+          # Readable by this user only.
+          umask 077
           echo "$KEYSTORE_B64" | base64 --decode > android/app/pocketpal-release-key.keystore
 
       - name: Build the release APK
