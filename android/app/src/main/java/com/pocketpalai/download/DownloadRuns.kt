@@ -11,12 +11,18 @@ class StopSignal {
     var stopped = false
         private set
 
+    /** True when the person using the phone stopped the run (not the system or the app). */
+    @Volatile
+    var userStop = false
+        private set
+
     @Volatile
     var call: Call? = null
 
     private val stopEvent = CompletableDeferred<Unit>()
 
-    fun stop() {
+    fun stop(user: Boolean = false) {
+        if (user) userStop = true
         stopped = true
         stopEvent.complete(Unit)
         call?.cancel()

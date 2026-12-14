@@ -60,10 +60,16 @@ const ENGINE_NOT_MODEL_ERRORS = [
 ];
 
 const LEGACY_STOPPED_ERROR = 'Download stopped';
+// DownloadEngine.USER_STOPPED_ERROR: the user stopped the download from the
+// system UI, so it waits for them to resume it.
+const USER_STOPPED_ERROR = 'Download stopped by the user';
 
 const androidDownloadError = (engineError: string): Error => {
   if (ENGINE_NOT_MODEL_ERRORS.includes(engineError)) {
     return new NetworkError(uiStore.l10n.errors.downloadNotTheModel);
+  }
+  if (engineError === USER_STOPPED_ERROR) {
+    return new Error(uiStore.l10n.errors.downloadStoppedByUser);
   }
   if (engineError === LEGACY_STOPPED_ERROR) {
     return new SystemStopError(uiStore.l10n.errors.downloadStoppedBySystem);

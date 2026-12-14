@@ -184,6 +184,19 @@ describe('DownloadManager', () => {
       expect(reported.message).toBe(l10n.en.errors.downloadStoppedBySystem);
     });
 
+    it('reports a stop by the user as waiting for them, not as a system stop', async () => {
+      const {onError, emitFailure} = await startAndCaptureFailure();
+
+      emitFailure({
+        downloadId: 'download123',
+        error: 'Download stopped by the user',
+      });
+
+      const reported = onError.mock.calls[0][1];
+      expect(reported).not.toBeInstanceOf(SystemStopError);
+      expect(reported.message).toBe(l10n.en.errors.downloadStoppedByUser);
+    });
+
     it('passes any other engine error through unchanged', async () => {
       const {onError, emitFailure} = await startAndCaptureFailure();
 

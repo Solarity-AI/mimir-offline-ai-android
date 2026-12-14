@@ -23,7 +23,7 @@ class DownloadJobService : JobService() {
         var job: Job? = null
     }
 
-    enum class StopKind { APP, SYSTEM }
+    enum class StopKind { APP, USER, SYSTEM }
 
     override fun onStartJob(params: JobParameters): Boolean {
         val downloadId = params.extras.getString(KEY_DOWNLOAD_ID) ?: return false
@@ -70,7 +70,7 @@ class DownloadJobService : JobService() {
         val kind = stopKind(params.stopReason)
         Log.d(TAG, "Job ${params.jobId} stopped: $kind (reason ${params.stopReason})")
         running.remove(params.jobId)?.let {
-            it.signal.stop()
+            it.signal.stop(user = kind == StopKind.USER)
             it.job?.cancel()
         }
         return reschedules(kind)
@@ -88,6 +88,11 @@ class DownloadJobService : JobService() {
 
         fun stopKind(reason: Int): StopKind = when (reason) {
             JobParameters.STOP_REASON_CANCELLED_BY_APP -> StopKind.APP
+            // The user stopped the app's work from the system UI (for example the
+            // task manager): keep the partial file, but never restart on our own.
+            // Xiaomi phones, whose battery saver cancels jobs about 10 s in, run
+            // downloads in DownloadForegroundService instead of this job.
+            JobParameters.STOP_REASON_USER -> StopKind.USER
             else -> StopKind.SYSTEM
         }
 

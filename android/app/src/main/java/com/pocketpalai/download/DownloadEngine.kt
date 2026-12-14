@@ -66,18 +66,18 @@ class DownloadEngine(
                 val end = loop.await().getOrElse { error ->
                     if (signal.stopped) End.Stopped else End.Failed(error.message ?: error.javaClass.simpleName)
                 }
-                withContext(NonCancellable) { finish(row, end) }
+                withContext(NonCancellable) { finish(row, signal, end) }
             } catch (e: CancellationException) {
                 signal.stop()
                 withContext(NonCancellable) {
-                    finish(row, loop.await().getOrNull() ?: End.Stopped)
+                    finish(row, signal, loop.await().getOrNull() ?: End.Stopped)
                 }
                 throw e
             }
         }
     }
 
-    private suspend fun finish(row: DownloadEntity, end: End): Outcome {
+    private suspend fun finish(row: DownloadEntity, signal: StopSignal, end: End): Outcome {
         val id = row.id
         fun keptBytes() = File(row.destination + PART_SUFFIX).let { if (it.exists()) it.length() else 0 }
         Log.d(TAG, "Run for $id ended: $end")
@@ -90,7 +90,12 @@ class DownloadEngine(
                 dao.casStatus(id, RUNNING, DownloadStatus.CANCELLED)
                 Outcome.DONE
             }
-            End.Stopped -> if (dao.casStatus(id, RUNNING, DownloadStatus.QUEUED) == 1) {
+            // A stop the user asked for ends the run and waits for them to resume it;
+            // any other stop goes back to the queue and resumes on its own.
+            End.Stopped -> if (signal.userStop) {
+                dao.fail(id, USER_STOPPED_ERROR, keptBytes())
+                Outcome.DONE
+            } else if (dao.casStatus(id, RUNNING, DownloadStatus.QUEUED) == 1) {
                 Outcome.RESCHEDULE
             } else {
                 Outcome.DONE
@@ -376,6 +381,7 @@ class DownloadEngine(
     companion object {
         private const val TAG = "DownloadEngine"
         const val PART_SUFFIX = ".part"
+        const val USER_STOPPED_ERROR = "Download stopped by the user"
         const val STALLED_ERROR = "Download stalled: no data received"
         const val REMOTE_CHANGED_ERROR = "Remote file changed during download"
         const val SIZE_MISMATCH_ERROR = "Downloaded file size does not match the expected size"

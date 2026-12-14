@@ -16,4 +16,10 @@ Upstream commits picked after the tag, shipped together in this fork's first pul
 | [1133](https://github.com/a-ghorbani/pocketpal-ai/pull/1133) | `d1b05cd3` | Build secrets kept out of app config |
 | [1144](https://github.com/a-ghorbani/pocketpal-ai/pull/1144) | `fbd07530` | One memory check for the model surfaces |
 
-Changes made in this fork are listed in its pull requests.
+## Where the fork differs from the picked commits
+
+| Upstream change | Fork behavior | Why |
+|---|---|---|
+| 1130 treats every job stop the app did not request, `STOP_REASON_USER` included, as a stop by the phone and requeues the download | A `STOP_REASON_USER` stop (the user stops the app's job from Android settings or Task Manager) fails the download as "stopped by the user" and keeps the part file, so Retry resumes it | A stop the user asked for must stay stopped. Xiaomi Android 14+ phones, where the 10 s battery kill was seen, use 1130's foreground service and never reach this path |
+
+Other changes made in this fork are listed in its pull requests.

@@ -27,7 +27,11 @@ jobs:
     # Signed builds come only from main, never from a branch a pull request
     # could have changed.
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, pocketpal-ci]
+    # The signing key must never share a machine account with pull-request
+    # jobs, which run untrusted code. So releases run only on a runner with
+    # its own label, registered under a separate OS user or on a disposable
+    # machine. Until one is registered this job waits in the queue.
+    runs-on: [self-hosted, pocketpal-release]
     timeout-minutes: 180
     env:
       ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'false'
@@ -95,8 +99,15 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
+          # Check the tag again right before publishing: it may have been
+          # created while the build ran.
+          git fetch --quiet --tags origin
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            TAG_SHA="$(git rev-list -n 1 "$TAG")"
+            [ "$TAG_SHA" = "$GITHUB_SHA" ] || { echo "::error::tag $TAG now points at $TAG_SHA, not the built commit $GITHUB_SHA"; exit 1; }
+          fi
           APK_DIR=android/app/build/outputs/apk/prod/release
-          OUT="pocketpal-hardened-${TAG}-arm64.apk"
+          OUT="mimir-${TAG}-arm64.apk"
           cp "$APK_DIR/app-prod-release.apk" "$OUT"
           shasum -a 256 "$OUT" > "$OUT.sha256"
           FLAG=""
