@@ -67,13 +67,13 @@ If your changes affect the app's behavior, ensure you include or update tests as
 
 ### Translations (Localization)
 
-PocketPal uses [Weblate](https://hosted.weblate.org/translate/pocketpal-ai) for managing translations. When adding or changing user-facing strings:
+Mimir takes its translations from the upstream PocketPal AI project on [Weblate](https://hosted.weblate.org/translate/pocketpal-ai). When adding or changing user-facing strings:
 
 - **Only edit `src/locales/en.json`** (the English source file). Do not edit `ja.json`, `zh.json`, or other language files directly — they are managed by translators through Weblate and will be overwritten.
 - Use `{{placeholder}}` syntax (double braces) for dynamic values, e.g. `"Imported {{count}} sessions"`.
 - Run `yarn l10n:validate` to check that your JSON is valid and placeholders are consistent.
 
-**To contribute translations**, visit [PocketPal on Weblate](https://hosted.weblate.org/translate/pocketpal-ai) — no code changes needed.
+**To contribute translations**, visit [PocketPal AI on Weblate](https://hosted.weblate.org/translate/pocketpal-ai) — no code changes needed.
 
 ### Commit Message Guidelines
 
@@ -102,6 +102,6 @@ Using an AI agent? Point it at [`AGENTS.md`](./AGENTS.md).
 
 ## License
 
-By contributing to PocketPal AI (this repository), you agree to license your contributions under the MIT license.
+By contributing to Mimir (this repository), you agree to license your contributions under the MIT license.
 
 You also confirm that you have the right to submit the contribution, and that it does not include code or content you are not permitted to license under MIT.

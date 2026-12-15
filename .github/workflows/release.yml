@@ -123,4 +123,4 @@ jobs:
           shasum -a 256 "$OUT" > "$OUT.sha256"
           FLAG=""
           [ "$PRERELEASE" = "true" ] && FLAG="--prerelease"
-          gh release create "$TAG" "$OUT" "$OUT.sha256" --target "$GITHUB_SHA" --title "$TAG" $FLAG --notes-file docs/release-notes/"$TAG".md
+          gh release create "$TAG" "$OUT" "$OUT.sha256" --target "$GITHUB_SHA" --title "Mimir · Offline AI $TAG" $FLAG --notes-file docs/release-notes/"$TAG".md

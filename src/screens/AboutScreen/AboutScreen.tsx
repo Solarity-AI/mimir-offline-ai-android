@@ -103,10 +103,13 @@ export const AboutScreen: React.FC = () => {
           <View style={styles.header}>
             <View style={styles.headerContent}>
               <Text variant="titleLarge" style={styles.title}>
-                PocketPal AI
+                Mimir · Offline AI
               </Text>
               <Text variant="bodyMedium" style={styles.description}>
                 {l10n.about.description}
+              </Text>
+              <Text variant="bodySmall" style={styles.description}>
+                {l10n.about.upstreamCredit}
               </Text>
               <View style={styles.versionContainer}>
                 <TouchableOpacity

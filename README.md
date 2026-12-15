@@ -4,6 +4,8 @@
 
 A hardened fork of [PocketPal AI](https://github.com/a-ghorbani/pocketpal-ai) by Asghar Ghorbani: offline LLM chat on your Android phone, tuned to fall back instead of crash.
 
+Stores and releases name it **Mimir · Offline AI**; the home-screen label is **Mimir**.
+
 Tested first on the Galaxy S25 (Snapdragon 8 Elite for Galaxy).
 
 | What this fork adds | Status |
