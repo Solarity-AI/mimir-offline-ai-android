@@ -2879,6 +2879,297 @@ describe('ModelStore', () => {
       expect(initLlama).not.toHaveBeenCalled();
       expect(modelStore.activeModelId).toBe(remote.id);
     });
+
+    describe('a model is never shown as loaded once its context is gone', () => {
+      const loadedPaths = () =>
+        initLlama.mock.calls.map(([params]) => params.model);
+
+      const expectNothingShownLoaded = () => {
+        expect(modelStore.engine).toBeUndefined();
+        expect(modelStore.context).toBeUndefined();
+        expect(modelStore.activeModelId).toBeUndefined();
+        expect(modelStore.activeModel).toBeUndefined();
+      };
+
+      // A memory check that never answers until `answer` runs.
+      const holdNextMemoryCheck = () => {
+        let answer: () => void = () => {};
+        checkNowMock.mockImplementationOnce(
+          () =>
+            new Promise(resolve => {
+              answer = () => resolve(fitsCheck);
+            }),
+        );
+        return () => answer();
+      };
+
+      it('a reload cancelled at the low-memory prompt on return', async () => {
+        await modelStore.selectModel(modelA);
+        await modelStore.handleAppStateChange('background');
+        checkNowMock.mockResolvedValueOnce({...fitsCheck, status: 'wont_fit'});
+        alertSpy = jest
+          .spyOn(Alert, 'alert')
+          .mockImplementation((_title, _message, buttons) =>
+            buttons?.[0]?.onPress?.(),
+          );
+
+        await expect(modelStore.handleAppStateChange('active')).rejects.toThrow(
+          'Model loading cancelled by user',
+        );
+        await drainMutex();
+
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+        expect(loadedPaths()).toEqual([modelA.fullPath]);
+        expectNothingShownLoaded();
+      });
+
+      it('a reload whose native load fails on return', async () => {
+        await modelStore.selectModel(modelA);
+        await modelStore.handleAppStateChange('background');
+        initLlama.mockImplementationOnce(async () => {
+          throw new Error('load failed');
+        });
+
+        await expect(modelStore.handleAppStateChange('active')).rejects.toThrow(
+          'load failed',
+        );
+        await drainMutex();
+
+        expectNothingShownLoaded();
+        expect(await modelStore.acquireGeneration()).toBeNull();
+      });
+
+      it('a return after the auto-released model file is gone', async () => {
+        await modelStore.selectModel(modelA);
+        await modelStore.handleAppStateChange('background');
+        runInAction(() => {
+          modelStore.models = [{...modelA, isDownloaded: false}, modelB];
+        });
+
+        await settle(modelStore.handleAppStateChange('active'));
+
+        expect(loadedPaths()).toEqual([modelA.fullPath]);
+        expectNothingShownLoaded();
+      });
+
+      it('a switch whose new model fails to load', async () => {
+        await modelStore.selectModel(modelA);
+        initLlama.mockImplementationOnce(async () => {
+          throw new Error('load failed');
+        });
+
+        await expect(modelStore.selectModel(modelB)).rejects.toThrow(
+          'load failed',
+        );
+        await drainMutex();
+
+        expect(loadedPaths()).toEqual([modelA.fullPath, modelB.fullPath]);
+        expect(loaded[0].release).toHaveBeenCalled();
+        expectNothingShownLoaded();
+      });
+
+      it('a remote pick that fails after the local model was released', async () => {
+        await modelStore.selectModel(modelA);
+        const remote = {
+          id: 'srv-gone/llama-7b',
+          name: 'llama-7b',
+          origin: ModelOrigin.REMOTE,
+          serverId: 'srv-gone',
+          remoteModelId: 'llama-7b',
+        } as any;
+
+        await expect(modelStore.selectModel(remote)).rejects.toThrow(
+          'Server not found',
+        );
+        await drainMutex();
+
+        expect(loaded[0].release).toHaveBeenCalled();
+        expectNothingShownLoaded();
+      });
+
+      it('a context reload cancelled at the memory prompt after the release', async () => {
+        // The increase-context sheet: release, then load again with new params.
+        await modelStore.selectModel(modelA);
+        await modelStore.releaseContext();
+        checkNowMock.mockResolvedValueOnce({...fitsCheck, status: 'wont_fit'});
+        alertSpy = jest
+          .spyOn(Alert, 'alert')
+          .mockImplementation((_title, _message, buttons) =>
+            buttons?.[0]?.onPress?.(),
+          );
+
+        await expect(modelStore.initContext(modelA)).rejects.toThrow(
+          'Model loading cancelled by user',
+        );
+        await drainMutex();
+
+        expect(loaded[0].release).toHaveBeenCalled();
+        expectNothingShownLoaded();
+      });
+
+      it('a send right after the return waits for the reload instead of failing', async () => {
+        await modelStore.selectModel(modelA);
+        await modelStore.handleAppStateChange('background');
+        holdNextInit();
+
+        const resume = modelStore.handleAppStateChange('active');
+        const send = modelStore.acquireGeneration();
+        await waitUntil(() => initLlama.mock.calls.length === 2);
+        openInitGate();
+        const lease = await send;
+        await settle(resume);
+
+        expect(lease).not.toBeNull();
+        expect(lease!.engine).toBe(modelStore.engine);
+        expect(modelStore.activeModelId).toBe(modelA.id);
+        lease!.end();
+      });
+
+      it('leaving while a picked model loads reloads that model on return, not the old one', async () => {
+        await modelStore.selectModel(modelA);
+        const answer = holdNextMemoryCheck();
+
+        const pick = modelStore.selectModel(modelB);
+        await waitUntil(() => checkNowMock.mock.calls.length === 2);
+        const leave = modelStore.handleAppStateChange('background');
+        answer();
+        await settle(pick, leave);
+        await settle(modelStore.handleAppStateChange('active'));
+
+        expect(loaded[0].release).toHaveBeenCalled();
+        expect(modelStore.activeModelId).toBe(modelB.id);
+        expect(modelStore.engine).toBeDefined();
+        expect(loadedPaths()).toEqual([modelA.fullPath, modelB.fullPath]);
+      });
+
+      describe('after a process restart', () => {
+        let recoverSpy: jest.SpyInstance | undefined;
+        let savedVersion: number | undefined;
+
+        let existsImpl: ReturnType<typeof existsMock.getMockImplementation>;
+        const existsMock = RNFS.exists as jest.Mock;
+
+        beforeEach(() => {
+          savedVersion = modelStore.version;
+          // The launch prunes local models whose file is missing; earlier
+          // suites may have deleted these mock paths.
+          existsImpl = existsMock.getMockImplementation();
+          existsMock.mockResolvedValue(true);
+        });
+
+        // A new process: nothing loaded, the persisted flags of the last one.
+        const restartAfterBackgroundKill = (appState: AppStateStatus) => {
+          runInAction(() => {
+            modelStore.version = MODEL_LIST_VERSION;
+            modelStore.appState = appState;
+            modelStore.wasAutoReleased = true;
+            modelStore.lastAutoReleasedModelId = modelA.id;
+          });
+          (modelStore as any).autoReleasedHere = false;
+        };
+
+        const lastProcessCrashedInALoad = () => {
+          recoverSpy = jest.spyOn(loadSentinel, 'recover').mockResolvedValue({
+            backend: 'opencl',
+            modelSha256: 'sha',
+            cause: 'native-crash',
+          });
+        };
+
+        const launch = async () => {
+          await modelStore.initializeStore();
+          await flushTicks();
+          await drainMutex();
+        };
+
+        afterEach(() => {
+          recoverSpy?.mockRestore();
+          recoverSpy = undefined;
+          existsMock.mockImplementation(existsImpl);
+          runInAction(() => {
+            modelStore.version = savedVersion;
+          });
+        });
+
+        it('restores the auto-released model when the last process did not crash', async () => {
+          restartAfterBackgroundKill('active');
+
+          await launch();
+
+          expect(loadedPaths()).toEqual([modelA.fullPath]);
+          expect(modelStore.activeModelId).toBe(modelA.id);
+          expect(modelStore.wasAutoReleased).toBe(false);
+        });
+
+        it('never auto-reloads after a load crashed the last process', async () => {
+          lastProcessCrashedInALoad();
+          restartAfterBackgroundKill('active');
+
+          await launch();
+
+          expect(initLlama).not.toHaveBeenCalled();
+          expectNothingShownLoaded();
+          expect(modelStore.wasAutoReleased).toBe(false);
+          expect(modelStore.lastAutoReleasedModelId).toBeUndefined();
+
+          await modelStore.handleAppStateChange('background');
+          await settle(modelStore.handleAppStateChange('active'));
+          expect(initLlama).not.toHaveBeenCalled();
+        });
+
+        it('leaves a model already loading at launch alone', async () => {
+          restartAfterBackgroundKill('active');
+          const answer = holdNextMemoryCheck();
+          const palLoad = modelStore.selectModel(modelB);
+          await waitUntil(() => checkNowMock.mock.calls.length === 1);
+
+          await launch();
+          answer();
+          await settle(palLoad);
+
+          expect(loadedPaths()).toEqual([modelB.fullPath]);
+          expect(modelStore.activeModelId).toBe(modelB.id);
+          expect(modelStore.wasAutoReleased).toBe(false);
+        });
+
+        it('a launch in the background leaves the reload to the first return', async () => {
+          restartAfterBackgroundKill('background');
+
+          await launch();
+
+          expect(initLlama).not.toHaveBeenCalled();
+          expect(modelStore.wasAutoReleased).toBe(true);
+
+          await settle(modelStore.handleAppStateChange('active'));
+
+          expect(loadedPaths()).toEqual([modelA.fullPath]);
+          expect(modelStore.activeModelId).toBe(modelA.id);
+        });
+
+        it('a return before the launch finishes never reloads after a crashed load', async () => {
+          lastProcessCrashedInALoad();
+          restartAfterBackgroundKill('background');
+
+          await settle(modelStore.handleAppStateChange('active'));
+
+          expect(initLlama).not.toHaveBeenCalled();
+          expectNothingShownLoaded();
+          expect(modelStore.wasAutoReleased).toBe(false);
+          expect(modelStore.lastAutoReleasedModelId).toBeUndefined();
+        });
+
+        it('a model auto-released by this process still reloads after an earlier crash', async () => {
+          lastProcessCrashedInALoad();
+          await modelStore.selectModel(modelA);
+          await modelStore.handleAppStateChange('background');
+
+          await settle(modelStore.handleAppStateChange('active'));
+
+          expect(loadedPaths()).toEqual([modelA.fullPath, modelA.fullPath]);
+          expect(modelStore.activeModelId).toBe(modelA.id);
+        });
+      });
+    });
   });
 
   describe('benchmark mode', () => {

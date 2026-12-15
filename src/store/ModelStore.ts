@@ -99,6 +99,7 @@ import {
   ModelType,
   RemoteModelCaps,
   RemoteSessionBinding,
+  ServerConfig,
 } from '../utils/types';
 import type {Samplers} from '../utils/samplerParams';
 
@@ -291,6 +292,9 @@ class ModelStore {
   // Auto-release tracking (persistent)
   wasAutoReleased: boolean = false;
   lastAutoReleasedModelId: string | undefined = undefined;
+  // Runtime-only: the flags above were set by this process, not inherited
+  // from the last one (which may have died in a model load).
+  private autoReleasedHere = false;
 
   // System UI protection (runtime)
   private autoReleaseDisabledReasons = new Set<string>();
@@ -310,6 +314,10 @@ class ModelStore {
 
   // Last requested model ID - enables "last one wins" during rapid switching
   private pendingModelId: string | null = null;
+
+  // Model loads still running (initContext, or an owed auto-release reload
+  // that has not reached initContext yet), so a send can wait for one.
+  private loadsInFlight = new Set<Promise<void>>();
 
   // Recovered local-model paths awaiting persistence. resolveLocalModelPath
   // collects (model -> re-anchored path) here instead of writing each one in
@@ -342,11 +350,17 @@ class ModelStore {
   constructor() {
     makeAutoObservable<
       ModelStore,
-      'postCompletionProbeFor' | 'generationSlot' | 'isReleasingContext'
+      | 'postCompletionProbeFor'
+      | 'generationSlot'
+      | 'isReleasingContext'
+      | 'loadsInFlight'
+      | 'autoReleasedHere'
     >(this, {
       postCompletionProbeFor: false,
       generationSlot: false,
       isReleasingContext: false,
+      loadsInFlight: false,
+      autoReleasedHere: false,
       isGenerationBusy: false,
       activeModel: computed,
       activeModelCaps: computed({equals: comparer.structural}),
@@ -1036,7 +1050,9 @@ class ModelStore {
     this.loadMissingGGUFMetadata();
 
     // Check if we need to reload an auto-released model (for app restarts)
-    this.checkAndReloadAutoReleasedModel();
+    this.restoreAutoReleasedModel().catch(error => {
+      console.warn('[ModelStore] auto-released model restore failed:', error);
+    });
   };
 
   /**
@@ -1342,6 +1358,7 @@ class ModelStore {
       return;
     }
     console.log('Marking auto-released: ', modelId);
+    this.autoReleasedHere = true;
     runInAction(() => {
       this.wasAutoReleased = true;
       this.lastAutoReleasedModelId = modelId;
@@ -1357,6 +1374,14 @@ class ModelStore {
   };
 
   checkAndReloadAutoReleasedModel = async () => {
+    if (this.wasAutoReleased && !this.autoReleasedHere) {
+      // Flags from the last process: a model load that crashed it never
+      // auto-reloads (see services/capability/sentinel.ts).
+      if (await loadSentinel.recover()) {
+        this.clearAutoReleaseFlags();
+        return;
+      }
+    }
     if (this.wasAutoReleased && this.lastAutoReleasedModelId) {
       // Skip if the auto-released model ID refers to a remote model
       if (this.lastAutoReleasedModelId.includes('/')) {
@@ -1372,17 +1397,89 @@ class ModelStore {
         m => m.id === this.lastAutoReleasedModelId && m.isDownloaded,
       );
       this.clearAutoReleaseFlags();
-      if (model) {
-        this.pendingModelId = model.id;
-        await this.contextOperationMutex;
-        if (this.pendingModelId !== model.id || this.wasAutoReleased) {
-          return;
+      const endLoad = this.beginLoad();
+      try {
+        if (model) {
+          this.pendingModelId = model.id;
+          await this.contextOperationMutex;
+          if (this.pendingModelId !== model.id || this.wasAutoReleased) {
+            return;
+          }
+          console.log('Reloading auto-released model:', model.id);
+          await this.initContext(model);
         }
-        console.log('Reloading auto-released model:', model.id);
-        await this.initContext(model);
+      } finally {
+        endLoad();
+        // The reload is no longer owed; if it did not load, say so.
+        this.dropStaleActiveModel();
       }
     }
   };
+
+  /**
+   * A process killed in the background leaves the auto-release flags behind
+   * (they are persisted). Reload that model at launch only in the foreground
+   * and only when nothing else is loading or loaded; the reload itself skips
+   * a model whose load crashed the last process.
+   */
+  restoreAutoReleasedModel = async () => {
+    if (!this.wasAutoReleased) {
+      return;
+    }
+    if (this.engine || this.isContextLoading || this.loadsInFlight.size > 0) {
+      this.clearAutoReleaseFlags();
+      return;
+    }
+    if (this.appState === 'background' || this.appState === 'inactive') {
+      return; // handleAppStateChange reloads it on the first return
+    }
+    await this.checkAndReloadAutoReleasedModel();
+  };
+
+  /**
+   * Marks a model load as running until the returned callback is called, so
+   * acquireGeneration can wait for it instead of finding no engine.
+   */
+  private beginLoad = (): (() => void) => {
+    let done!: () => void;
+    const settled = new Promise<void>(resolve => {
+      done = resolve;
+    });
+    this.loadsInFlight.add(settled);
+    return () => {
+      this.loadsInFlight.delete(settled);
+      done();
+    };
+  };
+
+  /**
+   * `activeModelId` is what the UI shows as loaded. A release keeps it only
+   * while an auto-release reload is owed; once a load, reload or switch has
+   * settled without an engine, nothing is loaded and it must not say so.
+   */
+  private dropStaleActiveModel = () => {
+    const loaded = this.engine || this.context;
+    if (!loaded && !this.wasAutoReleased && this.activeModelId) {
+      runInAction(() => {
+        this.activeModelId = undefined;
+      });
+    }
+  };
+
+  /** dropStaleActiveModel, unless another load still owns the outcome. */
+  private settleShownModel = () => {
+    if (this.loadsInFlight.size === 0) {
+      this.dropStaleActiveModel();
+    }
+  };
+
+  /**
+   * The model a background release frees: one still loading lands before the
+   * queued release runs (or stays loaded after it), so it is the one to reload.
+   */
+  private autoReleaseTarget = (activeModelId: string): string =>
+    (this.isContextLoading ? this.loadingModel?.id : undefined) ??
+    activeModelId;
 
   handleAppStateChange = async (nextAppState: AppStateStatus) => {
     const prevAppState = this.appState;
@@ -1411,7 +1508,7 @@ class ModelStore {
         this.activeModel?.origin !== ModelOrigin.REMOTE
       ) {
         console.log('Inactive → Background: Auto-releasing context');
-        this.markAutoReleased(this.activeModelId);
+        this.markAutoReleased(this.autoReleaseTarget(this.activeModelId));
         await this.releaseContext();
       }
     } else if (prevAppState === 'active' && nextAppState === 'background') {
@@ -1423,7 +1520,7 @@ class ModelStore {
         this.activeModel?.origin !== ModelOrigin.REMOTE
       ) {
         console.log('Active → Background: Auto-releasing context');
-        this.markAutoReleased(this.activeModelId);
+        this.markAutoReleased(this.autoReleaseTarget(this.activeModelId));
         await this.releaseContext();
       }
     }
@@ -2508,6 +2605,7 @@ class ModelStore {
 
     if (isDraftOnlyModel(model)) {
       this.logDraftOnlyRefusal(model);
+      this.settleShownModel();
       return null;
     }
 
@@ -2517,6 +2615,7 @@ class ModelStore {
     // If another model is requested while we're showing an Alert, their
     // pendingModelId will overwrite ours and we'll detect it later
     this.pendingModelId = model.id;
+    const endLoad = this.beginLoad();
 
     // Set loading state immediately for UI feedback
     runInAction(() => {
@@ -2621,14 +2720,20 @@ class ModelStore {
         await new Promise(resolve => setTimeout(resolve, 100));
 
         // Proceed with actual initialization
-        return this.proceedWithInitialization(
-          model,
-          resolvedMmProjPath,
-          isMultimodalInit,
-          projectionModel,
-          draftConfig,
-          memoryChanges,
-        );
+        try {
+          return await this.proceedWithInitialization(
+            model,
+            resolvedMmProjPath,
+            isMultimodalInit,
+            projectionModel,
+            draftConfig,
+            memoryChanges,
+          );
+        } catch (error) {
+          // The old context is already gone; do not leave it shown as loaded.
+          this.dropStaleActiveModel();
+          throw error;
+        }
       });
 
       // Keep mutex chain intact by swallowing errors
@@ -2638,10 +2743,14 @@ class ModelStore {
 
       return await operationPromise;
     } finally {
+      endLoad();
       runInAction(() => {
         this.isContextLoading = false;
         this.loadingModel = undefined;
       });
+      // A caller may have released the context before this load (the
+      // increase-context sheet); a cancel or refusal leaves nothing loaded.
+      this.settleShownModel();
     }
   };
 
@@ -3093,11 +3202,13 @@ class ModelStore {
     // Release any existing context (local or remote)
     await this.releaseContext();
 
-    const apiKey = await serverStore.getApiKey(model.serverId);
-    const server = serverStore.servers.find(s => s.id === model.serverId);
-    if (!server) {
-      throw new Error('Server not found');
-    }
+    const {apiKey, server} = await this.resolveRemoteServer(
+      model.serverId,
+    ).catch(error => {
+      // The released model is gone; do not leave it shown as loaded.
+      this.dropStaleActiveModel();
+      throw error;
+    });
 
     const serverType = toServerType(server.serverType);
     const hasRouter = profileFor(serverType).hasRouter;
@@ -3136,6 +3247,17 @@ class ModelStore {
         .ensureLoaded(model.serverId, model.remoteModelId)
         .catch(() => {});
     }
+  };
+
+  private resolveRemoteServer = async (
+    serverId: string,
+  ): Promise<{apiKey: string | undefined; server: ServerConfig}> => {
+    const apiKey = await serverStore.getApiKey(serverId);
+    const server = serverStore.servers.find(s => s.id === serverId);
+    if (!server) {
+      throw new Error('Server not found');
+    }
+    return {apiKey, server};
   };
 
   /**
@@ -3832,10 +3954,20 @@ class ModelStore {
    * current engine; null when no model is ready.
    */
   acquireGeneration = (): Promise<GenerationLease | null> =>
-    this.generationSlot.acquire(
-      () => this.contextOperationMutex,
-      this.grantableEngine,
-    );
+    this.generationSlot.acquire(this.contextSettled, this.grantableEngine);
+
+  /**
+   * Resolves once the context operations queued by now are done and, while
+   * there is no engine, every model load still running (an owed reload on
+   * return, a load in its memory check) has settled too.
+   */
+  private contextSettled = async (): Promise<void> => {
+    await this.contextOperationMutex;
+    while (!this.engine && this.loadsInFlight.size > 0) {
+      await Promise.all(this.loadsInFlight);
+      await this.contextOperationMutex;
+    }
+  };
 
   tryAcquireGeneration = (): GenerationLease | null =>
     this.generationSlot.tryAcquire(this.grantableEngine);
