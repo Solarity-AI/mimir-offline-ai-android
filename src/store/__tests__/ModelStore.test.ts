@@ -4329,6 +4329,24 @@ describe('ModelStore', () => {
       expect(effective.use_mmap).toBe(true); // Should be boolean for llama.rn compatibility
     });
 
+    it('resolves smart use_mmap to false on Android even when filePath is omitted', async () => {
+      const originalOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: 'android',
+      });
+      try {
+        modelStore.setUseMmap('smart');
+        const effective = await modelStore.getEffectiveContextInitParams();
+        expect(effective.use_mmap).toBe(false);
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          configurable: true,
+          value: originalOS,
+        });
+      }
+    });
+
     it('should maintain backward compatibility with getEffectiveInitSettings', async () => {
       modelStore.setNContext(2048);
       modelStore.setNBatch(1024);

@@ -172,6 +172,9 @@ export class CapabilityProbe {
     Promise<ProbeVerdict | undefined>
   >();
   private stored: StoredProbe[] | null = null;
+  private loadPromise: Promise<StoredProbe[]> | null = null;
+  private writeChain: Promise<void> = Promise.resolve();
+  private generation = 0;
 
   constructor(private readonly deps: ProbeDeps) {}
 
@@ -238,51 +241,76 @@ export class CapabilityProbe {
   }
 
   private async load(): Promise<StoredProbe[]> {
-    if (this.stored === null) {
-      let parsed: unknown = [];
-      try {
-        const raw = await this.deps.storage.getItem(PROBE_STORAGE_KEY);
-        parsed = raw ? JSON.parse(raw) : [];
-      } catch (error) {
-        console.warn('[capability] probe cache read failed:', error);
-      }
-      this.stored = Array.isArray(parsed)
-        ? parsed.filter(
-            (e): e is StoredProbe =>
-              typeof e?.fingerprint === 'string' &&
-              (e.target === 'opencl' || e.target === 'hexagon') &&
-              typeof e.lines === 'object' &&
-              e.lines !== null &&
-              typeof e.at === 'number',
-          )
-        : [];
+    if (this.stored !== null) {
+      return this.stored;
     }
-    return this.stored;
+    if (!this.loadPromise) {
+      const gen = this.generation;
+      this.loadPromise = (async () => {
+        let parsed: unknown = [];
+        try {
+          const raw = await this.deps.storage.getItem(PROBE_STORAGE_KEY);
+          parsed = raw ? JSON.parse(raw) : [];
+        } catch (error) {
+          console.warn('[capability] probe cache read failed:', error);
+        }
+        const loaded = Array.isArray(parsed)
+          ? parsed.filter(
+              (e): e is StoredProbe =>
+                typeof e?.fingerprint === 'string' &&
+                (e.target === 'opencl' || e.target === 'hexagon') &&
+                typeof e.lines === 'object' &&
+                e.lines !== null &&
+                typeof e.at === 'number',
+            )
+          : [];
+        if (this.generation === gen && this.stored === null) {
+          this.stored = loaded;
+        }
+        return this.stored ?? loaded;
+      })().finally(() => {
+        this.loadPromise = null;
+      });
+    }
+    return this.loadPromise;
+  }
+
+  private enqueueWrite(op: () => Promise<void>): Promise<void> {
+    this.writeChain = this.writeChain.then(op, op);
+    return this.writeChain;
   }
 
   private async save(entry: StoredProbe): Promise<void> {
     // Only this device build's answers are worth keeping.
-    const kept = (await this.load()).filter(
+    await this.load();
+    const kept = (this.stored ?? []).filter(
       e => e.fingerprint === entry.fingerprint && e.target !== entry.target,
     );
-    this.stored = [...kept, entry];
-    try {
-      await this.deps.storage.setItem(
-        PROBE_STORAGE_KEY,
-        JSON.stringify(this.stored),
-      );
-    } catch (error) {
-      console.warn('[capability] probe cache write failed:', error);
-    }
+    const snapshot = [...kept, entry];
+    this.stored = snapshot;
+    await this.enqueueWrite(async () => {
+      try {
+        await this.deps.storage.setItem(
+          PROBE_STORAGE_KEY,
+          JSON.stringify(snapshot),
+        );
+      } catch (error) {
+        console.warn('[capability] probe cache write failed:', error);
+      }
+    });
   }
 
   async clear(): Promise<void> {
+    this.generation++;
+    this.loadPromise = null;
     this.session.clear();
     this.stored = [];
-    try {
-      await this.deps.storage.removeItem(PROBE_STORAGE_KEY);
-    } catch (error) {
-      console.warn('[capability] probe cache clear failed:', error);
-    }
+    await this.enqueueWrite(async () => {
+      try {
+        await this.deps.storage.removeItem(PROBE_STORAGE_KEY);
+      } catch (error) {
+        console.warn('[capability] probe cache clear failed:', error);
+      }
+    });
   }
 }

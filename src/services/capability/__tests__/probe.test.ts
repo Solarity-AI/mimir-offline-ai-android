@@ -281,6 +281,41 @@ describe('CapabilityProbe', () => {
     await p.verdict('opencl', 'build-1');
     expect(run).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps both verdicts and reads storage once when opencl and hexagon run concurrently', async () => {
+    const getSpy = jest.fn(async (key: string) => {
+      await new Promise(resolve => setImmediate(resolve));
+      return storage.data.get(key) ?? null;
+    });
+    const slowStorage: KeyValueStorage = {
+      getItem: getSpy,
+      setItem: storage.setItem,
+      removeItem: storage.removeItem,
+    };
+    const run = jest.fn(async (target: ProbeTarget) =>
+      target === 'opencl' ? CRASHED : lines(HEXAGON_OK),
+    );
+    const p = new CapabilityProbe({
+      run,
+      storage: slowStorage,
+      now: () => clock,
+    });
+
+    const [openclVerdict, hexagonVerdict] = await Promise.all([
+      p.verdict('opencl', 'build-1'),
+      p.verdict('hexagon', 'build-1'),
+    ]);
+
+    expect(openclVerdict).toMatchObject({available: false});
+    expect(hexagonVerdict).toMatchObject({available: true});
+    expect(getSpy).toHaveBeenCalledTimes(1);
+
+    const persisted = JSON.parse(storage.data.get(PROBE_STORAGE_KEY)!);
+    expect(persisted.map((e: {target: string}) => e.target).sort()).toEqual([
+      'hexagon',
+      'opencl',
+    ]);
+  });
 });
 
 describe('buildLadder with probe verdicts', () => {

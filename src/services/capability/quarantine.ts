@@ -56,6 +56,9 @@ export class Quarantine {
   private readonly ttlMs: number;
   private readonly maxEntries: number;
   private entries: QuarantineEntry[] | null = null;
+  private loadPromise: Promise<QuarantineEntry[]> | null = null;
+  private writeChain: Promise<void> = Promise.resolve();
+  private generation = 0;
 
   constructor(options: QuarantineOptions) {
     this.storage = options.storage;
@@ -69,30 +72,49 @@ export class Quarantine {
 
   private async load(): Promise<QuarantineEntry[]> {
     if (this.entries === null) {
-      let parsed: unknown = [];
-      try {
-        const raw = await this.storage.getItem(QUARANTINE_STORAGE_KEY);
-        parsed = raw ? JSON.parse(raw) : [];
-      } catch (error) {
-        // A broken record must never block a load: start clean.
-        console.warn('[capability] quarantine read failed:', error);
+      if (!this.loadPromise) {
+        const gen = this.generation;
+        this.loadPromise = (async () => {
+          let parsed: unknown = [];
+          try {
+            const raw = await this.storage.getItem(QUARANTINE_STORAGE_KEY);
+            parsed = raw ? JSON.parse(raw) : [];
+          } catch (error) {
+            // A broken record must never block a load: start clean.
+            console.warn('[capability] quarantine read failed:', error);
+          }
+          const loaded = Array.isArray(parsed) ? parsed.filter(isEntry) : [];
+          if (this.generation === gen && this.entries === null) {
+            this.entries = loaded;
+          }
+          return this.entries ?? loaded;
+        })().finally(() => {
+          this.loadPromise = null;
+        });
       }
-      this.entries = Array.isArray(parsed) ? parsed.filter(isEntry) : [];
+      await this.loadPromise;
     }
-    this.entries = this.entries.filter(this.isLive);
+    this.entries = (this.entries ?? []).filter(this.isLive);
     return this.entries;
   }
 
-  private async save(): Promise<void> {
-    try {
-      await this.storage.setItem(
-        QUARANTINE_STORAGE_KEY,
-        JSON.stringify(this.entries ?? []),
-      );
-    } catch (error) {
-      // Kept in memory for this session even when the write fails.
-      console.warn('[capability] quarantine write failed:', error);
-    }
+  private enqueueWrite(op: () => Promise<void>): Promise<void> {
+    this.writeChain = this.writeChain.then(op, op);
+    return this.writeChain;
+  }
+
+  private async save(snapshot: QuarantineEntry[]): Promise<void> {
+    await this.enqueueWrite(async () => {
+      try {
+        await this.storage.setItem(
+          QUARANTINE_STORAGE_KEY,
+          JSON.stringify(snapshot),
+        );
+      } catch (error) {
+        // Kept in memory for this session even when the write fails.
+        console.warn('[capability] quarantine write failed:', error);
+      }
+    });
   }
 
   /** Live entries, oldest first. */
@@ -120,19 +142,25 @@ export class Quarantine {
     if (added.length === 0) {
       return;
     }
-    const kept = (await this.load()).filter(
-      e => !added.some(next => sameSlot(e, next)),
-    );
-    this.entries = [...kept, ...added].slice(-this.maxEntries);
-    await this.save();
+    await this.load();
+    const kept = (this.entries ?? [])
+      .filter(this.isLive)
+      .filter(e => !added.some(next => sameSlot(e, next)));
+    const snapshot = [...kept, ...added].slice(-this.maxEntries);
+    this.entries = snapshot;
+    await this.save(snapshot);
   }
 
   async clear(): Promise<void> {
+    this.generation++;
+    this.loadPromise = null;
     this.entries = [];
-    try {
-      await this.storage.removeItem(QUARANTINE_STORAGE_KEY);
-    } catch (error) {
-      console.warn('[capability] quarantine clear failed:', error);
-    }
+    await this.enqueueWrite(async () => {
+      try {
+        await this.storage.removeItem(QUARANTINE_STORAGE_KEY);
+      } catch (error) {
+        console.warn('[capability] quarantine clear failed:', error);
+      }
+    });
   }
 }

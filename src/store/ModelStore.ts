@@ -764,10 +764,8 @@ class ModelStore {
     let effectiveUseMmap: boolean;
 
     if (currentUseMmap === 'smart') {
-      // Handle 'smart' option
-      effectiveUseMmap = filePath
-        ? await resolveUseMmap('smart', filePath)
-        : true;
+      // Handle 'smart' option consistently even when filePath is omitted.
+      effectiveUseMmap = await resolveUseMmap('smart', filePath ?? '');
     } else if (currentUseMmap === 'true') {
       effectiveUseMmap = true;
     } else if (currentUseMmap === 'false') {
