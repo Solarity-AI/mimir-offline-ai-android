@@ -19,7 +19,6 @@ import {modelStore} from './ModelStore';
 
 const KEYCHAIN_SERVICE = 'local_api_server_key';
 const LOOPBACK_HOST = '127.0.0.1';
-const ALL_INTERFACES_HOST = '0.0.0.0';
 
 export const DEFAULT_LOCAL_API_PORT = 8080;
 export const MIN_LOCAL_API_PORT = 1024;
@@ -124,13 +123,15 @@ class LocalApiServerStore {
     AppState.addEventListener('change', this.handleAppStateChange);
   }
 
+  get bindHost(): string {
+    return this.lanEnabled && this.lanAddress ? this.lanAddress : LOOPBACK_HOST;
+  }
+
   get baseUrl(): string | undefined {
     if (this.status !== 'running') {
       return undefined;
     }
-    const host =
-      this.lanEnabled && this.lanAddress ? this.lanAddress : LOOPBACK_HOST;
-    return `http://${host}:${this.port}/v1`;
+    return `http://${this.bindHost}:${this.port}/v1`;
   }
 
   get servedModelId(): string | undefined {
@@ -327,7 +328,7 @@ class LocalApiServerStore {
     try {
       listener.listen({
         port: this.port,
-        host: this.lanEnabled ? ALL_INTERFACES_HOST : LOOPBACK_HOST,
+        host: this.bindHost,
       });
     } catch (error) {
       this.fail(epoch, toListenError(error));
