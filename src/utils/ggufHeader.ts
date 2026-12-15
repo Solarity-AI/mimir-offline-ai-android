@@ -73,9 +73,38 @@ export interface GGUFHeaderProbeResult {
   hasNextnTensor: boolean;
 }
 
+/**
+ * Header-level classification and layout fields parsed directly from a GGUF
+ * container (remote via HTTP Range requests, or local via RNFS.read).
+ */
+export interface GGUFHeaderSummary {
+  version: number;
+  tensorCount: number;
+  kvCount: number;
+  generalType?: string;
+  architecture?: string;
+  tags?: string[];
+  blockCount?: number;
+  embeddingLength?: number;
+  headCount?: number;
+  headCountKv?: number;
+  contextLength?: number;
+  nextnPredictLayers: number;
+  hasTargetLayers: boolean;
+  hasVisionEncoder: boolean;
+  hasAudioEncoder: boolean;
+  projectorType?: string;
+  adapterType?: string;
+  splitNo?: number;
+  splitCount?: number;
+  hasNextnTensor?: boolean;
+  hasTrunkTensor?: boolean;
+}
+
 export interface ReadGGUFHeaderOptions {
   fetchImpl?: typeof fetch;
   chunkSize?: number;
+  headers?: Record<string, string>;
 }
 
 /** Sequential-prefix buffer over HTTP range requests. */
@@ -88,6 +117,7 @@ class ChunkedReader {
     private readonly url: string,
     private readonly fetchImpl: typeof fetch,
     private readonly chunkSize: number,
+    private readonly extraHeaders?: Record<string, string>,
   ) {}
 
   private async ensure(end: number): Promise<void> {
@@ -98,7 +128,7 @@ class ChunkedReader {
       const from = this.bytes.byteLength;
       const to = from + this.chunkSize - 1;
       const res = await this.fetchImpl(this.url, {
-        headers: {Range: `bytes=${from}-${to}`},
+        headers: {...this.extraHeaders, Range: `bytes=${from}-${to}`},
       });
       if (!res.ok) {
         throw new Error(`gguf range request failed: HTTP ${res.status}`);
@@ -197,6 +227,413 @@ const decodeUtf8 = (bytes: Uint8Array): string => {
 
 const NEXTN_KV_SUFFIX = '.nextn_predict_layers';
 const NEXTN_TENSOR = /(^|\.)nextn\./;
+const TRUNK_TENSOR_PREFIX = 'blk.0.';
+const MAX_STRING_CAPTURE = 512;
+const MAX_TAGS_CAPTURE = 64;
+
+interface SequentialByteReader {
+  u32(offset: number): Promise<number>;
+  u64(offset: number): Promise<number>;
+  i64(offset: number): Promise<number>;
+  f64(offset: number): Promise<number>;
+  f32(offset: number): Promise<number>;
+  slice(offset: number, length: number): Promise<Uint8Array>;
+  skip(offset: number, length: number): Promise<number>;
+}
+
+/** Sequential-prefix buffer over a local file via RNFS.read. */
+class LocalChunkedReader implements SequentialByteReader {
+  private bytes = new Uint8Array(0);
+  private view = new DataView(new ArrayBuffer(0));
+  private eof = false;
+
+  constructor(
+    private readonly path: string,
+    private readonly chunkSize: number,
+  ) {}
+
+  private async ensure(end: number): Promise<void> {
+    if (end > HTTP_TOTAL_MAX) {
+      throw new Error(`gguf header read past ${HTTP_TOTAL_MAX} byte budget`);
+    }
+    while (this.bytes.byteLength < end && !this.eof) {
+      const from = this.bytes.byteLength;
+      const base64 = await RNFS.read(this.path, this.chunkSize, from, 'base64');
+      const cleaned = base64.replace(/\s/g, '');
+      const chunk =
+        cleaned.length > 0 ? toByteArray(cleaned) : new Uint8Array(0);
+      if (chunk.byteLength === 0) {
+        this.eof = true;
+        break;
+      }
+      const grown = new Uint8Array(this.bytes.byteLength + chunk.byteLength);
+      grown.set(this.bytes);
+      grown.set(chunk, this.bytes.byteLength);
+      this.bytes = grown;
+      this.view = new DataView(grown.buffer);
+      if (chunk.byteLength < this.chunkSize) {
+        this.eof = true;
+      }
+    }
+    if (this.bytes.byteLength < end) {
+      throw new Error('gguf header truncated');
+    }
+  }
+
+  async u32(offset: number): Promise<number> {
+    await this.ensure(offset + 4);
+    return this.view.getUint32(offset, true);
+  }
+
+  async u64(offset: number): Promise<number> {
+    await this.ensure(offset + 8);
+    const value = this.view.getBigUint64(offset, true);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error('gguf length exceeds safe integer range');
+    }
+    return Number(value);
+  }
+
+  async i64(offset: number): Promise<number> {
+    await this.ensure(offset + 8);
+    return Number(this.view.getBigInt64(offset, true));
+  }
+
+  async f64(offset: number): Promise<number> {
+    await this.ensure(offset + 8);
+    return this.view.getFloat64(offset, true);
+  }
+
+  async f32(offset: number): Promise<number> {
+    await this.ensure(offset + 4);
+    return this.view.getFloat32(offset, true);
+  }
+
+  async slice(offset: number, length: number): Promise<Uint8Array> {
+    await this.ensure(offset + length);
+    return this.bytes.subarray(offset, offset + length);
+  }
+
+  async skip(offset: number, length: number): Promise<number> {
+    await this.ensure(offset + length);
+    return offset + length;
+  }
+}
+
+const readGGUFHeaderSummaryFromReader = async (
+  reader: SequentialByteReader,
+  options?: {inspectTensors?: boolean},
+): Promise<GGUFHeaderSummary> => {
+  if ((await reader.u32(0)) !== GGUF_MAGIC) {
+    throw new Error('not a GGUF file (bad magic)');
+  }
+  const version = await reader.u32(4);
+  if (version < 1 || version > 3) {
+    throw new Error(`unsupported gguf version ${version}`);
+  }
+  const len = async (offset: number): Promise<[number, number]> =>
+    version === 1
+      ? [await reader.u32(offset), offset + 4]
+      : [await reader.u64(offset), offset + 8];
+
+  let offset = 8;
+  let tensorCount: number;
+  let kvCount: number;
+  [tensorCount, offset] = await len(offset);
+  [kvCount, offset] = await len(offset);
+  if (kvCount > MAX_KV_COUNT || tensorCount > MAX_TENSOR_COUNT) {
+    throw new Error('gguf header counts out of range');
+  }
+
+  const readNumber = async (
+    type: number,
+    at: number,
+  ): Promise<[number, number]> => {
+    switch (type) {
+      case GGUFType.UINT8:
+        return [(await reader.slice(at, 1))[0], at + 1];
+      case GGUFType.INT8:
+        return [((await reader.slice(at, 1))[0] << 24) >> 24, at + 1];
+      case GGUFType.BOOL:
+        return [(await reader.slice(at, 1))[0] ? 1 : 0, at + 1];
+      case GGUFType.UINT16:
+      case GGUFType.INT16: {
+        const raw = await reader.slice(at, 2);
+        const val = raw[0] | (raw[1] << 8);
+        return [type === GGUFType.INT16 ? (val << 16) >> 16 : val, at + 2];
+      }
+      case GGUFType.UINT32:
+        return [await reader.u32(at), at + 4];
+      case GGUFType.INT32: {
+        const raw = await reader.u32(at);
+        return [raw | 0, at + 4];
+      }
+      case GGUFType.FLOAT32:
+        return [await reader.f32(at), at + 4];
+      case GGUFType.UINT64:
+        return [await reader.u64(at), at + 8];
+      case GGUFType.INT64:
+        return [await reader.i64(at), at + 8];
+      case GGUFType.FLOAT64:
+        return [await reader.f64(at), at + 8];
+      default:
+        throw new Error(`gguf value type ${type} is not numeric`);
+    }
+  };
+
+  const readString = async (at: number): Promise<[string, number]> => {
+    const [strLen, next] = await len(at);
+    if (strLen <= MAX_STRING_CAPTURE) {
+      const value = decodeUtf8(await reader.slice(next, strLen));
+      return [value, next + strLen];
+    }
+    const end = await reader.skip(next, strLen);
+    return ['', end];
+  };
+
+  const skipValue = async (
+    type: number,
+    at: number,
+    depth: number,
+  ): Promise<number> => {
+    const fixed = FIXED_SIZES[type];
+    if (fixed !== undefined) {
+      return reader.skip(at, fixed);
+    }
+    if (type === GGUFType.STRING) {
+      const [strLen, next] = await len(at);
+      return reader.skip(next, strLen);
+    }
+    if (type === GGUFType.ARRAY) {
+      if (depth >= MAX_ARRAY_DEPTH) {
+        throw new Error('gguf array nesting too deep');
+      }
+      const elemType = await reader.u32(at);
+      let [count, next] = await len(at + 4);
+      if (count > MAX_ARRAY_COUNT) {
+        throw new Error('gguf array count out of range');
+      }
+      const elemFixed = FIXED_SIZES[elemType];
+      if (elemFixed !== undefined) {
+        return reader.skip(next, count * elemFixed);
+      }
+      for (let i = 0; i < count; i++) {
+        next = await skipValue(elemType, next, depth + 1);
+      }
+      return next;
+    }
+    throw new Error(`unknown gguf value type ${type}`);
+  };
+
+  const summary: GGUFHeaderSummary = {
+    version,
+    tensorCount,
+    kvCount,
+    nextnPredictLayers: 0,
+    hasTargetLayers: false,
+    hasVisionEncoder: false,
+    hasAudioEncoder: false,
+  };
+
+  for (let i = 0; i < kvCount; i++) {
+    const [keyLen, afterLen] = await len(offset);
+    if (keyLen > MAX_KEY_LENGTH) {
+      throw new Error('gguf key length out of range');
+    }
+    const key = decodeUtf8(await reader.slice(afterLen, keyLen));
+    const typeAt = afterLen + keyLen;
+    const valueType = await reader.u32(typeAt);
+    const valueAt = typeAt + 4;
+
+    if (key === 'general.type' && valueType === GGUFType.STRING) {
+      const [value, next] = await readString(valueAt);
+      summary.generalType = value;
+      offset = next;
+    } else if (
+      key === 'general.architecture' &&
+      valueType === GGUFType.STRING
+    ) {
+      const [value, next] = await readString(valueAt);
+      summary.architecture = value;
+      offset = next;
+    } else if (key === 'clip.projector_type' && valueType === GGUFType.STRING) {
+      const [value, next] = await readString(valueAt);
+      summary.projectorType = value;
+      offset = next;
+    } else if (key === 'adapter.type' && valueType === GGUFType.STRING) {
+      const [value, next] = await readString(valueAt);
+      summary.adapterType = value;
+      offset = next;
+    } else if (
+      key === 'clip.has_vision_encoder' &&
+      valueType !== GGUFType.ARRAY
+    ) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.hasVisionEncoder = value !== 0;
+      offset = next;
+    } else if (
+      key === 'clip.has_audio_encoder' &&
+      valueType !== GGUFType.ARRAY
+    ) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.hasAudioEncoder = value !== 0;
+      offset = next;
+    } else if (key === 'split.no' && valueType !== GGUFType.ARRAY) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.splitNo = value;
+      offset = next;
+    } else if (key === 'split.count' && valueType !== GGUFType.ARRAY) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.splitCount = value;
+      offset = next;
+    } else if (key === 'general.tags' && valueType === GGUFType.ARRAY) {
+      const elemType = await reader.u32(valueAt);
+      let [count, next] = await len(valueAt + 4);
+      if (count > MAX_ARRAY_COUNT) {
+        throw new Error('gguf array count out of range');
+      }
+      if (elemType === GGUFType.STRING && count <= MAX_TAGS_CAPTURE) {
+        const tags: string[] = [];
+        for (let t = 0; t < count; t++) {
+          const [tag, afterTag] = await readString(next);
+          if (tag) {
+            tags.push(tag);
+          }
+          next = afterTag;
+        }
+        summary.tags = tags;
+        offset = next;
+      } else {
+        offset = await skipValue(valueType, valueAt, 0);
+      }
+    } else if (key.endsWith('.target_layers')) {
+      summary.hasTargetLayers = true;
+      offset = await skipValue(valueType, valueAt, 0);
+    } else if (key.endsWith(NEXTN_KV_SUFFIX) && valueType !== GGUFType.ARRAY) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      if (Number.isFinite(value) && value > 0) {
+        summary.nextnPredictLayers = value;
+      }
+      offset = next;
+    } else if (
+      summary.architecture &&
+      key === `${summary.architecture}.block_count` &&
+      valueType !== GGUFType.ARRAY
+    ) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.blockCount = value;
+      offset = next;
+    } else if (
+      summary.architecture &&
+      key === `${summary.architecture}.embedding_length` &&
+      valueType !== GGUFType.ARRAY
+    ) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.embeddingLength = value;
+      offset = next;
+    } else if (
+      summary.architecture &&
+      key === `${summary.architecture}.attention.head_count` &&
+      valueType !== GGUFType.ARRAY
+    ) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.headCount = value;
+      offset = next;
+    } else if (
+      summary.architecture &&
+      key === `${summary.architecture}.attention.head_count_kv` &&
+      valueType !== GGUFType.ARRAY
+    ) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.headCountKv = value;
+      offset = next;
+    } else if (
+      summary.architecture &&
+      key === `${summary.architecture}.context_length` &&
+      valueType !== GGUFType.ARRAY
+    ) {
+      const [value, next] = await readNumber(valueType, valueAt);
+      summary.contextLength = value;
+      offset = next;
+    } else {
+      offset = await skipValue(valueType, valueAt, 0);
+    }
+  }
+
+  // Inspect tensor names when requested, or when MTP layers are declared so we
+  // can prove whether a trunk (`blk.0.*`) exists.
+  const shouldInspectTensors =
+    options?.inspectTensors === true ||
+    (options?.inspectTensors !== false && summary.nextnPredictLayers > 0);
+  if (shouldInspectTensors && tensorCount > 0) {
+    let hasNextnTensor = false;
+    let hasTrunkTensor = false;
+    for (let i = 0; i < tensorCount; i++) {
+      const [nameLen, afterLen] = await len(offset);
+      if (nameLen > MAX_KEY_LENGTH) {
+        throw new Error('gguf tensor name length out of range');
+      }
+      const name = decodeUtf8(await reader.slice(afterLen, nameLen));
+      if (NEXTN_TENSOR.test(name)) {
+        hasNextnTensor = true;
+      }
+      if (name.startsWith(TRUNK_TENSOR_PREFIX)) {
+        hasTrunkTensor = true;
+      }
+      let at = afterLen + nameLen;
+      const nDims = await reader.u32(at);
+      if (nDims > 8) {
+        throw new Error('gguf tensor rank out of range');
+      }
+      at += 4;
+      at = await reader.skip(at, nDims * (version === 1 ? 4 : 8));
+      at = await reader.skip(at, 4); // dtype
+      at = await reader.skip(at, 8); // data offset
+      offset = at;
+    }
+    summary.hasNextnTensor = hasNextnTensor;
+    summary.hasTrunkTensor = hasTrunkTensor;
+  }
+
+  return summary;
+};
+
+/**
+ * Reads GGUF classification and core layout metadata from a remote GGUF URL
+ * over HTTP Range requests. Uses a small first chunk (128 KB) by default so
+ * files without huge vocabularies finish in 1 request, expanding only when
+ * needed to walk past the tokenizer table into tensor descriptors.
+ */
+export const readRemoteGGUFHeaderSummary = async (
+  url: string,
+  options?: ReadGGUFHeaderOptions & {inspectTensors?: boolean},
+): Promise<GGUFHeaderSummary> => {
+  const reader = new ChunkedReader(
+    url,
+    options?.fetchImpl ?? fetch,
+    options?.chunkSize ?? 256 * 1024,
+    options?.headers,
+  );
+  return readGGUFHeaderSummaryFromReader(reader, {
+    inspectTensors: options?.inspectTensors,
+  });
+};
+
+/**
+ * Reads GGUF classification and core layout metadata directly from a local
+ * GGUF file via RNFS.read. Works even on non-chat files (`mmproj`, `dflash`,
+ * `imatrix`, secondary split shards) where `loadLlamaModelInfo` or
+ * `parseGGUFMetadata` omits LLM fields.
+ */
+export const readLocalGGUFHeaderSummary = async (
+  path: string,
+  options?: {chunkSize?: number; inspectTensors?: boolean},
+): Promise<GGUFHeaderSummary> => {
+  const reader = new LocalChunkedReader(path, options?.chunkSize ?? 256 * 1024);
+  return readGGUFHeaderSummaryFromReader(reader, {
+    inspectTensors: options?.inspectTensors,
+  });
+};
 
 export const readGGUFHeaderForMTP = async (
   url: string,
@@ -206,6 +643,7 @@ export const readGGUFHeaderForMTP = async (
     url,
     options?.fetchImpl ?? fetch,
     options?.chunkSize ?? HTTP_CHUNK_SIZE,
+    options?.headers,
   );
 
   if ((await reader.u32(0)) !== GGUF_MAGIC) {

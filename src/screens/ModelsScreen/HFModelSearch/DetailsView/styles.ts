@@ -63,6 +63,16 @@ export const createStyles = (theme: Theme) =>
       fontSize: 10,
       // color: theme.colors.onSurfaceVariant,
     },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    phoneMemoryLabel: {
+      color: theme.colors.onSurfaceVariant,
+    },
     sectionTitle: {
       fontSize: 18,
       fontWeight: 'bold',
@@ -75,6 +85,46 @@ export const createStyles = (theme: Theme) =>
       fontWeight: '600',
       marginTop: 12,
       marginBottom: 4,
+      color: theme.colors.onSurfaceVariant,
+    },
+    emptyModelsBox: {
+      padding: 16,
+      borderRadius: 12,
+      backgroundColor: theme.colors.surfaceVariant,
+      marginVertical: 8,
+    },
+    emptyModelsText: {
+      color: theme.colors.onSurfaceVariant,
+    },
+    addonsSection: {
+      marginTop: 16,
+      padding: 12,
+      borderRadius: 12,
+      backgroundColor: theme.colors.surfaceVariant,
+      gap: 6,
+    },
+    addonsTitle: {
+      fontWeight: '600',
+      color: theme.colors.onSurface,
+    },
+    addonsDescription: {
+      color: theme.colors.onSurfaceVariant,
+      marginBottom: 4,
+    },
+    addonRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingVertical: 4,
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.outlineVariant,
+    },
+    addonName: {
+      flex: 1,
+      color: theme.colors.onSurface,
+    },
+    addonMeta: {
       color: theme.colors.onSurfaceVariant,
     },
   });

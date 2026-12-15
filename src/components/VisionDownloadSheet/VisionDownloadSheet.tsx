@@ -12,7 +12,12 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import {Sheet} from '../Sheet';
 import {ProjectionModelSelector} from '../ProjectionModelSelector';
 import {useTheme} from '../../hooks';
-import {L10nContext, hfAsModel, getMmprojFiles} from '../../utils';
+import {
+  L10nContext,
+  hfAsModel,
+  getMmprojFiles,
+  evaluatePreDownloadFit,
+} from '../../utils';
 import {Model, HuggingFaceModel, ModelFile} from '../../utils/types';
 
 import {modelStore} from '../../store';
@@ -25,6 +30,7 @@ interface VisionDownloadSheetProps {
   hfModel: HuggingFaceModel;
   modelFile: ModelFile;
   convertedModel: Model;
+  deviceMemoryBytes?: number;
 }
 
 export const VisionDownloadSheet: React.FC<VisionDownloadSheetProps> = ({
@@ -33,6 +39,7 @@ export const VisionDownloadSheet: React.FC<VisionDownloadSheetProps> = ({
   hfModel,
   modelFile,
   convertedModel,
+  deviceMemoryBytes,
 }) => {
   const theme = useTheme();
   const l10n = useContext(L10nContext);
@@ -62,7 +69,21 @@ export const VisionDownloadSheet: React.FC<VisionDownloadSheetProps> = ({
     setSelectedProjectionModel(projectionModelId);
   };
 
+  const fitAssessment = useMemo(
+    () =>
+      evaluatePreDownloadFit(modelFile, hfModel, {
+        deviceMemoryBytes,
+        contextInitParams: modelStore.contextInitParams,
+        includeVisionProjector: visionEnabled,
+      }),
+    [modelFile, hfModel, deviceMemoryBytes, visionEnabled],
+  );
+  const willNotFit = fitAssessment.kind === 'will_not_fit';
+
   const handleDownload = async () => {
+    if (willNotFit) {
+      return;
+    }
     setIsDownloading(true);
     try {
       await modelStore.downloadHFModel(hfModel, modelFile, {
@@ -149,9 +170,11 @@ export const VisionDownloadSheet: React.FC<VisionDownloadSheetProps> = ({
           mode="contained"
           onPress={handleDownload}
           loading={isDownloading}
-          disabled={isDownloading}>
+          disabled={isDownloading || willNotFit}>
           {isDownloading ? (
             <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+          ) : willNotFit ? (
+            l10n.models.modelFile.fit?.willNotFit || 'Will not fit'
           ) : (
             l10n.models.multimodal.download
           )}

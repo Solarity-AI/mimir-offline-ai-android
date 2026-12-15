@@ -4,23 +4,50 @@ import {GGUFMetadata} from './types';
 export const isMTPCapable = (model: {ggufMetadata?: GGUFMetadata}): boolean =>
   (model.ggufMetadata?.nextn_predict_layers ?? 0) > 0;
 
-// Converters disagree on the separator (`gemma4-assistant`, `gemma4_assistant`)
-// and some older ones tag the draft `*_mtp`, so match on the suffix word.
-export const isDraftOnlyArch = (architecture?: string): boolean =>
-  /[-_](assistant|mtp)$/.test((architecture ?? '').toLowerCase());
+// Converters disagree on the separator (`gemma4-assistant`, `gemma4_assistant`),
+// older ones tag the draft `*_mtp`, and DFlash/Eagle/Medusa use dedicated draft
+// architectures (`dflash`, `eagle`, `medusa`).
+export const isDraftOnlyArch = (architecture?: string): boolean => {
+  const arch = (architecture ?? '').trim().toLowerCase();
+  if (!arch) {
+    return false;
+  }
+  return (
+    arch === 'dflash' ||
+    arch === 'eagle' ||
+    arch === 'medusa' ||
+    arch === 'draft' ||
+    /^dflash[-_\d]/.test(arch) ||
+    /[-_](assistant|mtp|draft|dflash|eagle|medusa)$/.test(arch)
+  );
+};
 
 const basename = (filename?: string): string =>
   (filename ?? '').toLowerCase().split('/').pop() ?? '';
+
+const folderSegments = (filename?: string): string[] => {
+  const parts = (filename ?? '').toLowerCase().split('/').filter(Boolean);
+  return parts.length > 1 ? parts.slice(0, -1) : [];
+};
 
 const hasDraftPrefix = (filename?: string): boolean =>
   basename(filename).startsWith('mtp-');
 
 // Naming-convention signal for when the header cannot answer yet:
-// ggml-org publishes drafts as `mtp-<target>`; converters use an `assistant`
-// token. Token match only — "openassistant-…" is a chat model, not a draft.
-export const isDraftOnlyFilename = (filename?: string): boolean =>
-  hasDraftPrefix(filename) ||
-  /(^|[-_.])assistant([-_.]|$)/.test(basename(filename));
+// ggml-org publishes drafts as `mtp-<target>`, Unsloth publishes `MTP/dflash-*`
+// and `MTP/mtp-*`, and converters use an `assistant` token. Token/segment match
+// only — "openassistant-…" and "mtp-dir/..." are not matched.
+export const isDraftOnlyFilename = (filename?: string): boolean => {
+  const base = basename(filename);
+  const dirs = folderSegments(filename);
+  return (
+    hasDraftPrefix(filename) ||
+    /(^|[-_.])dflash\d*([-_.]|$)/.test(base) ||
+    /(^|[-_.])assistant([-_.]|$)/.test(base) ||
+    dirs.includes('mtp') ||
+    dirs.includes('dflash')
+  );
+};
 
 type DraftCheckable = {ggufMetadata?: GGUFMetadata; filename?: string};
 
@@ -41,7 +68,20 @@ const headerDraftVerdict = ({
   if (!meta?.architecture) {
     return undefined;
   }
-  if (isDraftOnlyArch(meta.architecture)) {
+  if (
+    isDraftOnlyArch(meta.architecture) ||
+    meta.general_type?.toLowerCase() === 'draft' ||
+    meta.has_target_layers === true ||
+    meta.general_tags?.some(tag =>
+      [
+        'speculative-decoding',
+        'dflash',
+        'dflash2',
+        'draft-model',
+        'mtp-draft',
+      ].includes(tag.toLowerCase()),
+    )
+  ) {
     return true;
   }
   const nextn = meta.nextn_predict_layers;

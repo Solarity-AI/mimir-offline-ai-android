@@ -399,9 +399,32 @@
       "label": "Base Chat Template:"
     },
     "details": {
-      "title": "Available GGUF Files"
+      "title": "Available GGUF Files",
+      "phoneMemory": "Phone RAM: {{memory}}",
+      "noStandaloneModels": "No standalone chat models found in this repository.",
+      "addonsTitle": "Add-ons for this model (not standalone)",
+      "addonsDescription": "These helper files pair with a full chat model and cannot chat on their own.",
+      "addonRoleProjector": "Image projector",
+      "addonRoleDraft": "Speed-up draft",
+      "addonRoleHelper": "Model helper"
+    },
+    "recommended": {
+      "title": "Runs well on this phone",
+      "subtitle": "3 current models verified to load cleanly on 12 GB phones",
+      "download": "Download",
+      "downloaded": "Ready",
+      "downloading": "Downloading…",
+      "fits": "Fits"
     },
     "modelFile": {
+      "fit": {
+        "fits": "Fits",
+        "fitsSmallerContext": "Fits with a smaller context",
+        "willNotFit": "Will not fit",
+        "willNotFitDetail": "Too large for this phone's memory ({{ram}}). {{reason}}",
+        "partsCount": "{{count}} parts",
+        "phoneRamShort": "{{ram}} RAM"
+      },
       "alerts": {
         "cannotRemoveTitle": "Cannot Remove",
         "modelPreset": "The model is preset.",
@@ -809,8 +832,8 @@
       }
     },
     "modelErrorReportSheet": {
-      "title": "Report Model Loading Issue",
-      "privacyNote": "Help us improve Mimir by sharing details about this error. Review below what will be shared - you can deselect any items you prefer not to include.",
+      "title": "Model Loading Problem",
+      "privacyNote": "This report stays on your phone and sends nothing anywhere.",
       "errorMessage": "Error message",
       "modelInfo": "Model Information",
       "modelName": "Name",
@@ -824,15 +847,28 @@
       "cpuArchitecture": "CPU",
       "isEmulator": "Emulator",
       "additionalInfoLabel": "Additional context (optional)",
-      "additionalInfoPlaceholder": "Any additional details that might help us understand the issue...",
-      "submit": "Submit Report",
+      "additionalInfoPlaceholder": "Any additional details...",
+      "submit": "Copy Report",
+      "copyReport": "Copy report",
+      "copied": "Copied",
+      "close": "Close",
+      "engineDetailsTitle": "Engine error details",
+      "showEngineDetails": "Show engine error",
+      "hideEngineDetails": "Hide engine error",
+      "sixAnswersTitle": "Problem summary",
+      "questionWhat": "What",
+      "questionHow": "How",
+      "questionWhy": "Why",
+      "questionWhere": "Where",
+      "questionWhen": "When",
+      "questionWho": "Who",
       "success": {
-        "title": "Report Submitted",
-        "message": "Thank you for helping us improve Mimir. Your report will help us fix this issue."
+        "title": "Report Copied",
+        "message": "The 6-answer problem report has been copied to your clipboard."
       },
       "error": {
-        "title": "Report Failed",
-        "message": "Failed to submit report. Please try again later."
+        "title": "Copy Failed",
+        "message": "Could not copy the report."
       }
     },
     "completionSettings": {

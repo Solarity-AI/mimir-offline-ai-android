@@ -1,0 +1,1 @@
+export {RecommendedModelsCard} from './RecommendedModelsCard';

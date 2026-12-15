@@ -54,6 +54,15 @@ import {getRecommendedProjectionModel} from '../utils/multimodalHelpers';
 import {isModelFilePath} from '../utils/pathGuard';
 import {excludeModelsFromBackup} from '../utils/backupExclusion';
 import {isDraftOnlyModel, isDraftVerdictPending} from '../utils/mtp';
+import {
+  classifyGGUFMetadata,
+  classifyGGUFModel,
+  extractGGUFMetadataHintsFromInfo,
+  inspectLocalGGUFFile,
+  isNonChatModel,
+  isStandaloneChatModel,
+} from '../utils/ggufClassification';
+import {diagnoseModelLoadError} from '../utils/modelLoadErrors';
 import {getOriginalModelName} from '../utils/formatters';
 import {stopQuietly} from '../utils/stopQuietly';
 import type {OnboardingPalModelEntry} from './onboarding/onboardingPals';
@@ -280,10 +289,23 @@ class ModelStore {
   rulesVersion: string | null = null; // provenance of the preset list
 
   /**
-   * Returns models with projection models filtered out for display purposes
+   * Returns standalone chat models for display (projectors, draft helpers,
+   * imatrix/engram helpers and secondary shards are never offered as standalone
+   * chat models — they live in `addonModels` and attach to their parent model).
    */
   get displayModels(): Model[] {
-    return [...filterProjectionModels(this.models), ...this.remoteModels];
+    return [
+      ...filterProjectionModels(this.models).filter(m => !isNonChatModel(m)),
+      ...this.remoteModels,
+    ];
+  }
+
+  /**
+   * Non-chat add-ons (vision projectors, speculative drafts, other helpers)
+   * kept as add-ons of their parent models rather than standalone chat models.
+   */
+  get addonModels(): Model[] {
+    return this.models.filter(m => isNonChatModel(m));
   }
 
   appState: AppStateStatus = AppState.currentState as AppStateStatus;
@@ -2604,12 +2626,39 @@ class ModelStore {
 
       const modelInfo = await loadLlamaModelInfo(filePath);
       if (!modelInfo || typeof modelInfo !== 'object') {
-        console.warn('[ModelStore] Invalid model info returned');
+        const localProbe = await inspectLocalGGUFFile(filePath, model.filename);
+        if (localProbe && !localProbe.classification.isStandaloneChat) {
+          runInAction(() => {
+            model.ggufRole = localProbe.classification.role;
+            if (localProbe.classification.role === 'projector') {
+              model.modelType = ModelType.PROJECTION;
+            } else if (localProbe.classification.role === 'draft') {
+              model.modelType = ModelType.DRAFT;
+            }
+          });
+        } else {
+          console.warn('[ModelStore] Invalid model info returned');
+        }
         return;
       }
 
-      const metadata = parseGGUFMetadata(modelInfo as Record<string, unknown>);
+      const infoRecord = modelInfo as Record<string, unknown>;
+      const hints = extractGGUFMetadataHintsFromInfo(infoRecord);
+      const metadata = parseGGUFMetadata(infoRecord);
       if (!metadata) {
+        // Non-LLM GGUF (e.g. mmproj / clip, secondary split shard, imatrix, adapter):
+        // classify directly from header KV hints so it is never offered as a chat model.
+        const hintVerdict = classifyGGUFMetadata(hints, model.filename);
+        if (hintVerdict) {
+          runInAction(() => {
+            model.ggufRole = hintVerdict.role;
+            if (hintVerdict.role === 'projector') {
+              model.modelType = ModelType.PROJECTION;
+            } else if (hintVerdict.role === 'draft') {
+              model.modelType = ModelType.DRAFT;
+            }
+          });
+        }
         return;
       }
       const has_trunk = metadata.nextn_predict_layers
@@ -2617,19 +2666,28 @@ class ModelStore {
         : undefined;
       const tied_embd_bytes =
         Platform.OS === 'android'
-          ? await readTiedEmbeddingBytes(
-              filePath,
-              modelInfo as Record<string, unknown>,
-              model.size,
-            )
+          ? await readTiedEmbeddingBytes(filePath, infoRecord, model.size)
           : undefined;
 
       const paramCount = parseSizeLabel(
         (modelInfo as any)['general.size_label'],
       );
+      const mergedMeta = {...metadata, has_trunk, tied_embd_bytes};
+      const roleVerdict = classifyGGUFMetadata(mergedMeta, model.filename);
+      if (roleVerdict) {
+        mergedMeta.ggufRole = roleVerdict.role;
+      }
 
       runInAction(() => {
-        model.ggufMetadata = {...metadata, has_trunk, tied_embd_bytes};
+        model.ggufMetadata = mergedMeta;
+        if (roleVerdict) {
+          model.ggufRole = roleVerdict.role;
+          if (roleVerdict.role === 'projector') {
+            model.modelType = ModelType.PROJECTION;
+          } else if (roleVerdict.role === 'draft') {
+            model.modelType = ModelType.DRAFT;
+          }
+        }
         if (!model.params && paramCount) {
           model.params = paramCount;
         }
@@ -3007,8 +3065,14 @@ class ModelStore {
       );
     }
 
-    if (isDraftOnlyModel(model)) {
+    const preClassification = classifyGGUFModel(model);
+    if (isDraftOnlyModel(model) || !preClassification.isStandaloneChat) {
       this.logDraftOnlyRefusal(model);
+      this.recordModelLoadFailure(model, new Error(preClassification.reason), {
+        classification: preClassification,
+        failedStep: 'Pre-load GGUF model check',
+        stage: 'loader',
+      });
       this.settleShownModel();
       return null;
     }
@@ -3028,10 +3092,24 @@ class ModelStore {
     });
 
     try {
-      if (isDraftVerdictPending(model)) {
+      if (
+        isDraftVerdictPending(model) ||
+        (!model.ggufRole &&
+          !classifyGGUFMetadata(model.ggufMetadata, model.filename))
+      ) {
         await this.fetchAndPersistGGUFMetadata(model);
-        if (isDraftOnlyModel(model)) {
+        const postClassification = classifyGGUFModel(model);
+        if (isDraftOnlyModel(model) || !postClassification.isStandaloneChat) {
           this.logDraftOnlyRefusal(model);
+          this.recordModelLoadFailure(
+            model,
+            new Error(postClassification.reason),
+            {
+              classification: postClassification,
+              failedStep: 'Pre-load GGUF header inspection',
+              stage: 'loader',
+            },
+          );
           if (this.pendingModelId === model.id) {
             this.pendingModelId = null;
           }
@@ -3054,6 +3132,16 @@ class ModelStore {
       );
       if (plan?.kind === 'reject') {
         console.warn(`[ModelStore] Load refused: ${plan.reason}`);
+        this.recordModelLoadFailure(
+          model,
+          new Error(`Model loading refused: ${plan.reason}`),
+          {
+            memoryRejectedReason: plan.reason,
+            deviceMemoryBytes: plan.budgetBytes,
+            failedStep: 'Memory planner pre-load check',
+            stage: 'loader',
+          },
+        );
         this.showMemoryReject(plan);
         throw new Error(`Model loading refused: ${plan.reason}`);
       }
@@ -3159,7 +3247,57 @@ class ModelStore {
   };
 
   private logDraftOnlyRefusal = (model: Model) => {
-    console.log(`[ModelStore] initContext refused: draft-only ${model.id}`);
+    console.log(`[ModelStore] initContext refused: non-chat ${model.id}`);
+  };
+
+  private recordModelLoadFailure = (
+    model: Model,
+    error: unknown,
+    options?: {
+      classification?: ReturnType<typeof classifyGGUFModel>;
+      memoryRejectedReason?: string;
+      fileExists?: boolean;
+      fileIntegrityError?: string | null;
+      deviceMemoryBytes?: number;
+      stage?: 'download' | 'loader' | 'engine';
+      failedStep?: string;
+      contextParams?: Record<string, unknown>;
+    },
+  ) => {
+    const diagnosis = diagnoseModelLoadError({
+      error,
+      model,
+      classification: options?.classification,
+      memoryRejectedReason: options?.memoryRejectedReason,
+      fileExists: options?.fileExists,
+      fileIntegrityError: options?.fileIntegrityError,
+      deviceMemoryBytes: options?.deviceMemoryBytes,
+      stage: options?.stage,
+      failedStep: options?.failedStep,
+    });
+    const errorState = createErrorState(
+      new Error(diagnosis.plainMessage),
+      'modelInit',
+      undefined,
+      {
+        modelId: model.id,
+        modelName: model.name,
+        modelFilename: model.filename,
+        modelUrl: model.hfUrl,
+        modelSize: model.size,
+        contextParams: options?.contextParams,
+        diagnosis,
+        rawError: diagnosis.rawError,
+        failureCategory: diagnosis.category,
+        provenCause: diagnosis.provenCause,
+        failedStep: diagnosis.failedStep,
+        stage: diagnosis.who,
+        occurredAt: new Date().toISOString(),
+      },
+    );
+    runInAction(() => {
+      this.modelLoadError = errorState;
+    });
   };
 
   /**
@@ -3324,16 +3462,42 @@ class ModelStore {
         error,
       );
 
-      // Set error state for UI feedback - include model info and context params for error reporting
-      const errorState = createErrorState(error, 'modelInit', undefined, {
-        modelId: model.id,
-        modelName: model.name,
-        modelUrl: model.hfUrl,
-        modelSize: model.size,
-        contextParams: effectiveSettings,
-      });
-      runInAction(() => {
-        this.modelLoadError = errorState;
+      // Diagnose why loading failed using the file's real GGUF header, integrity,
+      // device RAM, and the engine's own error so the user gets 1 plain sentence
+      // + next step, and the offline 6-answer problem report is filled from facts.
+      let fileExists: boolean | undefined;
+      let deviceMemoryBytes: number | undefined;
+      let classification = classifyGGUFModel(model);
+      try {
+        fileExists = await RNFS.exists(filePath);
+        if (fileExists && classification.source !== 'metadata') {
+          const localProbe = await inspectLocalGGUFFile(
+            filePath,
+            model.filename,
+          );
+          if (localProbe) {
+            classification = localProbe.classification;
+          }
+        }
+      } catch {
+        // Best-effort diagnostics only.
+      }
+      try {
+        const mem = await readTotalMemory();
+        if (mem.state === 'read' && mem.bytes > 0) {
+          deviceMemoryBytes = mem.bytes;
+        }
+      } catch {
+        // Best-effort diagnostics only.
+      }
+
+      this.recordModelLoadFailure(model, error, {
+        classification,
+        fileExists,
+        deviceMemoryBytes,
+        stage: 'engine',
+        failedStep: 'Native llama.rn model load',
+        contextParams: effectiveSettings as unknown as Record<string, unknown>,
       });
       // A clean load failure: the process survived it.
       await loadSentinel.disarm();
@@ -3691,9 +3855,28 @@ class ModelStore {
     options?: {
       enableVision?: boolean;
       projectionModelId?: string; // User-selected projection model
+      allowAddon?: boolean; // Internal: set true only when explicitly downloading an add-on
     },
   ) => {
     try {
+      const fileClassification = classifyGGUFModel({
+        rfilename: modelFile.rfilename,
+        ggufRole: modelFile.ggufRole,
+        ggufMetadata: modelFile.ggufMetadata,
+      });
+      if (!options?.allowAddon && !fileClassification.isStandaloneChat) {
+        throw new Error(
+          `${modelFile.rfilename} is a helper add-on (${fileClassification.role}), not a standalone chat model.`,
+        );
+      }
+      if (modelFile.splitParts && modelFile.splitParts.length > 1) {
+        if (modelFile.isCompleteSplit === false) {
+          throw new Error(
+            `${modelFile.rfilename} is missing split parts and cannot be downloaded completely.`,
+          );
+        }
+      }
+
       const newModel = await this.addHFModel(hfModel, modelFile, {
         enableVision: options?.enableVision,
       });
@@ -4348,7 +4531,8 @@ class ModelStore {
           (model.isLocal ||
             model.origin === ModelOrigin.LOCAL ||
             model.isDownloaded) &&
-          !isDraftOnlyModel(model),
+          !isDraftOnlyModel(model) &&
+          isStandaloneChatModel(model),
       ),
     );
     return [...localAvailable, ...this.remoteModels];

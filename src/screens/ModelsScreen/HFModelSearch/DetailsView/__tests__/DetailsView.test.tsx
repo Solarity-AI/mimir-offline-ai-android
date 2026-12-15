@@ -13,6 +13,8 @@ import {
   formatNumber,
   timeAgo,
   probeRemoteMTPCapability,
+  probeRemoteGGUFClassification,
+  normalizeModelSiblings,
 } from '../../../../../utils';
 import type {MTPRemoteCapability} from '../../../../../utils/mtp';
 import {l10n} from '../../../../../locales';
@@ -20,10 +22,14 @@ import {l10n} from '../../../../../locales';
 jest.mock('../../../../../utils', () => ({
   ...jest.requireActual('../../../../../utils'),
   probeRemoteMTPCapability: jest.fn().mockResolvedValue('not-capable'),
+  probeRemoteGGUFClassification: jest.fn().mockResolvedValue(null),
 }));
 
 const mockProbe = probeRemoteMTPCapability as jest.MockedFunction<
   typeof probeRemoteMTPCapability
+>;
+const mockClassifyProbe = probeRemoteGGUFClassification as jest.MockedFunction<
+  typeof probeRemoteGGUFClassification
 >;
 
 const render = (ui: React.ReactElement, options: any = {}) =>
@@ -33,6 +39,8 @@ describe('DetailsView', () => {
   beforeEach(() => {
     mockProbe.mockReset();
     mockProbe.mockResolvedValue('not-capable');
+    mockClassifyProbe.mockReset();
+    mockClassifyProbe.mockResolvedValue(null);
   });
 
   it('renders basic model information', () => {
@@ -192,6 +200,119 @@ describe('DetailsView', () => {
       });
 
       expect(queryByTestId('mtp-capability-badge')).toBeNull();
+    });
+  });
+
+  describe('helper filtering, add-ons, split sizes, and fit-first ordering', () => {
+    it('hides dflash, mtp, mmproj, imatrix, and engram helpers from chat files and shows them only as add-ons', async () => {
+      const siblings = normalizeModelSiblings('unsloth/Qwen4-35B-A3B-GGUF', [
+        {
+          rfilename: 'MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf',
+          size: 240_360_000,
+          canFitInStorage: true,
+        },
+        {
+          rfilename: 'MTP/mtp-Qwen4-35B-A3B-Q4_K.gguf',
+          size: 1_578_430_000,
+          canFitInStorage: true,
+        },
+        {
+          rfilename: 'mmproj-BF16.gguf',
+          size: 902_820_000,
+          canFitInStorage: true,
+        },
+        {
+          rfilename: 'imatrix-Qwen4.gguf',
+          size: 20_000_000,
+          canFitInStorage: true,
+        },
+        {
+          rfilename: 'engram/Qwen4-engram.gguf',
+          size: 100_000_000,
+          canFitInStorage: true,
+        },
+        {
+          rfilename: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf',
+          size: 23_664_000_000,
+          canFitInStorage: true,
+        },
+        {
+          rfilename: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf',
+          size: 11_520_000_000,
+          canFitInStorage: true,
+        },
+      ]).map(s => ({...s, canFitInStorage: true}));
+
+      const qwen4Repo = {
+        ...mockHFModel1,
+        id: 'unsloth/Qwen4-35B-A3B-GGUF',
+        author: 'unsloth',
+        siblings,
+      };
+
+      const {queryByTestId, getByTestId} = render(
+        <DetailsView hfModel={qwen4Repo} />,
+      );
+
+      // Helper files NEVER appear as standalone chat model cards.
+      expect(
+        queryByTestId('model-file-card-MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf'),
+      ).toBeNull();
+      expect(
+        queryByTestId('model-file-card-MTP/mtp-Qwen4-35B-A3B-Q4_K.gguf'),
+      ).toBeNull();
+      expect(queryByTestId('model-file-card-mmproj-BF16.gguf')).toBeNull();
+      expect(queryByTestId('model-file-card-imatrix-Qwen4.gguf')).toBeNull();
+      expect(
+        queryByTestId('model-file-card-engram/Qwen4-engram.gguf'),
+      ).toBeNull();
+
+      // The split model appears as 1 grouped entry with summed size (23.66 + 11.52 = 35.18 GB + mmproj).
+      expect(
+        getByTestId(
+          'model-file-card-UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf',
+        ),
+      ).toBeDefined();
+
+      // Helpers are shown only inside the Add-ons section.
+      expect(getByTestId('repo-addons-section')).toBeDefined();
+      expect(
+        getByTestId('repo-addon-item-MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf'),
+      ).toBeDefined();
+      expect(getByTestId('repo-addon-item-mmproj-BF16.gguf')).toBeDefined();
+    });
+
+    it('hides a generically named file when remote GGUF header probe proves it is a helper', async () => {
+      mockClassifyProbe.mockResolvedValue({
+        classification: {
+          role: 'draft',
+          source: 'metadata',
+          reason: 'Speculative draft helper (arch=dflash)',
+          isStandaloneChat: false,
+        },
+        metadata: {architecture: 'dflash', ggufRole: 'draft'},
+      });
+
+      const disguisedRepo = {
+        ...mockHFModel1,
+        id: 'test/disguised-helper-repo',
+        siblings: [
+          {
+            rfilename: 'small-240m.gguf',
+            size: 240_360_000,
+            canFitInStorage: true,
+          },
+        ],
+      };
+
+      const {queryByTestId, getByTestId} = render(
+        <DetailsView hfModel={disguisedRepo} />,
+      );
+
+      await waitFor(() => {
+        expect(getByTestId('repo-addon-item-small-240m.gguf')).toBeDefined();
+        expect(queryByTestId('model-file-card-small-240m.gguf')).toBeNull();
+      });
     });
   });
 });

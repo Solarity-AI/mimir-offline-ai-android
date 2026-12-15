@@ -190,4 +190,36 @@ describe('ModelFileCard', () => {
       expect.any(Array),
     );
   });
+
+  it('blocks 1-tap download and displays Will not fit when a split model exceeds phone memory', async () => {
+    const hugeSplitFile = {
+      rfilename: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf',
+      displayName: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M.gguf',
+      size: 35_184_000_000,
+      splitCount: 2,
+      isCompleteSplit: true,
+      canFitInStorage: true,
+      oid: 'split-oid',
+    };
+
+    const {getByTestId, getByText, getAllByText} = render(
+      <ModelFileCard
+        modelFile={hugeSplitFile}
+        hfModel={mockHFModel1}
+        deviceMemoryBytes={11_650_000_000}
+      />,
+    );
+
+    expect(getByTestId('fit-verdict-will_not_fit')).toBeDefined();
+    expect(getAllByText('Will not fit').length).toBeGreaterThanOrEqual(1);
+    expect(getByText('2 parts')).toBeDefined();
+    expect(
+      getByTestId('download-button').props.accessibilityState.disabled,
+    ).toBe(true);
+
+    await act(async () => {
+      fireEvent.press(getByTestId('download-button'));
+    });
+    expect(modelStore.downloadHFModel).not.toHaveBeenCalled();
+  });
 });

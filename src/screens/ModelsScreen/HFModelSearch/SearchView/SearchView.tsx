@@ -10,6 +10,7 @@ import {
   Divider,
   EnhancedSearchBar,
   ModelTypeTag,
+  RecommendedModelsCard,
   Sheet,
 } from '../../../../components';
 
@@ -213,6 +214,11 @@ export const SearchView = observer(
           data={hfStore.models}
           keyExtractor={(item: HuggingFaceModel) => item.id}
           renderItem={renderItem}
+          ListHeaderComponent={
+            searchQuery.trim().length === 0 ? (
+              <RecommendedModelsCard />
+            ) : undefined
+          }
           contentContainerStyle={styles.list}
           renderScrollComponent={props => <Sheet.ScrollView {...props} />}
           onEndReached={handleEndReached}

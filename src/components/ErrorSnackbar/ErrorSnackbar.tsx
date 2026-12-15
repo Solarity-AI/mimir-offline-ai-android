@@ -75,10 +75,10 @@ export const ErrorSnackbar: React.FC<ErrorSnackbarProps> = ({
       };
     }
 
-    // For model init errors, show report option
+    // For model init errors, open the offline problem details sheet
     if (error.context === 'modelInit' && onReport) {
       return {
-        label: 'Report',
+        label: 'Details',
         onPress: onReport,
         labelStyle: {color: theme.colors.secondary},
       };

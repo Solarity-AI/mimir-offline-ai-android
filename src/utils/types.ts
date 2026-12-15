@@ -553,6 +553,8 @@ export enum ModelType {
   DRAFT = 'draft',
 }
 
+export type GGUFFileRole = 'chat' | 'draft' | 'projector' | 'helper' | 'shard';
+
 /**
  * GGUF metadata (currently this is used for memory estimation)
  * Parsed from model file using llama.rn's loadLlamaModelInfo()
@@ -560,6 +562,16 @@ export enum ModelType {
 export interface GGUFMetadata {
   metadataVersion?: number; // absent on records parsed before per-layer fields existed
   architecture: string;
+  general_type?: string; // general.type (e.g., 'model', 'mmproj', 'adapter', 'imatrix')
+  general_tags?: string[]; // general.tags (e.g., ['speculative-decoding', 'dflash2'])
+  has_vision_encoder?: boolean; // clip.has_vision_encoder
+  has_audio_encoder?: boolean; // clip.has_audio_encoder
+  projector_type?: string; // clip.projector_type
+  adapter_type?: string; // adapter.type
+  has_target_layers?: boolean; // <arch>.target_layers (e.g., dflash.target_layers)
+  split_no?: number; // split.no (>0 => secondary shard)
+  split_count?: number; // split.count
+  ggufRole?: GGUFFileRole; // authoritative header-derived file role
   n_layers: number;
   n_embd: number;
   n_head: number; // max over layers when per-layer
@@ -629,6 +641,8 @@ export interface Model {
 
   // GGUF metadata (for memory estimation)
   ggufMetadata?: GGUFMetadata;
+  /** Header-derived file role when available (persists even when LLM layer metadata is absent, e.g. mmproj or shard). */
+  ggufRole?: GGUFFileRole;
 
   defaultChatTemplate: ChatTemplateConfig;
   chatTemplate: ChatTemplateConfig;
@@ -682,6 +696,18 @@ export interface ModelFile {
     pointerSize: number;
   };
   canFitInStorage?: boolean;
+  /** Logical parts when a GGUF model is split across multiple shards (00001-of-0000N). */
+  splitParts?: ModelFile[];
+  /** Total shard count declared by the split filename (e.g. 2 for 00001-of-00002). */
+  splitCount?: number;
+  /** True when every shard from 1..splitCount is present in splitParts. */
+  isCompleteSplit?: boolean;
+  /** Display name without redundant shard suffix for grouped split entries. */
+  displayName?: string;
+  /** Remote GGUF header classification when probed. */
+  ggufRole?: GGUFFileRole;
+  /** Partial GGUF metadata probed from the remote file header. */
+  ggufMetadata?: Partial<GGUFMetadata>;
 }
 
 // Model data from HuggingFace search models
