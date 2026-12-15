@@ -588,6 +588,18 @@ describe('exportUtils', () => {
         const exportedData = JSON.parse(writeCall[1]);
         expect(Array.isArray(exportedData)).toBe(true);
         expect(exportedData).toHaveLength(2);
+        expect(exportedData[0]).toMatchObject({
+          id: 'pal-1',
+          name: 'Test Pal',
+          systemPrompt: 'You are a helpful assistant',
+          version: '2.0',
+        });
+        expect(exportedData[1]).toMatchObject({
+          id: 'pal-2',
+          name: 'Test Pal 2',
+          systemPrompt: 'You are a helpful assistant',
+          version: '2.0',
+        });
       });
 
       it('should handle empty pals list', async () => {

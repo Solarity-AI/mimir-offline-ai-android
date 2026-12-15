@@ -1,5 +1,6 @@
 import {v4 as uuidv4} from 'uuid';
 
+import {isAllowedChatImageUri} from './chatImageUri';
 import {migrateCompletionSettings} from './completionSettingsVersions';
 import {migrateContextInitParams} from './contextInitParamsVersions';
 import type {CompletionParams} from './completionTypes';
@@ -155,12 +156,20 @@ function validateBackupSession(raw: unknown): ImportedChatSession {
     if (!isRecord(msg) || typeof msg.author !== 'string' || !msg.author) {
       throw new Error('Invalid backup: message is missing author');
     }
+    const metadata: Record<string, any> = isRecord(msg.metadata)
+      ? {...msg.metadata}
+      : {};
+    if (metadata.imageUris !== undefined) {
+      metadata.imageUris = Array.isArray(metadata.imageUris)
+        ? metadata.imageUris.filter(isAllowedChatImageUri)
+        : [];
+    }
     return {
       id: typeof msg.id === 'string' && msg.id ? msg.id : uuidv4(),
       author: msg.author,
       text: typeof msg.text === 'string' ? msg.text : '',
       type: typeof msg.type === 'string' && msg.type ? msg.type : 'text',
-      metadata: isRecord(msg.metadata) ? msg.metadata : {},
+      metadata,
       createdAt: typeof msg.createdAt === 'number' ? msg.createdAt : Date.now(),
     };
   });

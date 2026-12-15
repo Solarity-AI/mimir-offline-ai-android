@@ -200,4 +200,44 @@ describe('backupBundle', () => {
       }),
     ).toThrow('missing id');
   });
+
+  it('sanitizes unsafe and non-array message imageUris in backup sessions', () => {
+    const parsed = parseBackupBundle({
+      format: MIMIR_BACKUP_FORMAT,
+      version: MIMIR_BACKUP_VERSION,
+      sessions: [
+        {
+          id: 's-img',
+          title: 'Image Backup',
+          date: '2026-12-14T18:00:00.000Z',
+          messages: [
+            {
+              id: 'm-1',
+              author: 'user',
+              text: 'pic',
+              type: 'text',
+              metadata: {
+                imageUris: ['/etc/hosts', 'file:///data/local/tmp/x'],
+              },
+              createdAt: 1000,
+            },
+            {
+              id: 'm-2',
+              author: 'user',
+              text: 'bad shape',
+              type: 'text',
+              metadata: {
+                imageUris: '/etc/hosts',
+              },
+              createdAt: 2000,
+            },
+          ],
+        },
+      ],
+      modelSettings: [],
+    });
+
+    expect(parsed.sessions[0].messages[0].metadata?.imageUris).toEqual([]);
+    expect(parsed.sessions[0].messages[1].metadata?.imageUris).toEqual([]);
+  });
 });

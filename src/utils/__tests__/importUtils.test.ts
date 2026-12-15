@@ -4,6 +4,7 @@ import {palStore} from '../../store';
 import {
   readJsonFile,
   validateImportedData,
+  validateImportedPalData,
   ImportedChatSession,
   importPals,
 } from '../importUtils';
@@ -71,6 +72,43 @@ describe('importUtils', () => {
       expect(result.date).toBeDefined();
       expect(result.messages).toEqual([]);
       expect(result.completionSettings).toBeDefined();
+    });
+
+    it('rejects null, primitive, and non-object sessions and messages cleanly', () => {
+      expect(() => validateImportedData(null)).toThrow(
+        'Invalid session: missing or invalid title',
+      );
+      expect(() => validateImportedData('not-an-object')).toThrow(
+        'Invalid session: missing or invalid title',
+      );
+      expect(() =>
+        validateImportedData({
+          title: 'Has bad message',
+          messages: [null],
+        }),
+      ).toThrow('Invalid message: missing author');
+      expect(() =>
+        validateImportedData({
+          title: 'Has primitive message',
+          messages: ['raw'],
+        }),
+      ).toThrow('Invalid message: missing author');
+    });
+
+    it('rejects null, primitive, and non-string-version pal payloads cleanly', () => {
+      expect(() => validateImportedPalData(null)).toThrow(
+        'Import failed: Invalid pal data',
+      );
+      expect(() => validateImportedPalData('bad')).toThrow(
+        'Import failed: Invalid pal data',
+      );
+      expect(() =>
+        validateImportedPalData({
+          name: 'Pal',
+          systemPrompt: 'Be helpful',
+          version: 2,
+        }),
+      ).toThrow('Import failed: Unsupported format');
     });
   });
 
