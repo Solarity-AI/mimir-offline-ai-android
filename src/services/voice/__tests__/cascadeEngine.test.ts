@@ -357,6 +357,36 @@ describe('CascadeVoiceEngine', () => {
       await expect(turn.done).resolves.toBe('interrupted');
       expect(chatSessionStore.updateMessage).not.toHaveBeenCalled();
     });
+
+    it('does not call port.send when interrupted synchronously inside on.transcribed', async () => {
+      const port = makePort();
+      const on = events();
+      let turn!: ReturnType<CascadeVoiceEngine['runTurn']>;
+      on.transcribed.mockImplementation(() => {
+        turn.interrupt();
+      });
+      turn = engine.runTurn(speech(500), port, on);
+
+      await expect(turn.done).resolves.toBe('interrupted');
+      expect(port.send).not.toHaveBeenCalled();
+    });
+
+    it('disposes the speechStarted watcher and returns reply_failed when port.send throws synchronously', async () => {
+      jest.spyOn(console, 'warn').mockImplementationOnce(() => {});
+      const port = makePort();
+      const on = events();
+      port.send.mockImplementationOnce(
+        (_text: string, onTurn: (id: string) => void) => {
+          onTurn('turn-sync-err');
+          throw new Error('sync send error');
+        },
+      );
+      const turn = engine.runTurn(speech(500), port, on);
+
+      await expect(turn.done).resolves.toBe('reply_failed');
+      startSpeech('turn-sync-err');
+      expect(on.speechStarted).not.toHaveBeenCalled();
+    });
   });
 
   describe('residency', () => {

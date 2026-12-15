@@ -31,6 +31,7 @@ const fetchIfMissing = async (
   {path, url}: VoiceFileSource,
 ): Promise<boolean> => {
   const partPath = `${path}.part`;
+  let downloadStarted = false;
   try {
     if (await RNFS.exists(path)) {
       return true;
@@ -42,19 +43,22 @@ const fetchIfMissing = async (
     const resumed = new Promise<null>(resolve => {
       resumable = () => resolve(null);
     });
-    const result = await Promise.race([
-      RNFS.downloadFile({
-        fromUrl: hfRequestUrl(url),
-        toFile: partPath,
-        background: false,
-        discretionary: false,
-        cacheable: false,
-        progressInterval: 1000,
-        resumable,
-      }).promise,
-      resumed,
-    ]);
+    const downloadTask = RNFS.downloadFile({
+      fromUrl: hfRequestUrl(url),
+      toFile: partPath,
+      background: false,
+      discretionary: false,
+      cacheable: false,
+      progressInterval: 1000,
+      resumable,
+    });
+    downloadStarted = true;
+    const result = await Promise.race([downloadTask.promise, resumed]);
     if (!result) {
+      if (typeof downloadTask.jobId === 'number') {
+        RNFS.stopDownload?.(downloadTask.jobId);
+      }
+      downloadTask.promise.catch(() => {});
       await RNFS.unlink(partPath).catch(() => {});
       console.warn(
         `[tts] voice ${voice.engine}:${voice.id} download failed: interrupted`,
@@ -78,6 +82,9 @@ const fetchIfMissing = async (
     }
     return true;
   } catch (err) {
+    if (downloadStarted) {
+      await RNFS.unlink(partPath).catch(() => {});
+    }
     console.warn(
       `[tts] voice ${voice.engine}:${voice.id} download failed:`,
       err,

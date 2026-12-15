@@ -4,7 +4,9 @@ export class DatetimeEngine implements TalentEngine {
   readonly name = 'datetime';
 
   async execute(args: Record<string, any>): Promise<TalentResult> {
-    const tz = typeof args.timezone === 'string' ? args.timezone : undefined;
+    const trimmedTz =
+      typeof args.timezone === 'string' ? args.timezone.trim() : '';
+    const tz = trimmedTz || undefined;
     const phoneTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const effectiveTz = tz ?? phoneTz;
 

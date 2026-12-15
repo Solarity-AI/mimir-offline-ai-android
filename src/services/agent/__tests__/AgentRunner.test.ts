@@ -496,6 +496,65 @@ describe('runAgent', () => {
     expect(tcf.outcome.responseContent).toMatch(/invalid JSON/);
   });
 
+  it('#6b non-object JSON args (null, array, primitive) → error outcome without invoking handler', async () => {
+    const engine = makeScriptedEngine({
+      scripts: [
+        {
+          tokens: [],
+          result: {
+            text: '',
+            content: '',
+            tool_calls: [
+              {
+                id: 'c-null',
+                type: 'function',
+                function: {name: 'calculate', arguments: 'null'},
+              },
+              {
+                id: 'c-arr',
+                type: 'function',
+                function: {name: 'calculate', arguments: '[1,2]'},
+              },
+              {
+                id: 'c-prim',
+                type: 'function',
+                function: {name: 'calculate', arguments: '"2+2"'},
+              },
+            ],
+          },
+        },
+        {
+          tokens: [{content: 'done'}],
+          result: {text: 'done', content: 'done'},
+        },
+      ],
+    });
+    const executeSpy = jest.fn(() => ({
+      type: 'text' as const,
+      summary: 'should not run',
+    }));
+    const calculate = makeTalent('calculate', executeSpy);
+    const events = await collect(
+      runAgent({
+        engine,
+        initialParams: baseParams,
+        allowedTalentNames: ['calculate'],
+        talentLookup: () => calculate,
+        messageId: 'msg',
+        triggerMarkers: [],
+      }),
+    );
+    const finishes = events.filter(
+      e => e.type === 'tool_call_finished',
+    ) as Extract<AgentEvent, {type: 'tool_call_finished'}>[];
+    expect(executeSpy).not.toHaveBeenCalled();
+    expect(finishes).toHaveLength(3);
+    for (const ev of finishes) {
+      expect(ev.outcome.result.type).toBe('error');
+      expect(ev.outcome.responseContent).toMatch(/invalid JSON/);
+    }
+  });
+
   it('#7 unknown talent (not in registry) → outcome.result.type === error', async () => {
     const engine = makeScriptedEngine({
       scripts: [

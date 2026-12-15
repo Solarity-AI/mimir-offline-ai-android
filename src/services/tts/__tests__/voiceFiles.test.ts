@@ -147,15 +147,50 @@ describe('voice files', () => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
-    it('resolves false with one warning when the download throws', async () => {
+    it('resolves false with one warning and cleans up .part when the download throws', async () => {
       (RNFS.downloadFile as jest.Mock).mockImplementation(() => ({
+        jobId: 7,
         promise: Promise.reject(new Error('Network request failed')),
       }));
 
       await expect(ensureVoiceFile(bella)).resolves.toBe(false);
 
+      expect(RNFS.unlink).toHaveBeenCalledWith(`${bellaPath}.part`);
       expect(RNFS.moveFile).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops the native download job and absorbs late promise rejections when interrupted via resumable', async () => {
+      const flush = () => new Promise(resolve => setImmediate(resolve));
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        let captured: {resumable: () => void} | undefined;
+        let rejectDownload!: (err: Error) => void;
+        (RNFS.downloadFile as jest.Mock).mockImplementation(opts => {
+          captured = opts;
+          return {
+            jobId: 42,
+            promise: new Promise((_resolve, reject) => {
+              rejectDownload = reject;
+            }),
+          };
+        });
+
+        const run = ensureVoiceFile(lily);
+        await flush();
+        captured!.resumable();
+        await expect(run).resolves.toBe(false);
+
+        expect(RNFS.stopDownload).toHaveBeenCalledWith(42);
+        rejectDownload(new Error('cancelled'));
+        await flush();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(unhandled).toHaveLength(0);
+      } finally {
+        process.removeListener('unhandledRejection', onUnhandled);
+      }
     });
 
     it('shares one download between concurrent calls for the same voice', async () => {

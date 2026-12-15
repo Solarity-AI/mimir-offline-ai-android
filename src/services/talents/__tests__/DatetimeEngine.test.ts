@@ -29,6 +29,19 @@ describe('DatetimeEngine', () => {
     expect(result.summary).toMatch(/\([^)]+\)$/);
   });
 
+  it('falls back to device tz for empty or whitespace-only timezone strings and trims valid zones', async () => {
+    for (const timezone of ['', '   ']) {
+      const result = await engine.execute({timezone});
+      expect(result.type).toBe('text');
+      expect(result.summary).toMatch(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} \([^)]+\)$/,
+      );
+    }
+    const trimmed = await engine.execute({timezone: '  America/New_York  '});
+    expect(trimmed.type).toBe('text');
+    expect(trimmed.summary).toContain('(America/New_York)');
+  });
+
   it('returns an error for an invalid IANA timezone', async () => {
     const result = await engine.execute({timezone: 'Europe/Nuremberg'});
     expect(result.type).toBe('error');
