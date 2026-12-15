@@ -30,6 +30,10 @@ export async function readDeviceSignals(): Promise<DeviceSignals> {
   } catch {
     ramBytes = RAM_FLOOR_BYTES;
   }
+  // Android's device-info resolves -1 instead of throwing when it cannot read.
+  if (!(ramBytes > 0) || !Number.isFinite(ramBytes)) {
+    ramBytes = RAM_FLOOR_BYTES;
+  }
 
   if (Platform.OS === 'ios') {
     try {

@@ -2,6 +2,7 @@ import DeviceInfo from 'react-native-device-info';
 
 import {modelStore} from '../../store';
 
+import {totalMemoryLine} from './policy';
 import type {MemoryOperation, TotalRead} from './types';
 
 export type Budget =
@@ -10,10 +11,21 @@ export type Budget =
 
 export const readTotalMemory = async (): Promise<TotalRead> => {
   try {
-    return {state: 'read', bytes: await DeviceInfo.getTotalMemory()};
+    const bytes = await DeviceInfo.getTotalMemory();
+    // Android's device-info resolves -1 when it cannot reach ActivityManager.
+    if (!(bytes > 0) || !Number.isFinite(bytes)) {
+      return {state: 'failed', error: new Error(`Total memory read ${bytes}`)};
+    }
+    return {state: 'read', bytes};
   } catch (error) {
     return {state: 'failed', error};
   }
+};
+
+/** The total-RAM line for this device, or undefined when the total is unread. */
+export const readTotalMemoryLine = async (): Promise<number | undefined> => {
+  const total = await readTotalMemory();
+  return total.state === 'read' ? totalMemoryLine(total.bytes) : undefined;
 };
 
 const unread = (total: TotalRead): unknown =>
@@ -43,11 +55,7 @@ export const budgetFor = (op: MemoryOperation, total: TotalRead): Budget => {
       }
       // Cold start: no calibration data yet, use conservative fallback
       // Use heuristic: min(60% of RAM, RAM - 1.2GB)
-      return {
-        kind: 'line',
-        fitBytes: Math.max(Math.min(totalBytes * 0.6, totalBytes - 1.2e9), 0),
-        totalBytes,
-      };
+      return {kind: 'line', fitBytes: totalMemoryLine(totalBytes), totalBytes};
     case 'badge':
       if (totalBytes === undefined) {
         return {kind: 'unavailable', error: unread(total)};
