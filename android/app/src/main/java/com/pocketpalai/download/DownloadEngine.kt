@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.pocketpal.BuildConfig
+import com.pocketpal.modelfolder.ModelFolderStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,8 @@ class DownloadEngine(
     private val openPart: (File, Boolean) -> OutputStream = { file, append -> FileOutputStream(file, append) },
     private val freeSpace: (File) -> Long = DownloadChecks::usableSpace,
     private val hashAuthority: (HttpUrl) -> Boolean = DownloadChecks::isHashAuthority,
+    /** Called with each file that just became loadable, so MediaStore lists it over USB at once. */
+    private val onCommitted: (File) -> Unit = {},
 ) {
     enum class Outcome { RESCHEDULE, DONE }
 
@@ -333,6 +336,7 @@ class DownloadEngine(
                 return end
             }
             if (!part.renameTo(file)) return End.Failed("Could not move the finished download into place")
+            onCommitted(file)
             return End.Completed
         }
 
@@ -474,6 +478,7 @@ class DownloadEngine(
                 instance ?: DownloadEngine(
                     DownloadDatabase.getInstance(context.applicationContext).downloadDao(),
                     DownloadRuns.process,
+                    onCommitted = { file -> ModelFolderStorage.index(context.applicationContext, listOf(file)) },
                 ).also { instance = it }
             }
     }

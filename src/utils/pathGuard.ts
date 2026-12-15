@@ -19,12 +19,21 @@ export const isSafePathSegment = (
 
 // Picked local files may carry a backslash in their name, so it is allowed under models/.
 // Very old presets live at the Documents root.
+// On Android 11+ models live in the visible Download/Mimir/models folder too.
 export const isModelFilePath = (path: string): boolean => {
   const documents = `${RNFS.DocumentDirectoryPath}/`;
   const models = `${documents}models/`;
-  if (path.startsWith(models)) {
+  const visibleModels = RNFS.DownloadDirectoryPath
+    ? `${RNFS.DownloadDirectoryPath}/Mimir/models/`
+    : undefined;
+  const root = path.startsWith(models)
+    ? models
+    : visibleModels && path.startsWith(visibleModels)
+      ? visibleModels
+      : undefined;
+  if (root) {
     return path
-      .slice(models.length)
+      .slice(root.length)
       .split('/')
       .every(segment => isSafePathSegment(segment, {allowBackslash: true}));
   }

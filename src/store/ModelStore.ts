@@ -1,4 +1,10 @@
-import {AppState, AppStateStatus, Platform, Alert} from 'react-native';
+import {
+  AppState,
+  AppStateStatus,
+  Platform,
+  Alert,
+  NativeEventEmitter,
+} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 
 import {v4 as uuidv4} from 'uuid';
@@ -52,7 +58,28 @@ import {getOriginalModelName} from '../utils/formatters';
 import {stopQuietly} from '../utils/stopQuietly';
 import type {OnboardingPalModelEntry} from './onboarding/onboardingPals';
 
-import {downloadManager, DownloadCancelledError} from '../services/downloads';
+import {
+  downloadManager,
+  DownloadCancelledError,
+  expectedModelSha256,
+} from '../services/downloads';
+import {
+  FlaggedFile,
+  MigrationCandidate,
+  buildSidecar,
+  isInModelFolder,
+  isModelFolderSupported,
+  planMigration,
+  serializeSidecar,
+  sidecarPathFor,
+  storageKindOf,
+  summarizeScan,
+  toVisiblePath,
+} from '../services/modelFolder';
+import NativeModelFolder, {
+  type MigrationResult,
+  type ScannedFile,
+} from '../specs/NativeModelFolder';
 import {classify, ClassifyPlatform} from '../services/deviceRules/classify';
 import {deriveUrl, parseDeviceRules} from '../services/deviceRules/parse';
 import {fetchRules} from '../services/deviceRules/rules';
@@ -347,6 +374,31 @@ class ModelStore {
   // every launch (see drainPendingProjectionCleanup).
   pendingProjectionCleanupIds: string[] = [];
 
+  /**
+   * The visible models folder (Android 11+): migration progress, the last
+   * scan and the files it flagged. Runtime-only; rebuilt on every start.
+   */
+  modelFolder: {
+    path?: string;
+    relativePath?: string;
+    folderGranted: boolean;
+    busy: boolean;
+    progress?: {phase: string; index: number; total: number; name: string};
+    lastMigration?: {moved: number; waiting: number};
+    totalBytes: number;
+    modelCount: number;
+    flagged: FlaggedFile[];
+  } = {
+    folderGranted: false,
+    busy: false,
+    totalBytes: 0,
+    modelCount: 0,
+    flagged: [],
+  };
+
+  // Paths a scan flagged as broken: never marked downloaded, never loaded.
+  private blockedModelPaths: Set<string> = new Set();
+
   constructor() {
     makeAutoObservable<
       ModelStore,
@@ -355,6 +407,7 @@ class ModelStore {
       | 'isReleasingContext'
       | 'loadsInFlight'
       | 'autoReleasedHere'
+      | 'blockedModelPaths'
     >(this, {
       postCompletionProbeFor: false,
       generationSlot: false,
@@ -362,6 +415,7 @@ class ModelStore {
       loadsInFlight: false,
       autoReleasedHere: false,
       isGenerationBusy: false,
+      blockedModelPaths: false,
       activeModel: computed,
       activeModelCaps: computed({equals: comparer.structural}),
       activeSamplerDefaults: computed,
@@ -413,6 +467,15 @@ class ModelStore {
             model.progress = 100;
             model.isDownloaded = true;
           });
+
+          if (isModelFolderSupported()) {
+            const path = await this.getModelFullPath(model).catch(
+              () => undefined,
+            );
+            if (path) {
+              await this.writeModelSidecar(model, path);
+            }
+          }
 
           // Fetch and persist GGUF metadata after download completes
           // Skip for projection models (CLIP) - they have different metadata structure
@@ -1049,6 +1112,9 @@ class ModelStore {
     // Load missing GGUF metadata for downloaded models (background, non-blocking)
     this.loadMissingGGUFMetadata();
 
+    // Move models into the visible folder and check it (background, Android 11+).
+    this.startModelFolder();
+
     // Check if we need to reload an auto-released model (for app restarts)
     this.restoreAutoReleasedModel().catch(error => {
       console.warn('[ModelStore] auto-released model restore failed:', error);
@@ -1627,6 +1693,14 @@ class ModelStore {
       // New path structure includes repository name
       const newPath = `${RNFS.DocumentDirectoryPath}/models/preset/${author}/${repo}/${model.filename}`;
 
+      if (isModelFolderSupported()) {
+        return this.resolveInModelFolder(newPath, [
+          veryOldPath,
+          oldPath,
+          newPath,
+        ]);
+      }
+
       // Check if file exists at very old path first (for backwards compatibility)
       try {
         if (await RNFS.exists(veryOldPath)) {
@@ -1665,6 +1739,10 @@ class ModelStore {
       // New path structure includes repository name
       const newPath = `${RNFS.DocumentDirectoryPath}/models/hf/${author}/${repo}/${model.filename}`;
 
+      if (isModelFolderSupported()) {
+        return this.resolveInModelFolder(newPath, [oldPath, newPath]);
+      }
+
       // Check if file exists at old path (backwards compatibility)
       // This handles: existing downloads, models after reset, models after app update
       try {
@@ -1682,6 +1760,89 @@ class ModelStore {
     // Fallback (shouldn't reach here)
     console.error('should not reach here. model: ', model);
     return `${RNFS.DocumentDirectoryPath}/${model.filename}`;
+  };
+
+  /**
+   * Android 11+: a model lives in the visible folder (Download/Mimir/models,
+   * same layout as private `models/`). A model not migrated yet still resolves
+   * to its private file, so it keeps loading while the move waits; a new
+   * download goes to the visible folder.
+   */
+  private resolveInModelFolder = async (
+    canonicalPrivatePath: string,
+    privatePaths: string[],
+  ): Promise<string> => {
+    const visiblePath = toVisiblePath(canonicalPrivatePath);
+    const candidates = visiblePath
+      ? [visiblePath, ...privatePaths]
+      : privatePaths;
+    for (const path of candidates) {
+      try {
+        if (await RNFS.exists(path)) {
+          return path;
+        }
+      } catch (err) {
+        console.log('Error checking model path:', err);
+      }
+    }
+    return visiblePath ?? canonicalPrivatePath;
+  };
+
+  /**
+   * The model's file in private storage and where it belongs in the visible
+   * folder, for the migration. Undefined fields when there is nothing to move.
+   */
+  private migrationCandidateFor = async (
+    model: Model,
+  ): Promise<MigrationCandidate> => {
+    const candidate: MigrationCandidate = {
+      modelId: model.id,
+      isDownloaded: model.isDownloaded,
+      busy:
+        model.id === this.activeModelId ||
+        model.id === this.loadingModel?.id ||
+        downloadManager.isDownloading(model.id),
+    };
+    const documents = RNFS.DocumentDirectoryPath;
+    const author = model.author || 'unknown';
+    let canonical: string | undefined;
+    let privatePaths: string[] = [];
+    if (model.isLocal || model.origin === ModelOrigin.LOCAL) {
+      if (model.fullPath && !isInModelFolder(model.fullPath)) {
+        canonical = model.fullPath;
+        privatePaths = [model.fullPath];
+      }
+    } else if (model.filename && model.origin === ModelOrigin.PRESET) {
+      const repo = model.repo || 'unknown';
+      canonical = `${documents}/models/preset/${author}/${repo}/${model.filename}`;
+      privatePaths = [
+        `${documents}/${model.filename}`,
+        `${documents}/models/preset/${author}/${model.filename}`,
+        canonical,
+      ];
+    } else if (model.filename && model.origin === ModelOrigin.HF) {
+      const repo = model.repo || inferRepoFromModelId(model.id) || 'unknown';
+      canonical = `${documents}/models/hf/${author}/${repo}/${model.filename}`;
+      privatePaths = [
+        `${documents}/models/hf/${author}/${model.filename}`,
+        canonical,
+      ];
+    }
+    if (!canonical) {
+      return candidate;
+    }
+    for (const path of privatePaths) {
+      try {
+        if (await RNFS.exists(path)) {
+          candidate.privatePath = path;
+          break;
+        }
+      } catch (err) {
+        console.log('Error checking private model path:', err);
+      }
+    }
+    candidate.visiblePath = toVisiblePath(canonical);
+    return candidate;
   };
 
   /**
@@ -1777,7 +1938,9 @@ class ModelStore {
 
   async checkFileExists(model: Model) {
     const filePath = await this.getModelFullPath(model);
-    const exists = await RNFS.exists(filePath);
+    // A file a folder scan flagged as broken is never offered for loading.
+    const exists =
+      (await RNFS.exists(filePath)) && !this.blockedModelPaths.has(filePath);
 
     // Don't mark as downloaded if currently downloading
     if (exists && !downloadManager.isDownloading(model.id)) {
@@ -1823,6 +1986,245 @@ class ModelStore {
 
   initializeDownloadStatus = async () => {
     await this.refreshDownloadStatuses();
+  };
+
+  /**
+   * Runs `task` with the folder's progress events mirrored into
+   * `modelFolder.progress`; one folder task at a time.
+   */
+  private withModelFolderTask = async <T>(
+    task: () => Promise<T>,
+  ): Promise<T | undefined> => {
+    if (!isModelFolderSupported() || this.modelFolder.busy) {
+      return undefined;
+    }
+    runInAction(() => {
+      this.modelFolder.busy = true;
+    });
+    const emitter = new NativeEventEmitter(NativeModelFolder as any);
+    const subscription = emitter.addListener(
+      'onModelFolderProgress',
+      (rawEvent: unknown) => {
+        const event = rawEvent as {
+          phase: string;
+          index: number;
+          total: number;
+          name: string;
+        };
+        runInAction(() => {
+          this.modelFolder.progress =
+            event.index < event.total
+              ? {
+                  phase: event.phase,
+                  index: event.index,
+                  total: event.total,
+                  name: event.name,
+                }
+              : undefined;
+        });
+      },
+    );
+    try {
+      return await task();
+    } finally {
+      subscription?.remove();
+      runInAction(() => {
+        this.modelFolder.busy = false;
+        this.modelFolder.progress = undefined;
+      });
+    }
+  };
+
+  /** Writes `<file>.json` next to a model in the visible folder, unless one is there. */
+  writeModelSidecar = async (model: Model, path: string) => {
+    if (!isInModelFolder(path)) {
+      return;
+    }
+    const sidecarPath = sidecarPathFor(path);
+    try {
+      if (await RNFS.exists(sidecarPath)) {
+        return;
+      }
+      const stat = await RNFS.stat(path);
+      const name = path.split('/').pop() ?? path;
+      const sidecar = buildSidecar(
+        model,
+        name,
+        Number(stat.size) || 0,
+        expectedModelSha256(model),
+      );
+      await RNFS.writeFile(sidecarPath, serializeSidecar(sidecar), 'utf8');
+      await NativeModelFolder.indexFiles([sidecarPath]);
+    } catch (error) {
+      console.warn('[ModelStore] Could not write the model sidecar:', error);
+    }
+  };
+
+  /**
+   * Moves downloaded models from private storage into the visible folder.
+   * Copy, verify, rename, then delete: a kill at any step resumes on the next
+   * start, and a model keeps loading from wherever its file is meanwhile.
+   */
+  migrateModelsToVisibleFolder = async () => {
+    await this.withModelFolderTask(async () => {
+      const candidates = await Promise.all(
+        this.models.map(model =>
+          this.migrationCandidateFor(model).catch(() => undefined),
+        ),
+      );
+      const items = planMigration(
+        candidates.filter((c): c is MigrationCandidate => !!c),
+      );
+      const waiting = candidates.filter(c => c?.busy && c.privatePath).length;
+      if (items.length === 0) {
+        runInAction(() => {
+          this.modelFolder.lastMigration = {moved: 0, waiting};
+        });
+        return;
+      }
+      const results: MigrationResult[] =
+        await NativeModelFolder.migrateModels(items);
+      const moved = results.filter(r => r.status === 'moved');
+      runInAction(() => {
+        for (const result of moved) {
+          for (const model of this.models) {
+            if (model.fullPath === result.source) {
+              model.fullPath = result.destination;
+            }
+          }
+        }
+        this.modelFolder.lastMigration = {
+          moved: moved.length,
+          waiting: waiting + results.length - moved.length,
+        };
+      });
+      for (const result of moved) {
+        const model = this.models.find(
+          m =>
+            m.fullPath === result.destination ||
+            candidates.some(
+              c => c?.modelId === m.id && c.privatePath === result.source,
+            ),
+        );
+        if (model) {
+          await this.writeModelSidecar(model, result.destination);
+        }
+      }
+      await this.refreshDownloadStatuses();
+    });
+  };
+
+  /**
+   * Checks every model file in the visible folder: GGUF magic, the sidecar's
+   * size and, on a full check, its SHA-256. With `importForeign`, files copied
+   * in from a PC (or left by an earlier install) are imported first through
+   * the folder grant. Valid files no model points at become local models;
+   * broken ones are flagged and never loaded.
+   */
+  rescanModelFolder = async ({
+    fullCheck = false,
+    importForeign = false,
+  }: {fullCheck?: boolean; importForeign?: boolean} = {}) => {
+    await this.withModelFolderTask(async () => {
+      const info = await NativeModelFolder.getInfo();
+      runInAction(() => {
+        this.modelFolder.path = info.path;
+        this.modelFolder.relativePath = info.relativePath;
+        this.modelFolder.folderGranted = info.folderGranted;
+      });
+      const imported: ScannedFile[] =
+        importForeign && info.folderGranted
+          ? await NativeModelFolder.importFromFolder([])
+          : [];
+      const scanned: ScannedFile[] = await NativeModelFolder.scanFolder(
+        fullCheck,
+        [],
+      );
+      const knownPaths = await Promise.all(
+        this.models.map(model =>
+          this.getModelFullPath(model).catch(() => undefined),
+        ),
+      );
+      const summary = summarizeScan(
+        scanned,
+        imported,
+        knownPaths.filter((p): p is string => !!p),
+      );
+      runInAction(() => {
+        this.blockedModelPaths = new Set(summary.flagged.map(f => f.path));
+        this.modelFolder.flagged = summary.flagged;
+        this.modelFolder.totalBytes = summary.totalBytes;
+        this.modelFolder.modelCount = summary.modelCount;
+      });
+      for (const path of summary.toRegister) {
+        await this.addLocalModel(path);
+      }
+      await this.refreshDownloadStatuses();
+    });
+  };
+
+  /**
+   * After a model in the visible folder is deleted: removes its `<file>.json`
+   * and tells the media index, so a PC over USB stops showing both.
+   */
+  removeModelSidecar = async (filePath: string) => {
+    if (!isInModelFolder(filePath)) {
+      return;
+    }
+    const sidecarPath = sidecarPathFor(filePath);
+    try {
+      if (await RNFS.exists(sidecarPath)) {
+        await RNFS.unlink(sidecarPath);
+      }
+      await NativeModelFolder.indexFiles([filePath, sidecarPath]);
+    } catch (error) {
+      console.warn('[ModelStore] Could not remove the model sidecar:', error);
+    }
+  };
+
+  /** Opens the folder in the system file manager. */
+  openModelFolder = async (): Promise<boolean> => {
+    if (!isModelFolderSupported()) {
+      return false;
+    }
+    return NativeModelFolder.openFolder();
+  };
+
+  /** Shares (exports) a model file from the visible folder. */
+  shareModelFile = async (model: Model): Promise<boolean> => {
+    if (!isModelFolderSupported()) {
+      return false;
+    }
+    const path = await this.getModelFullPath(model);
+    if (!isInModelFolder(path)) {
+      return false;
+    }
+    return NativeModelFolder.shareFile(path, model.name);
+  };
+
+  /** Asks the user once for the folder, so files copied in from a PC can be imported. */
+  grantModelFolder = async (): Promise<boolean> => {
+    if (!isModelFolderSupported()) {
+      return false;
+    }
+    const granted = await NativeModelFolder.pickFolder();
+    runInAction(() => {
+      this.modelFolder.folderGranted = granted;
+    });
+    return granted;
+  };
+
+  /** Start-up work for the visible folder: migrate, then a quick scan. */
+  private startModelFolder = async () => {
+    if (!isModelFolderSupported()) {
+      return;
+    }
+    try {
+      await this.migrateModelsToVisibleFolder();
+      await this.rescanModelFolder({fullCheck: false, importForeign: false});
+    } catch (error) {
+      console.warn('[ModelStore] Models folder start-up failed:', error);
+    }
   };
 
   removeInvalidLocalModels = () => {
@@ -2115,6 +2517,7 @@ class ModelStore {
       if (isModelFilePath(filePath) && (await isRegularFile(filePath))) {
         try {
           await RNFS.unlink(filePath);
+          await this.removeModelSidecar(filePath);
         } catch (err) {
           console.error('Failed to delete local model file:', err);
         }
@@ -2131,6 +2534,7 @@ class ModelStore {
       try {
         if (isModelFilePath(filePath) && (await isRegularFile(filePath))) {
           await RNFS.unlink(filePath);
+          await this.removeModelSidecar(filePath);
 
           // Check if we need to release context (if this model is currently active)
           const needsContextRelease = this.activeModelId === _model.id;
@@ -2807,7 +3211,14 @@ class ModelStore {
         deps: capabilityDeps,
       });
       const t1 = Date.now();
-      console.log('init time: ', t1 - t0);
+      // Load-time hook for the storage comparison (#51, measured on the S25 harness).
+      console.log('[ModelLoad]', {
+        modelId: model.id,
+        storage: storageKindOf(filePath),
+        bytes: model.size,
+        ms: t1 - t0,
+        use_mmap: effectiveSettings.use_mmap,
+      });
 
       // Create properly versioned ContextInitParams from what actually loaded
       const contextInitParams = createContextInitParams(loadedSettings);
@@ -3550,6 +3961,9 @@ class ModelStore {
       this.models.push(model);
       this.refreshDownloadStatuses();
     });
+
+    // In the visible folder, a model added from a file gets its `<file>.json` too.
+    await this.writeModelSidecar(model, localFilePath);
 
     // Get the MobX observable version — the plain `model` object was wrapped
     // in a proxy when pushed into the observable array. We must pass the proxy

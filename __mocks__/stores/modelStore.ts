@@ -116,6 +116,27 @@ class MockModelStore {
   abortActiveGeneration: jest.Mock;
   fetchAndPersistGGUFMetadata: jest.Mock;
   prepareMetadataForCheck: jest.Mock;
+  modelFolder: {
+    path?: string;
+    relativePath?: string;
+    folderGranted: boolean;
+    busy: boolean;
+    progress?: {phase: string; index: number; total: number; name: string};
+    lastMigration?: {moved: number; waiting: number};
+    totalBytes: number;
+    modelCount: number;
+    flagged: {path: string; name: string; status: string; error?: string}[];
+  } = {
+    folderGranted: false,
+    busy: false,
+    totalBytes: 0,
+    modelCount: 0,
+    flagged: [],
+  };
+  rescanModelFolder: jest.Mock;
+  grantModelFolder: jest.Mock;
+  openModelFolder: jest.Mock;
+  shareModelFile: jest.Mock;
   // A real slot, so lease ordering behaves as in the store.
   generationSlot = new GenerationSlot();
   benchmarkActive: boolean = false;
@@ -184,6 +205,10 @@ class MockModelStore {
       abortActiveGeneration: false,
       fetchAndPersistGGUFMetadata: false,
       prepareMetadataForCheck: false,
+      rescanModelFolder: false,
+      grantModelFolder: false,
+      openModelFolder: false,
+      shareModelFile: false,
       getModelVisionPreference: false,
       generationSlot: false,
       isGenerationBusy: false,
@@ -202,6 +227,10 @@ class MockModelStore {
     this.refreshDownloadStatuses = jest.fn();
     this.fetchAndPersistGGUFMetadata = jest.fn().mockResolvedValue(undefined);
     this.prepareMetadataForCheck = jest.fn(async (model: Model) => model);
+    this.rescanModelFolder = jest.fn().mockResolvedValue(undefined);
+    this.grantModelFolder = jest.fn().mockResolvedValue(true);
+    this.openModelFolder = jest.fn().mockResolvedValue(true);
+    this.shareModelFile = jest.fn().mockResolvedValue(true);
     this.retryDownload = jest.fn();
     this.clearDownloadError = jest.fn();
     this.addLocalModel = jest.fn();
