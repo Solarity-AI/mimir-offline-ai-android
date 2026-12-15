@@ -21,10 +21,11 @@ export type ChatComponent = ChatProposal | ResidentChat;
 export interface MemorySet {
   chat?: ChatComponent;
   tts?: EngineId;
+  embedBytes?: number;
 }
 
 export interface NeedRow {
-  kind: 'chat' | 'tts';
+  kind: 'chat' | 'tts' | 'embed';
   bytes: number;
 }
 
