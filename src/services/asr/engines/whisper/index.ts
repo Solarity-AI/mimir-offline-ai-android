@@ -1,3 +1,4 @@
+import {hfRequestUrl} from '../../../../config/urls';
 import {Platform} from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
@@ -122,7 +123,7 @@ export class WhisperAsrEngine implements AsrEngine {
 
     try {
       const result = await RNFS.downloadFile({
-        fromUrl: manifest.modelUrl,
+        fromUrl: hfRequestUrl(manifest.modelUrl),
         toFile: this.getModelPath(tier),
         background: false,
         discretionary: false,

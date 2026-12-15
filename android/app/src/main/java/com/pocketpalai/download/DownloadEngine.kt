@@ -11,6 +11,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -31,6 +32,7 @@ class DownloadEngine(
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val openPart: (File, Boolean) -> OutputStream = { file, append -> FileOutputStream(file, append) },
     private val freeSpace: (File) -> Long = DownloadChecks::usableSpace,
+    private val hashAuthority: (HttpUrl) -> Boolean = DownloadChecks::isHashAuthority,
 ) {
     enum class Outcome { RESCHEDULE, DONE }
 
@@ -365,7 +367,8 @@ class DownloadEngine(
         /**
          * Hugging Face names the file's current LFS SHA-256 in `x-linked-etag` on the resolve
          * redirect. It wins over the hash passed at start, which may predate a repo update.
-         * False when the row stopped running.
+         * Only a redirect from huggingface.co counts ([hashAuthority]): a mirror can neither
+         * set nor replace the expected hash. False when the row stopped running.
          */
         private suspend fun learnHash(response: Response): Boolean {
             val linked = linkedSha256(response) ?: return true
@@ -392,9 +395,19 @@ class DownloadEngine(
         generateSequence(response.priorResponse) { it.priorResponse }
             .firstNotNullOfOrNull { redirect -> redirect.header(LINKED_SIZE)?.toLongOrNull()?.takeIf { it > 0 } }
 
-    private fun linkedSha256(response: Response): String? =
-        generateSequence(response.priorResponse) { it.priorResponse }
+    /**
+     * The `x-linked-etag` SHA-256 from a huggingface.co redirect, only when the download itself
+     * started on huggingface.co: a mirror that redirects to some huggingface.co file cannot lend
+     * that file's hash to its own download.
+     */
+    private fun linkedSha256(response: Response): String? {
+        val redirects = generateSequence(response.priorResponse) { it.priorResponse }.toList()
+        val origin = redirects.lastOrNull()?.request?.url ?: return null
+        if (!hashAuthority(origin)) return null
+        return redirects
+            .filter { redirect -> hashAuthority(redirect.request.url) }
             .firstNotNullOfOrNull { redirect -> DownloadChecks.normalizeSha256(redirect.header(LINKED_ETAG)) }
+    }
 
     private fun strongEtag(response: Response): String? =
         response.header("ETag")?.takeUnless { it.startsWith("W/") }

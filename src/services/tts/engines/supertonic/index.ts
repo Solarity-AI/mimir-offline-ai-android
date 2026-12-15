@@ -1,3 +1,4 @@
+import {hfRequestUrl} from '../../../../config/urls';
 import {Platform} from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
@@ -209,7 +210,7 @@ export class SupertonicEngine implements NeuralEngine {
         const file = SUPERTONIC_MODEL_FILES[i]!;
         const target = this.getFilePath(file.name);
         const result = await RNFS.downloadFile({
-          fromUrl: `${SUPERTONIC_MODEL_BASE_URL}/${file.urlPath}`,
+          fromUrl: hfRequestUrl(`${SUPERTONIC_MODEL_BASE_URL}/${file.urlPath}`),
           toFile: target,
           background: false,
           discretionary: false,

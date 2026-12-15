@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-import {urls} from '../config';
+import {hfRequestUrl, hfTokenFor, urls} from '../config';
 
 import {hfUserAgent} from '../utils/hfUserAgent';
 import {
@@ -9,6 +9,19 @@ import {
   HuggingFaceModelsResponse,
   ModelFileDetails,
 } from '../utils/types';
+
+// The HF token is sent only to huggingface.co itself, never to a mirror.
+const hfHeaders = (
+  url: string,
+  authToken?: string | null,
+): Record<string, string> => {
+  const headers: Record<string, string> = {'User-Agent': hfUserAgent()};
+  const token = hfTokenFor(url, authToken);
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+};
 
 /**
  * Get information from all models in the Hub.
@@ -49,13 +62,12 @@ export async function fetchModels({
   authToken?: string | null;
 }): Promise<HuggingFaceModelsResponse> {
   try {
-    const headers: Record<string, string> = {'User-Agent': hfUserAgent()};
+    // A Link header from the server may name the official site; keep paging
+    // on the configured base.
+    const url = nextPageUrl ? hfRequestUrl(nextPageUrl) : urls.modelsList();
+    const headers = hfHeaders(url, authToken);
 
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
-    }
-
-    const response = await axios.get(nextPageUrl || urls.modelsList(), {
+    const response = await axios.get(url, {
       params: {
         search,
         author,
@@ -102,10 +114,7 @@ export const fetchModelFilesDetails = async (
   const url = `${urls.modelTree(modelId)}?recursive=true`;
 
   try {
-    const headers: Record<string, string> = {'User-Agent': hfUserAgent()};
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
-    }
+    const headers = hfHeaders(url, authToken);
 
     const response = await fetch(url, {headers});
 
@@ -134,10 +143,7 @@ export const fetchGGUFSpecs = async (
   const url = `${urls.modelSpecs(modelId)}?expand[]=gguf`;
 
   try {
-    const headers: Record<string, string> = {'User-Agent': hfUserAgent()};
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
-    }
+    const headers = hfHeaders(url, authToken);
 
     const response = await fetch(url, {headers});
 
@@ -175,14 +181,10 @@ export async function fetchModelInfo({
   authToken?: string | null;
   stripFields?: string[];
 }): Promise<Partial<HuggingFaceModel>> {
-  const headers: Record<string, string> = {'User-Agent': hfUserAgent()};
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
-  }
-
   const base = revision
     ? `${urls.modelSpecs(repoId)}/revision/${revision}`
     : urls.modelSpecs(repoId);
+  const headers = hfHeaders(base, authToken);
 
   try {
     const response = await axios.get<any>(base, {

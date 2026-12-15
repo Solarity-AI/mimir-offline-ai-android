@@ -1,5 +1,6 @@
 package com.pocketpal.download
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,6 +17,18 @@ class DownloadChecksTest {
     val tmp = TemporaryFolder()
 
     private fun file(bytes: ByteArray) = tmp.newFile().also { it.writeBytes(bytes) }
+
+    @Test
+    fun onlyHttpsHuggingFaceIsAHashAuthority() {
+        assertTrue(DownloadChecks.isHashAuthority("https://huggingface.co/org/repo/resolve/main/m.gguf".toHttpUrl()))
+        assertTrue(DownloadChecks.isHashAuthority("https://HuggingFace.co/org/repo".toHttpUrl()))
+        assertFalse(DownloadChecks.isHashAuthority("http://huggingface.co/org/repo".toHttpUrl()))
+        assertFalse(DownloadChecks.isHashAuthority("https://hf-mirror.example/org/repo".toHttpUrl()))
+        assertFalse(DownloadChecks.isHashAuthority("https://huggingface.co.mirror.example/org/repo".toHttpUrl()))
+        assertFalse(DownloadChecks.isHashAuthority("https://mirror.example/huggingface.co/org/repo".toHttpUrl()))
+        assertFalse(DownloadChecks.isHashAuthority("https://cas-bridge.xethub.hf.co/x".toHttpUrl()))
+        assertFalse(DownloadChecks.isHashAuthority("https://localhost:8443/model.gguf".toHttpUrl()))
+    }
 
     @Test
     fun requiredFreeBytesAddsFivePercentAndFiveHundredMegabytes() {

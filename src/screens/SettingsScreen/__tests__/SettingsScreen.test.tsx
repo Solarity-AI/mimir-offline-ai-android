@@ -14,6 +14,7 @@ import {
 import {SettingsScreen} from '../SettingsScreen';
 
 import {
+  hfStore,
   modelStore,
   searchProviderStore,
   uiStore,
@@ -177,6 +178,64 @@ describe('SettingsScreen', () => {
     runInAction(() => {
       modelStore.contextInitParams.n_ctx = original;
     });
+  });
+
+  describe('Hugging Face address', () => {
+    const renderField = () => {
+      const screen = render(<SettingsScreen />, {
+        withSafeArea: true,
+        withNavigation: true,
+      });
+      return {...screen, input: screen.getByTestId('hf-base-url-input')};
+    };
+
+    it('shows huggingface.co by default', () => {
+      const {input} = renderField();
+      expect(input.props.value).toBe('https://huggingface.co');
+    });
+
+    it('saves the entered mirror when editing ends', async () => {
+      const {input} = renderField();
+
+      await act(async () => {
+        fireEvent.changeText(input, 'https://hf-mirror.example');
+      });
+      await act(async () => {
+        fireEvent(input, 'blur');
+      });
+
+      expect(hfStore.setHfBaseUrl).toHaveBeenCalledWith(
+        'https://hf-mirror.example',
+      );
+    });
+
+    it.each([
+      ['notHttps', 'http://hf-mirror.example', 'hfBaseUrlErrorNotHttps'],
+      ['credentials', 'https://me:pw@x.example', 'hfBaseUrlErrorCredentials'],
+      ['invalid', 'hf-mirror.example', 'hfBaseUrlErrorInvalid'],
+    ] as const)(
+      'explains a refused address (%s)',
+      async (error, typed, message) => {
+        (hfStore.setHfBaseUrl as jest.Mock).mockReturnValueOnce(error);
+        const {input, getByTestId, queryByTestId} = renderField();
+
+        await act(async () => {
+          fireEvent.changeText(input, typed);
+        });
+        await act(async () => {
+          fireEvent(input, 'submitEditing');
+        });
+
+        expect(getByTestId('hf-base-url-error').props.children).toBe(
+          l10n.en.settings[message],
+        );
+
+        await act(async () => {
+          fireEvent.changeText(input, 'https://hf-mirror.example');
+        });
+        expect(queryByTestId('hf-base-url-error')).toBeNull();
+      },
+    );
   });
 
   it('toggles Auto Offload/Load switch', async () => {

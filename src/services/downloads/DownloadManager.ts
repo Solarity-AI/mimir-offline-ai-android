@@ -19,6 +19,7 @@ import {
 import {ensureNotificationPermission} from '../../utils/androidPermission';
 import {excludeModelsFromBackup} from '../../utils/backupExclusion';
 import {NetworkError, SystemStopError} from '../../utils/errors';
+import {hfRequestUrl, hfTokenFor, isOfficialHfUrl} from '../../config/urls';
 import {uiStore} from '../../store';
 import {t} from '../../locales';
 import NativeDownloadModule from '../../specs/NativeDownloadModule';
@@ -40,19 +41,20 @@ export class DownloadCancelledError extends Error {
   }
 }
 
-// The HF auth token must never leave huggingface.co. Download URLs are pinned to
-// HF at parse time, but this is a defense-in-depth gate so a token can never be
-// attached for any other host even if a non-HF URL ever reaches here.
-const isHuggingFaceUrl = (url: string | undefined): boolean => {
-  if (!url) {
+/**
+ * Native holds the URL it was asked for: the stored one or its form on the
+ * configured base. A download started before the base changed still matches
+ * by the file's path under its base.
+ */
+export const isSameDownload = (nativeUrl: string, storedUrl: string) => {
+  if (nativeUrl === storedUrl || nativeUrl === hfRequestUrl(storedUrl)) {
+    return true;
+  }
+  if (!isOfficialHfUrl(storedUrl)) {
     return false;
   }
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' && parsed.host === 'huggingface.co';
-  } catch {
-    return false;
-  }
+  const filePath = new URL(storedUrl).pathname;
+  return filePath.length > 1 && nativeUrl.split(/[?#]/)[0].endsWith(filePath);
 };
 
 const ENGINE_NOT_MODEL_ERRORS = [
@@ -368,15 +370,16 @@ export class DownloadManager {
       return;
     }
 
-    // Only send the HF auth token to huggingface.co.
-    const effectiveAuthToken = isHuggingFaceUrl(model.downloadUrl)
-      ? authToken
-      : null;
-
     if (!model.downloadUrl) {
       console.error(`${TAG}: Model has no download URL`);
       throw new Error('Model has no download URL');
     }
+
+    // The stored URL keeps huggingface.co; the request goes to the configured
+    // base (a mirror when one is set). The HF auth token never leaves
+    // huggingface.co, so a mirror request carries none.
+    const requestUrl = hfRequestUrl(model.downloadUrl);
+    const effectiveAuthToken = hfTokenFor(requestUrl, authToken);
 
     const isEnoughSpace = await hasEnoughSpace(model);
     if (!isEnoughSpace) {
@@ -402,10 +405,16 @@ export class DownloadManager {
     await excludeModelsFromBackup();
 
     if (Platform.OS === 'ios') {
-      await this.startIOSDownload(model, destinationPath, effectiveAuthToken);
+      await this.startIOSDownload(
+        model,
+        requestUrl,
+        destinationPath,
+        effectiveAuthToken,
+      );
     } else {
       await this.startAndroidDownload(
         model,
+        requestUrl,
         destinationPath,
         effectiveAuthToken,
       );
@@ -414,6 +423,7 @@ export class DownloadManager {
 
   private async startIOSDownload(
     model: Model,
+    requestUrl: string,
     destinationPath: string,
     authToken?: string | null,
   ): Promise<void> {
@@ -438,7 +448,7 @@ export class DownloadManager {
       let notTheModel = false;
       // Create the download task
       const downloadResult = RNFS.downloadFile({
-        fromUrl: model.downloadUrl!,
+        fromUrl: requestUrl,
         toFile: destinationPath,
         background: uiStore.iOSBackgroundDownloading,
         discretionary: false,
@@ -597,6 +607,7 @@ export class DownloadManager {
 
   private async startAndroidDownload(
     model: Model,
+    requestUrl: string,
     destinationPath: string,
     authToken?: string | null,
   ): Promise<void> {
@@ -630,7 +641,7 @@ export class DownloadManager {
       };
       await ensureNotificationPermission();
       const response: DownloadResponse =
-        await NativeDownloadModule.startDownload(model.downloadUrl!, config);
+        await NativeDownloadModule.startDownload(requestUrl, config);
 
       // Store the download ID
       downloadJob.downloadId = response.downloadId;
@@ -775,9 +786,9 @@ export class DownloadManager {
 
       // For each active download, find the corresponding model and create a download job
       for (const download of activeDownloads) {
-        const model = models.find(m => {
-          return m.downloadUrl && download.url === m.downloadUrl;
-        });
+        const model = models.find(
+          m => !!m.downloadUrl && isSameDownload(download.url, m.downloadUrl),
+        );
 
         if (!model) {
           console.warn(

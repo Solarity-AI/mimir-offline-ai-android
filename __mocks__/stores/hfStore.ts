@@ -11,6 +11,7 @@ export const mockHFStore = {
   queryConfig: true,
   hfToken: '',
   useHfToken: true,
+  hfBaseUrl: 'https://huggingface.co',
   searchFilters: {
     author: '',
     sortBy: 'relevance' as const,
@@ -22,8 +23,12 @@ export const mockHFStore = {
   get shouldUseToken(): boolean {
     return this.isTokenPresent && this.useHfToken;
   },
+  get isHfMirrorSet(): boolean {
+    return this.hfBaseUrl !== 'https://huggingface.co';
+  },
 
   setUseHfToken: jest.fn(),
+  setHfBaseUrl: jest.fn().mockReturnValue(null),
   setToken: jest.fn().mockResolvedValue(Promise.resolve(true)),
   clearToken: jest.fn().mockResolvedValue(Promise.resolve(true)),
 

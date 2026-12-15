@@ -1,9 +1,15 @@
-import {makeAutoObservable, runInAction} from 'mobx';
+import {autorun, makeAutoObservable, runInAction} from 'mobx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {makePersistable} from 'mobx-persist-store';
 import * as Keychain from 'react-native-keychain';
 
 import {fetchGGUFSpecs, fetchModelFilesDetails, fetchModels} from '../api/hf';
+import {
+  HF_DOMAIN,
+  HfBaseUrlError,
+  normalizeHfBaseUrl,
+  setHfBaseUrl as applyHfBaseUrl,
+} from '../config/urls';
 
 import {enrichSiblingsWithStorage} from '../utils';
 import {processHFSearchResults} from '../utils/hf';
@@ -36,6 +42,9 @@ class HFStore {
   queryConfig = true;
   hfToken: string | null = null;
   useHfToken: boolean = true; // Only applies when token is set
+  // Base for Hugging Face search, file listing and downloads: the official
+  // site or a mirror. The HF token is never sent to a mirror.
+  hfBaseUrl: string = HF_DOMAIN;
 
   // search filters
   searchFilters: SearchFilters = {
@@ -48,8 +57,14 @@ class HFStore {
 
     makePersistable(this, {
       name: 'HFStore',
-      properties: ['useHfToken'],
+      properties: ['useHfToken', 'hfBaseUrl'],
       storage: AsyncStorage,
+    });
+
+    // Every request reads the base from config/urls; keep it in step with the
+    // stored value (a bad stored value falls back to the official site).
+    autorun(() => {
+      applyHfBaseUrl(this.hfBaseUrl);
     });
 
     // Load token from secure storage on initialization
@@ -119,6 +134,29 @@ class HFStore {
       console.error('Failed to clear HF token:', error);
       return false;
     }
+  }
+
+  get isHfMirrorSet(): boolean {
+    return this.hfBaseUrl !== HF_DOMAIN;
+  }
+
+  /**
+   * Sets the Hugging Face base URL; empty restores the official site. Returns
+   * the reason when the URL is refused, null when it was saved.
+   */
+  setHfBaseUrl(input: string): HfBaseUrlError | null {
+    const result = normalizeHfBaseUrl(input);
+    if (!result.ok) {
+      return result.error;
+    }
+    if (result.value !== this.hfBaseUrl) {
+      this.hfBaseUrl = result.value;
+      // Results and the next-page link came from the old base.
+      this.models = [];
+      this.nextPageLink = null;
+      this.lastFetchedNextLink = null;
+    }
+    return null;
   }
 
   setSearchQuery(query: string) {
