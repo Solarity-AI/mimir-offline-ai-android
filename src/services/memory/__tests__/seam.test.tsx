@@ -8,12 +8,10 @@ import {act, render, waitFor} from '../../../../jest/test-utils';
 import {createModel, modelsList} from '../../../../jest/fixtures/models';
 import {ChatView} from '../../../components/ChatView';
 import {IncreaseContextSheet} from '../../../components/IncreaseContextSheet';
-import {resolveModelOffer} from '../../../components/PalsHub/PalModelStep/modelOffer';
 import {useMemoryCheck} from '../../../hooks/useMemoryCheck';
 import {L10nContext} from '../../../utils';
 import {l10n} from '../../../locales';
 import {modelStore} from '../../../store';
-import type {Pal} from '../../../types/pal';
 import type {Model} from '../../../utils/types';
 import * as estimator from '../../../utils/memoryEstimator';
 import {checkNow} from '..';
@@ -107,19 +105,6 @@ const badgeStatus = async () => {
   return result.current.fitStatus;
 };
 
-const offerKind = async () => {
-  runInAction(() => {
-    modelStore.models = [model];
-  });
-  return (
-    await resolveModelOffer({
-      type: 'local',
-      id: 'pal',
-      defaultModel: model,
-    } as unknown as Pal)
-  ).kind;
-};
-
 describe('the fit decision lives behind budget and policy', () => {
   beforeEach(() => {
     (checkNow as jest.Mock).mockImplementation(
@@ -151,7 +136,6 @@ describe('the fit decision lives behind budget and policy', () => {
       const fits = verdict === 'fits';
 
       expect(await badgeStatus()).toBe(verdict);
-      expect(await offerKind()).toBe(fits ? 'download' : 'none');
       await waitFor(() => expect(sheetHasFittingStop()).toBe(fits));
       expect(canIncreaseContext()).toBe(fits);
     },

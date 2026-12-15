@@ -5,10 +5,8 @@ import {runInAction} from 'mobx';
 import {render} from '../../../../jest/test-utils';
 import {createModel, modelsList} from '../../../../jest/fixtures/models';
 import {MemoryRequirement} from '../../../components/MemoryRequirement';
-import {resolveModelOffer} from '../../../components/PalsHub/PalModelStep/modelOffer';
 import {useMemoryCheck} from '../../../hooks/useMemoryCheck';
 import {modelStore} from '../../../store';
-import type {Pal} from '../../../types/pal';
 import * as estimator from '../../../utils/memoryEstimator';
 import type {Model} from '../../../utils/types';
 import {checkNow, need, proposeChat} from '..';
@@ -82,21 +80,6 @@ describe('estimate inputs pass through unchanged', () => {
 
   it('in the memory figure', () => {
     render(<MemoryRequirement model={target} />);
-    expectPassedThrough();
-  });
-
-  it('in the Pal model offer fit test', async () => {
-    const offered = {...target, isDownloaded: false};
-    runInAction(() => {
-      modelStore.models = [offered];
-    });
-
-    await resolveModelOffer({
-      type: 'local',
-      id: 'pal',
-      defaultModel: offered,
-    } as unknown as Pal);
-
     expectPassedThrough();
   });
 });

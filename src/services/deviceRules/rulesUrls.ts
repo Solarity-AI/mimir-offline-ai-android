@@ -1,10 +1,13 @@
 import {Platform} from 'react-native';
 
-const JSDELIVR_BASE =
-  'https://cdn.jsdelivr.net/gh/a-ghorbani/pocketpal-device-rules@main';
+// Host of the advisory device rules, one file per platform
+// (`rules.<platform>.v2.json`). This build fetches no remote rules: it has no
+// rules host of its own and never calls upstream's, so the bundled rules are
+// the only source. Set a base URL here to turn the online override on.
+const RULES_BASE_URL: string | null = null;
 
-// The advisory rules repo serves one file per platform. iPadOS reports as
-// 'ios', so the iOS rules file covers iPad too.
+// iPadOS reports as 'ios', so the iOS rules file covers iPad too.
 export const getRulesUrl = (
   platform: 'ios' | 'android' = Platform.OS as 'ios' | 'android',
-): string => `${JSDELIVR_BASE}/rules.${platform}.v2.json`;
+  base: string | null = RULES_BASE_URL,
+): string | null => (base ? `${base}/rules.${platform}.v2.json` : null);
