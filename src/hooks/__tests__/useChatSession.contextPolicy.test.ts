@@ -1,0 +1,187 @@
+import {LlamaContext} from 'llama.rn';
+import {renderHook, act} from '@testing-library/react-native';
+
+import {textMessage} from '../../../jest/fixtures';
+import {sessionFixtures} from '../../../jest/fixtures/chatSessions';
+import {
+  mockDefaultCompletionParams,
+  mockLlamaContextParams,
+  modelsList,
+} from '../../../jest/fixtures/models';
+
+import {useChatSession} from '../useChatSession';
+import {SUMMARY_INSTRUCTION} from '../../services/context/summary';
+import {assistant, user} from '../../utils/chat';
+import {MessageType, ModelOrigin} from '../../utils/types';
+
+import {chatSessionStore, modelStore, palStore, serverStore} from '../../store';
+
+// Rows of `turns` user/assistant exchanges, newest first as the store keeps
+// them. Each message is about 100 estimated tokens.
+const chatRows = (turns: number): MessageType.Any[] =>
+  Array.from({length: turns}, (_, i) => [
+    {
+      id: `u${i}`,
+      author: user,
+      createdAt: i,
+      type: 'text',
+      text: `question ${i} ${'ab '.repeat(100)}`,
+    },
+    {
+      id: `a${i}`,
+      author: assistant,
+      createdAt: i,
+      type: 'text',
+      text: `answer ${i} ${'ab '.repeat(100)}`,
+    },
+  ])
+    .flat()
+    .reverse() as MessageType.Any[];
+
+let rows: MessageType.Any[] = [];
+let calls: any[] = [];
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  calls = [];
+  palStore.pals = [] as any;
+  chatSessionStore.sessions = sessionFixtures as any;
+  chatSessionStore.activeSessionId = 'session-1';
+  (
+    chatSessionStore.getCurrentCompletionSettings as jest.Mock
+  ).mockResolvedValue({...mockDefaultCompletionParams});
+  jest
+    .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+    .mockImplementation(() => rows);
+  modelStore.models = modelsList as any;
+  modelStore.activeModelId = modelsList[0].id; // local, 2B parameters
+  modelStore.activeContextSettings = {n_ctx: 2048} as any;
+  modelStore.context = new LlamaContext(mockLlamaContextParams);
+  modelStore.context.completion = jest.fn().mockImplementation(params => {
+    calls.push(params);
+    const isSummary = params.messages[0]?.content === SUMMARY_INSTRUCTION;
+    const reply = isSummary ? 'The user asked numbered questions.' : 'ok';
+    return Promise.resolve({text: reply, content: reply, timings: {}});
+  });
+  modelStore.engine = {
+    completion: jest.fn((params, onData) =>
+      modelStore.context!.completion(params, onData),
+    ),
+    stopCompletion: jest.fn(async () => {}),
+  } as any;
+  serverStore.remoteReasoning = {};
+});
+
+afterEach(() => {
+  modelStore.activeContextSettings = undefined;
+});
+
+jest
+  .spyOn(require('../../utils/chat'), 'applyChatTemplate')
+  .mockImplementation(async () => 'mocked prompt');
+
+const send = async () => {
+  const {result} = renderHook(() =>
+    useChatSession({current: null}, textMessage.author, {id: assistant.id}),
+  );
+  await act(async () => {
+    await result.current.handleSendPress(textMessage);
+  });
+  return result;
+};
+
+const replyCall = () =>
+  calls.find(params => params.messages[0]?.content !== SUMMARY_INSTRUCTION);
+const summaryCalls = () =>
+  calls.filter(params => params.messages[0]?.content === SUMMARY_INSTRUCTION);
+
+describe('useChatSession context policy', () => {
+  it('sends a short chat whole, with no summary', async () => {
+    rows = chatRows(2);
+    await send();
+    expect(summaryCalls()).toHaveLength(0);
+    const sent = replyCall().messages;
+    // 4 history messages and the new one (no system prompt on this model).
+    expect(sent.filter((m: any) => m.role !== 'system')).toHaveLength(5);
+    expect(JSON.stringify(sent)).not.toContain('Summary of the earlier');
+  });
+
+  it('summarizes old turns of a long chat before the reply', async () => {
+    rows = chatRows(12); // ~2400 tokens in a 2048 window
+    await send();
+    expect(summaryCalls()).toHaveLength(1);
+    expect(summaryCalls()[0].n_predict).toBe(256);
+    const sent = replyCall().messages;
+    // The summary rides in the one leading system message.
+    expect(sent.filter((m: any) => m.role === 'system')).toHaveLength(1);
+    expect(sent[0].role).toBe('system');
+    expect(sent[0].content).toContain('The user asked numbered questions.');
+    // Old turns are gone, the newest ones and the new message stay.
+    const text = JSON.stringify(sent);
+    expect(text).not.toContain('question 0 ');
+    expect(text).toContain('answer 11 ');
+    expect(sent[sent.length - 1].content).toBe(textMessage.text);
+    expect(sent[1].role).toBe('user');
+  });
+
+  it.each([true, false])(
+    'formats the summary like the reply (jinja %s)',
+    async jinja => {
+      (
+        chatSessionStore.getCurrentCompletionSettings as jest.Mock
+      ).mockResolvedValue({...mockDefaultCompletionParams, jinja});
+      rows = chatRows(12);
+      await send();
+      expect(replyCall().jinja).toBe(jinja);
+      expect(summaryCalls()[0].jinja).toBe(jinja);
+    },
+  );
+
+  it('reuses the summary on the next send from the same hook', async () => {
+    rows = chatRows(12);
+    const hook = await send();
+    rows = chatRows(13);
+    calls = [];
+    await act(async () => {
+      await hook.current.handleSendPress(textMessage);
+    });
+    expect(summaryCalls()).toHaveLength(0);
+    expect(replyCall().messages[0].content).toContain(
+      'The user asked numbered questions.',
+    );
+  });
+
+  it('scales the thinking budget to the room left, under the 4096 cap', async () => {
+    rows = chatRows(2);
+    await send();
+    const budget = replyCall().thinking_budget_tokens;
+    expect(budget).toBeLessThan(1024);
+    expect(budget).toBeGreaterThan(0);
+  });
+
+  it('leaves a remote model alone', async () => {
+    const remote = {
+      ...(modelsList as any)[0],
+      id: 'remote-1',
+      origin: ModelOrigin.REMOTE,
+    };
+    modelStore.models = [remote] as any;
+    modelStore.activeModelId = remote.id;
+    rows = chatRows(12);
+    await send();
+    expect(summaryCalls()).toHaveLength(0);
+    expect(
+      replyCall().messages.filter((m: any) => m.role !== 'system'),
+    ).toHaveLength(25);
+  });
+
+  it('sends the full history when the window is unknown', async () => {
+    modelStore.activeContextSettings = undefined;
+    rows = chatRows(12);
+    await send();
+    expect(summaryCalls()).toHaveLength(0);
+    expect(
+      replyCall().messages.filter((m: any) => m.role !== 'system'),
+    ).toHaveLength(25);
+  });
+});

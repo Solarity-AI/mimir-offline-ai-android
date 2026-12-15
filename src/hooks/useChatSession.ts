@@ -27,6 +27,7 @@ import {
   ModelOrigin,
   User,
   type AgentToolCall,
+  type ChatMessage,
 } from '../utils/types';
 import {
   RemoteModelNotReadyError,
@@ -49,6 +50,7 @@ import {LLAMARN_ERROR_PATTERNS} from '../utils/llamaRnErrors';
 import {
   toApiCompletionParams,
   ApiCompletionParams,
+  CompletionEngine,
   CompletionParams,
   CompletionResult,
   CompletionResultSnapshot,
@@ -59,7 +61,21 @@ import {
   talentRegistry,
 } from '../services/talents';
 import type {ToolDefinition} from '../services/talents/types';
-import {withThinkingBudget} from '../services/templates';
+import {
+  thinkingBudgetForContext,
+  withThinkingBudget,
+} from '../services/templates';
+import {
+  compactHistory,
+  createEngineSummarizer,
+  createTokenCounter,
+  historyMessages,
+  summaryBlock,
+  toHistoryEntries,
+  type CompactHistoryResult,
+  type CompactionMemory,
+  type TokenCounter,
+} from '../services/context';
 import {
   agentStateReducer,
   createTriggerMarkerCache,
@@ -70,6 +86,96 @@ import {
   type AgentUiState,
   type TokenDelta,
 } from '../services/agent';
+
+// What the context policy needs from the send: the hook's per-session
+// compaction memory and the leased engine that writes summaries.
+type ContextCompactionDeps = {
+  memory: CompactionMemory;
+  counter: TokenCounter;
+  engine: CompletionEngine;
+  signal: AbortSignal;
+};
+
+// Template tokens for the generation prompt and the system message frame.
+const PROMPT_FRAME_TOKENS = 16;
+
+// Context policy for a local send: once the prompt nears the context window,
+// old turns are summarized by the loaded model or dropped so the reply still
+// fits. Returns undefined (send the full history, as before) for a remote
+// model, an unknown window or any failure.
+const compactForSend = async ({
+  rows,
+  isMultimodalEnabled,
+  systemMessages,
+  systemPromptFragments,
+  userMessage,
+  tools,
+  jinja,
+  deps,
+}: {
+  rows: MessageType.Any[];
+  isMultimodalEnabled: boolean;
+  systemMessages: Array<{role: 'system'; content: string}>;
+  systemPromptFragments: string[];
+  userMessage: ChatMessage;
+  tools: ToolDefinition[];
+  jinja: boolean;
+  deps: ContextCompactionDeps | undefined;
+}): Promise<CompactHistoryResult | undefined> => {
+  const model = modelStore.activeModel;
+  const nCtx = modelStore.activeModelCaps.effectiveContextLength;
+  const sessionId = chatSessionStore.activeSessionId;
+  if (!deps || !model || model.origin === ModelOrigin.REMOTE || !nCtx) {
+    return undefined;
+  }
+  if (!sessionId) {
+    return undefined;
+  }
+  try {
+    const {counter} = deps;
+    const fixedTexts = [
+      ...systemMessages.map(msg => msg.content),
+      ...systemPromptFragments,
+      tools.length > 0 ? JSON.stringify(tools) : '',
+    ];
+    const fixedCounts = await Promise.all(
+      fixedTexts.map(text => counter.countText(text)),
+    );
+    const fixedTokens =
+      fixedCounts.reduce((a, b) => a + b, 0) +
+      (await counter.countMessage(userMessage)) +
+      PROMPT_FRAME_TOKENS;
+    const result = await compactHistory({
+      sessionId,
+      entries: toHistoryEntries(rows, isMultimodalEnabled),
+      fixedTokens,
+      nCtx,
+      modelParams: model.params,
+      counter,
+      summarize: createEngineSummarizer(deps.engine, {
+        signal: deps.signal,
+        stop: toJS(model.stopWords),
+        jinja,
+      }),
+      memory: deps.memory,
+      signal: deps.signal,
+    });
+    if (result.droppedNow > 0) {
+      vtrace('context.compact', {
+        action: result.action,
+        dropped: result.droppedNow,
+        promptTokens: result.promptTokens,
+      });
+    }
+    return result;
+  } catch (e) {
+    if (!deps.signal.aborted) {
+      console.warn('[chat] context policy failed; sending full history', e);
+    }
+    return undefined;
+  }
+};
+
 // Helper function to prepare completion parameters using OpenAI-compatible
 // messages API. Creates the empty `assistant_turn` row up-front so the
 // active-vs-persisted predicate sees the right "last message" before the
@@ -85,6 +191,7 @@ const prepareCompletion = async ({
   l10n,
   currentMessages,
   spoken,
+  compaction,
 }: {
   imageUris: string[];
   message: MessageType.PartialText;
@@ -96,6 +203,7 @@ const prepareCompletion = async ({
   l10n: any;
   currentMessages: MessageType.Any[];
   spoken: boolean;
+  compaction?: ContextCompactionDeps;
 }) => {
   const sessionCompletionSettings =
     await chatSessionStore.getCurrentCompletionSettings();
@@ -129,15 +237,36 @@ const prepareCompletion = async ({
     }
   }
 
+  // Talent-contributed system-prompt fragments (e.g. search grounding). Kept on
+  // the initial messages array so they persist across every follow-up tool turn.
+  const sessionTools =
+    (sessionCompletionSettings?.tools as ToolDefinition[] | undefined) ?? [];
+  const sessionToolNames = sessionTools.map(tool => tool.function?.name ?? '');
+  const systemPromptFragments = collectSystemPromptFragments(sessionToolNames, {
+    now: new Date(),
+    maxToolTurns: DEFAULT_MAX_TURNS,
+  });
+  const userMessage: ChatMessage = {role: 'user', content: userMessageContent};
+
   // Convert chat session messages to llama.rn format. Filtering
   // image-typed messages happens here (multimodal user messages carry
   // their images via imageUris on the Text row, not a separate Image
   // message). AssistantTurn rows pass through to convertToChatMessages,
   // which expands each step into assistant + tool API messages.
-  let chatMessages = convertToChatMessages(
-    currentMessages.filter(msg => msg.type !== 'image'),
+  const historyRows = currentMessages.filter(msg => msg.type !== 'image');
+  const compacted = await compactForSend({
+    rows: historyRows,
     isMultimodalEnabled,
-  );
+    systemMessages,
+    systemPromptFragments,
+    userMessage,
+    tools: sessionTools,
+    jinja: (sessionCompletionSettings as CompletionParams)?.jinja !== false,
+    deps: compaction,
+  });
+  let chatMessages = compacted
+    ? historyMessages(compacted.entries)
+    : convertToChatMessages(historyRows, isMultimodalEnabled);
 
   // Strip thinking parts from assistant context if the user opted out.
   const includeThinkingInContext =
@@ -155,20 +284,14 @@ const prepareCompletion = async ({
     });
   }
 
-  // Talent-contributed system-prompt fragments (e.g. search grounding). Kept on
-  // the initial messages array so they persist across every follow-up tool turn.
-  const sessionToolNames = (
-    (sessionCompletionSettings?.tools as ToolDefinition[] | undefined) ?? []
-  ).map(tool => tool.function?.name ?? '');
-  const systemPromptFragments = collectSystemPromptFragments(sessionToolNames, {
-    now: new Date(),
-    maxToolTurns: DEFAULT_MAX_TURNS,
-  });
-
-  const messages = assembleMessages(systemMessages, systemPromptFragments, [
-    ...chatMessages,
-    {role: 'user', content: userMessageContent},
-  ]);
+  // A summary of compacted turns rides in the one leading system message.
+  const messages = assembleMessages(
+    systemMessages,
+    compacted?.summary
+      ? [...systemPromptFragments, summaryBlock(compacted.summary)]
+      : systemPromptFragments,
+    [...chatMessages, userMessage],
+  );
 
   // Reseed the read_url exfiltration allowlist for this run; the trust policy
   // (which sources count) lives in the talents module.
@@ -231,10 +354,17 @@ const prepareCompletion = async ({
   // after the budget gets it closed and is asked for the answer (llama.rn
   // enforces it natively). Set even with thinking off, since some templates
   // open the block in the prompt regardless. Remote engines never read it.
+  // The default scales with the room the prompt leaves in the context.
   const budgetedParams =
     modelStore.activeModel?.origin === ModelOrigin.REMOTE
       ? cleanCompletionParams
-      : withThinkingBudget(cleanCompletionParams);
+      : withThinkingBudget(
+          cleanCompletionParams,
+          thinkingBudgetForContext(
+            modelStore.activeModelCaps.effectiveContextLength,
+            compacted?.promptTokens,
+          ),
+        );
 
   // Create the empty AssistantTurn row in the store BEFORE the run
   // flips agentUiState.status to `preparing` so the active-vs-persisted
@@ -674,6 +804,25 @@ export const useChatSession = (
   // passed into AgentRunOptions.triggerMarkers so the runner has no
   // direct dependency on the cache, modelStore, or getFormattedChat.
   const triggerCacheRef = useRef(createTriggerMarkerCache());
+  // Context policy state, scoped to the hook like the marker cache: the
+  // per-session compaction memory, and a token counter per loaded context.
+  const compactionMemoryRef = useRef<CompactionMemory>(new Map());
+  const tokenCounterRef = useRef<
+    {context: unknown; counter: TokenCounter} | undefined
+  >(undefined);
+  const tokenCounterFor = (context: typeof modelStore.context) => {
+    const current = tokenCounterRef.current;
+    if (current && current.context === context) {
+      return current.counter;
+    }
+    const tokenize =
+      context && typeof context.tokenize === 'function'
+        ? (text: string) => context.tokenize(text)
+        : undefined;
+    const counter = createTokenCounter(tokenize);
+    tokenCounterRef.current = {context, counter};
+    return counter;
+  };
   const leaseRef = useRef<GenerationLease | null>(null);
   const stopsBeforeLease = useRef(0);
 
@@ -836,6 +985,12 @@ export const useChatSession = (
       l10n,
       currentMessages,
       spoken: !!opts.spoken,
+      compaction: {
+        memory: compactionMemoryRef.current,
+        counter: tokenCounterFor(modelStore.context),
+        engine,
+        signal: lease.signal,
+      },
     });
 
     currentMessageInfo.current = messageInfo;

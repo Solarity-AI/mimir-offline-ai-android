@@ -1,8 +1,12 @@
+import type {ApiCompletionParams} from '../../../utils/completionTypes';
+
 import {ReasoningStreamSplitter} from '../reasoningSplit';
 import {
   DEFAULT_THINKING_BUDGET_TOKENS,
+  MIN_THINKING_BUDGET_TOKENS,
   THINKING_BUDGET_MESSAGE,
   forcedThinkingClose,
+  thinkingBudgetForContext,
   withThinkingBudget,
 } from '../thinkingBudget';
 
@@ -48,6 +52,52 @@ describe('withThinkingBudget', () => {
     const params = {thinking_budget_tokens: -1};
     withThinkingBudget(params);
     expect(params).toEqual({thinking_budget_tokens: -1});
+  });
+});
+
+describe('thinkingBudgetForContext', () => {
+  it('is the 4096 default for an unknown window', () => {
+    expect(thinkingBudgetForContext(undefined)).toBe(4096);
+    expect(thinkingBudgetForContext(0)).toBe(4096);
+    expect(thinkingBudgetForContext(Number.NaN)).toBe(4096);
+  });
+
+  it('is half the room the prompt leaves', () => {
+    // The 2048 default context: a 4096 budget would never fire before it fills.
+    expect(thinkingBudgetForContext(2048)).toBe(1024);
+    expect(thinkingBudgetForContext(2048, 1048)).toBe(500);
+    expect(thinkingBudgetForContext(4096, 2048)).toBe(1024);
+  });
+
+  it('never goes above 4096', () => {
+    expect(thinkingBudgetForContext(8192)).toBe(4096);
+    expect(thinkingBudgetForContext(131072, 1000)).toBe(
+      DEFAULT_THINKING_BUDGET_TOKENS,
+    );
+  });
+
+  it('never goes below the minimum', () => {
+    expect(thinkingBudgetForContext(2048, 2000)).toBe(
+      MIN_THINKING_BUDGET_TOKENS,
+    );
+    expect(thinkingBudgetForContext(2048, 5000)).toBe(
+      MIN_THINKING_BUDGET_TOKENS,
+    );
+  });
+
+  it('feeds withThinkingBudget, where a set budget still wins', () => {
+    expect(
+      withThinkingBudget(
+        {} as ApiCompletionParams,
+        thinkingBudgetForContext(2048),
+      ).thinking_budget_tokens,
+    ).toBe(1024);
+    expect(
+      withThinkingBudget(
+        {thinking_budget_tokens: 300},
+        thinkingBudgetForContext(2048),
+      ).thinking_budget_tokens,
+    ).toBe(300);
   });
 });
 

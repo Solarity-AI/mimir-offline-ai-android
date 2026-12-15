@@ -17,6 +17,9 @@ import type {ReasoningTags} from './reasoningSplit';
 /** Tokens allowed inside the thinking block before it is closed. */
 export const DEFAULT_THINKING_BUDGET_TOKENS = 4096;
 
+/** The smallest budget a small context scales down to. */
+export const MIN_THINKING_BUDGET_TOKENS = 128;
+
 /** Injected before the close tag when the budget is spent. */
 export const THINKING_BUDGET_MESSAGE =
   '\n\nI have thought about this long enough. Time to give the final answer.\n';
@@ -30,6 +33,29 @@ export function forcedThinkingClose(tags: ReasoningTags): string {
 }
 
 /**
+ * The default budget for a context window: half the room the prompt leaves,
+ * so thinking can never take the whole reply, between
+ * `MIN_THINKING_BUDGET_TOKENS` and `DEFAULT_THINKING_BUDGET_TOKENS`. With an
+ * unknown window it is `DEFAULT_THINKING_BUDGET_TOKENS`.
+ *
+ * At the 2048-token default context a 4096 budget would never fire before the
+ * context is full; scaled, an empty chat thinks for at most about 1000 tokens.
+ */
+export function thinkingBudgetForContext(
+  nCtx: number | undefined,
+  promptTokens = 0,
+): number {
+  if (typeof nCtx !== 'number' || !Number.isFinite(nCtx) || nCtx <= 0) {
+    return DEFAULT_THINKING_BUDGET_TOKENS;
+  }
+  const room = Math.max(0, nCtx - Math.max(0, promptTokens));
+  return Math.min(
+    DEFAULT_THINKING_BUDGET_TOKENS,
+    Math.max(MIN_THINKING_BUDGET_TOKENS, Math.floor(room / 2)),
+  );
+}
+
+/**
  * Returns `params` with the thinking budget set for a local completion.
  *
  * Applied whatever the thinking toggle says: some templates (Qwen3 Thinking
@@ -38,11 +64,13 @@ export function forcedThinkingClose(tags: ReasoningTags): string {
  *
  * A finite `thinking_budget_tokens` already on the params (from a pal or
  * session setting) wins; a negative one turns the budget off; otherwise
- * `DEFAULT_THINKING_BUDGET_TOKENS` applies. The message defaults to
+ * `defaultBudget` applies (`DEFAULT_THINKING_BUDGET_TOKENS` unless the caller
+ * scaled it with `thinkingBudgetForContext`). The message defaults to
  * `THINKING_BUDGET_MESSAGE`.
  */
 export function withThinkingBudget<T extends ApiCompletionParams>(
   params: T,
+  defaultBudget: number = DEFAULT_THINKING_BUDGET_TOKENS,
 ): T {
   const {
     thinking_budget_tokens: requested,
@@ -52,7 +80,7 @@ export function withThinkingBudget<T extends ApiCompletionParams>(
   const budget =
     typeof requested === 'number' && Number.isFinite(requested)
       ? Math.floor(requested)
-      : DEFAULT_THINKING_BUDGET_TOKENS;
+      : Math.floor(defaultBudget);
   if (budget < 0) {
     return rest as T;
   }
