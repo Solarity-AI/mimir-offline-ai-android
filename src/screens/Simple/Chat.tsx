@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {observer} from 'mobx-react';
@@ -208,6 +209,8 @@ const Composer = observer(
 export const SimpleChat = observer(() => {
   const navigation = useNavigation<DrawerNavigationProp<ParamListBase>>();
   const insets = useSafeAreaInsets();
+  const {width} = useWindowDimensions();
+  const wide = width >= 900;
   const c = useSimpleColors();
   const current = useRef<{
     createdAt: number;
@@ -273,37 +276,48 @@ export const SimpleChat = observer(() => {
         styles.page,
         {backgroundColor: c.canvas, paddingTop: insets.top},
       ]}>
-      <View style={[styles.header, {borderColor: c.raised}]}>
-        <IconAction
-          name="menu"
-          label="Open chat history"
-          testID="menu-button"
-          onPress={() => {
-            Keyboard.dismiss();
-            navigation.openDrawer();
-          }}
-        />
-        <Pressable
-          onPress={() => navigation.navigate(ROUTES.MODELS)}
-          accessibilityRole="button"
-          accessibilityLabel={`Switch model, ${modelName}`}
-          testID="switch-model"
-          style={styles.modelAction}>
-          <Text style={[styles.modelName, {color: c.text}]} numberOfLines={1}>
-            {modelName}
-          </Text>
-          <Icon name="chevron-down" size={16} color={c.muted} />
-        </Pressable>
-        <IconAction
-          name="square-edit-outline"
-          label="New chat"
-          testID="new-chat"
-          disabled={busy}
-          onPress={newChat}
-        />
+      <View
+        style={[
+          styles.headerBar,
+          wide && styles.headerBarWide,
+          {borderColor: c.raised},
+        ]}>
+        <View style={[styles.header, !ready && wide && styles.headerSetupWide]}>
+          <IconAction
+            name="menu"
+            label="Open chat history"
+            testID="menu-button"
+            onPress={() => {
+              Keyboard.dismiss();
+              navigation.openDrawer();
+            }}
+          />
+          <Pressable
+            onPress={() => navigation.navigate(ROUTES.MODELS)}
+            accessibilityRole="button"
+            accessibilityLabel={`Switch model, ${modelName}`}
+            testID="switch-model"
+            style={styles.modelAction}>
+            <Text style={[styles.modelName, {color: c.text}]} numberOfLines={1}>
+              {modelName}
+            </Text>
+            <Icon name="chevron-down" size={16} color={c.muted} />
+          </Pressable>
+          <IconAction
+            name="square-edit-outline"
+            label="New chat"
+            testID="new-chat"
+            disabled={busy}
+            onPress={newChat}
+          />
+        </View>
       </View>
       <View
-        style={[styles.column, {paddingBottom: Math.max(insets.bottom, 8)}]}>
+        style={[
+          styles.column,
+          !ready && wide && styles.columnSetupWide,
+          {paddingBottom: Math.max(insets.bottom, 8)},
+        ]}>
         {messages.length ? (
           <Conversation key={draftKey} messages={messages} generating={busy} />
         ) : ready ? (
@@ -338,6 +352,12 @@ export const SimpleChat = observer(() => {
 const styles = StyleSheet.create({
   page: {flex: 1},
   column: {width: '100%', maxWidth: 760, alignSelf: 'center', flex: 1},
+  columnSetupWide: {maxWidth: 1020},
+  headerBar: {
+    width: '100%',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerBarWide: {borderBottomWidth: 0},
   header: {
     width: '100%',
     maxWidth: 760,
@@ -346,8 +366,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 56,
     paddingHorizontal: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  headerSetupWide: {maxWidth: 1020},
   modelAction: {
     flex: 1,
     minHeight: 48,

@@ -89,11 +89,12 @@ export const RecommendedModelsCard: React.FC<RecommendedModelsCardProps> =
               testID={`recommended-model-row-${entry.hfFilename}`}>
               <View style={styles.info}>
                 <Text variant="titleSmall" style={styles.modelName}>
-                  {entry.displayName}
+                  {entry.tierLabel} · {entry.displayName}
                 </Text>
                 <View style={styles.metaRow}>
                   <Text variant="labelSmall" style={styles.sizeText}>
-                    {formatBytes(entry.sizeBytes, 2, false, true)}
+                    {formatBytes(entry.sizeBytes, 2, false, true)} · Needs{' '}
+                    {entry.minRamGb} GB RAM
                   </Text>
                   <View style={styles.fitsBadge}>
                     <Text style={styles.fitsBadgeText}>

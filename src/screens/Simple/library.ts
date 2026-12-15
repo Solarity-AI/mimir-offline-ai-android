@@ -1,6 +1,11 @@
 import {modelStore} from '../../store';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
-import {toRecommendedDownloadPair} from '../../utils/recommendedModels';
+import {
+  DEFAULT_RECOMMENDED_TIER,
+  RECOMMENDED_DEFAULT_MODELS,
+  toRecommendedDownloadPair,
+  type RecommendedModelEntry,
+} from '../../utils/recommendedModels';
 import {
   ModelOrigin,
   type Model,
@@ -8,24 +13,39 @@ import {
   type HuggingFaceModel,
 } from '../../utils/types';
 
-export const gemma = toRecommendedDownloadPair({
-  id: 'lmstudio-community/gemma-3-1b-it-GGUF/gemma-3-1b-it-Q4_K_M.gguf',
-  displayName: 'Gemma 3 1B',
-  author: 'lmstudio-community',
-  hfRepo: 'lmstudio-community/gemma-3-1b-it-GGUF',
-  hfFilename: 'gemma-3-1b-it-Q4_K_M.gguf',
-  quant: 'Q4_K_M',
-  sizeBytes: 806_058_240,
-  params: 999_885_952,
-  sha256: '8d78d9d059a7605c401c105e169e0b08e9f0edc603ceb842f1c4bbb834296d17',
-  summary: 'Offline chat',
-});
+export interface RecommendedDownloadItem {
+  entry: RecommendedModelEntry;
+  hfModel: HuggingFaceModel;
+  modelFile: ModelFile;
+}
 
-export const isGemma = (model: Model) =>
-  model.filename === gemma.modelFile.rfilename;
+export const recommendedModels: readonly RecommendedDownloadItem[] =
+  RECOMMENDED_DEFAULT_MODELS.map(entry => ({
+    entry,
+    ...toRecommendedDownloadPair(entry),
+  }));
+
+export const defaultRecommended: RecommendedDownloadItem =
+  recommendedModels.find(
+    item => item.entry.tier === DEFAULT_RECOMMENDED_TIER,
+  ) ?? recommendedModels[0];
+
+export const matchesRecommended = (
+  model: Pick<Model, 'id' | 'filename'>,
+  item: RecommendedDownloadItem,
+) => model.filename === item.modelFile.rfilename || model.id === item.entry.id;
+
+export const findRecommended = (model: Pick<Model, 'id' | 'filename'>) =>
+  recommendedModels.find(item => matchesRecommended(model, item));
+
+export const isRecommended = (model: Pick<Model, 'id' | 'filename'>) =>
+  Boolean(findRecommended(model));
 
 export const labelFor = (model: Model) =>
-  isGemma(model) ? 'Gemma 3 1B' : model.name.replace(/\.gguf$/i, '');
+  findRecommended(model)?.entry.displayName ??
+  model.name.replace(/\.gguf$/i, '');
+
+export const ramLabel = (minRamGb: number) => `Needs ${minRamGb} GB RAM`;
 
 export function onPhone() {
   // displayModels already applies GGUF classification, including split files.

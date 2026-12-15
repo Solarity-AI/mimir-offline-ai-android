@@ -1,9 +1,9 @@
 /**
- * Curated "Runs well on this phone" catalog for 12 GB Android devices.
+ * Curated uncensored default models for Mimir (Small, Medium, Large).
  *
- * Every model in this list is a current standalone GGUF chat model with its
- * pinned Hugging Face LFS size and SHA-256, verified to load and generate
- * cleanly on arm64 Android via `llama.rn`.
+ * Every model in this list is a standalone GGUF chat model with its pinned
+ * Hugging Face LFS size and SHA-256, verified against `llama.rn` architecture
+ * support and the on-device memory planner for 12 GB Android phones.
  */
 
 import {urls} from '../config';
@@ -12,57 +12,77 @@ import type {HuggingFaceModel, ModelFile} from './types';
 /** 12 GB class phones report ~11.4–12.0 GB usable physical RAM (e.g. 11.65 GB on Galaxy S25 Ultra). */
 export const RAM_12GB_THRESHOLD_BYTES = 10 * 1e9;
 
+export type RecommendedModelTier = 'small' | 'medium' | 'large';
+
+export const DEFAULT_RECOMMENDED_TIER: RecommendedModelTier = 'small';
+
 export interface RecommendedModelEntry {
   id: string;
+  tier: RecommendedModelTier;
+  tierLabel: string;
   displayName: string;
   author: string;
   hfRepo: string;
   hfFilename: string;
   quant: string;
   sizeBytes: number;
+  minRamGb: number;
   params: number;
   sha256: string;
   summary: string;
 }
 
-export const RECOMMENDED_12GB_MODELS: readonly RecommendedModelEntry[] = [
+export const RECOMMENDED_DEFAULT_MODELS: readonly RecommendedModelEntry[] = [
   {
-    id: 'LiquidAI/LFM3-1.7B-GGUF/LFM3-1.7B-QAD-Q4_0.gguf',
-    displayName: 'LFM3 1.7B',
-    author: 'LiquidAI',
-    hfRepo: 'LiquidAI/LFM3-1.7B-GGUF',
-    hfFilename: 'LFM3-1.7B-QAD-Q4_0.gguf',
-    quant: 'Q4_0',
-    sizeBytes: 1_049_615_680,
+    id: 'AtomicChat/LFM3-1.7B-Uncensored-GGUF/LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf',
+    tier: 'small',
+    tierLabel: 'Small',
+    displayName: 'LFM3 1.7B Uncensored',
+    author: 'AtomicChat',
+    hfRepo: 'AtomicChat/LFM3-1.7B-Uncensored-GGUF',
+    hfFilename: 'LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf',
+    quant: 'AD-Q4_K_M',
+    sizeBytes: 1_132_208_000,
+    minRamGb: 3,
     params: 1_728_801_600,
-    sha256: '43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452',
-    summary: 'Fast everyday chat',
+    sha256: 'b22df65673b54ed326f18f74826d76f3b65dadc237ffd6306cd52be04544827d',
+    summary: 'Fast everyday uncensored chat',
   },
   {
-    id: 'unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_0.gguf',
-    displayName: 'Qwen3.5 4B',
-    author: 'unsloth',
-    hfRepo: 'unsloth/Qwen3.5-4B-GGUF',
-    hfFilename: 'Qwen3.5-4B-Q4_0.gguf',
-    quant: 'Q4_0',
-    sizeBytes: 2_583_221_408,
+    id: 'HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf',
+    tier: 'medium',
+    tierLabel: 'Medium',
+    displayName: 'Qwen3.5 4B Uncensored',
+    author: 'HauhauCS',
+    hfRepo: 'HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive',
+    hfFilename: 'Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf',
+    quant: 'Q8_0',
+    sizeBytes: 4_482_402_656,
+    minRamGb: 8,
     params: 4_205_751_296,
-    sha256: '298fcb5fe7a77ccc79745ae24751560c5ac56874caff4bb39b1f2055bd72b8bb',
-    summary: 'Balanced chat and reasoning',
+    sha256: '3aa21dfc185595bb9f3f8f98f08325fcecfdf446c510ce2b03fe19104e700c16',
+    summary: 'Balanced writing, reasoning and coding',
   },
   {
-    id: 'unsloth/gemma-4-E2B-it-GGUF/gemma-4-E2B-it-Q4_0.gguf',
-    displayName: 'Gemma 4 E2B',
-    author: 'unsloth',
-    hfRepo: 'unsloth/gemma-4-E2B-it-GGUF',
-    hfFilename: 'gemma-4-E2B-it-Q4_0.gguf',
-    quant: 'Q4_0',
-    sizeBytes: 3_041_378_400,
-    params: 4_647_450_147,
-    sha256: '31d3a3c630d4e71a7416498c42660dd3805066948acaec76a47e1ffac7010132',
-    summary: 'General assistant',
+    id: 'mradermacher/Ornith-1.5-9B-uncensored-GGUF/Ornith-1.5-9B-uncensored.Q6_K.gguf',
+    tier: 'large',
+    tierLabel: 'Large',
+    displayName: 'Ornith 1.5 9B Uncensored',
+    author: 'mradermacher',
+    hfRepo: 'mradermacher/Ornith-1.5-9B-uncensored-GGUF',
+    hfFilename: 'Ornith-1.5-9B-uncensored.Q6_K.gguf',
+    quant: 'Q6_K',
+    sizeBytes: 7_359_259_808,
+    minRamGb: 12,
+    params: 8_953_803_264,
+    sha256: '5d48d49aae8aa7cb415e2cc4989457a094ff5a13bbb425222f1450abcd6cf1b8',
+    summary: 'Deep reasoning, coding and analysis',
   },
 ];
+
+/** Alias kept for extended-UI components targeting 12 GB class devices. */
+export const RECOMMENDED_12GB_MODELS: readonly RecommendedModelEntry[] =
+  RECOMMENDED_DEFAULT_MODELS;
 
 export const is12GbClassDevice = (totalMemoryBytes?: number): boolean =>
   typeof totalMemoryBytes === 'number' &&

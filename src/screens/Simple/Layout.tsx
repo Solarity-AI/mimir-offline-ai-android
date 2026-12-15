@@ -53,7 +53,11 @@ export function Page({
     <View
       style={[
         styles.page,
-        {paddingTop: edges.top + extraSpace, backgroundColor: c.canvas},
+        {
+          paddingTop: edges.top + extraSpace,
+          paddingBottom: edges.bottom,
+          backgroundColor: c.canvas,
+        },
       ]}>
       <View style={styles.header}>
         <IconAction
@@ -69,10 +73,7 @@ export function Page({
       </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.column,
-          {paddingBottom: Math.max(24, edges.bottom + 16)},
-        ]}>
+        contentContainerStyle={styles.column}>
         {children}
       </ScrollView>
     </View>
@@ -101,7 +102,9 @@ export function Action({
       testID={testID}
       style={({pressed}) => [
         styles.button,
-        primary && {backgroundColor: disabled ? c.raised : c.accent},
+        primary
+          ? {backgroundColor: disabled ? c.raised : c.accent}
+          : {borderWidth: 1, borderColor: c.border},
         pressed && styles.pressed,
       ]}
       onPress={onPress}>
@@ -156,6 +159,8 @@ export const MoveProgress = observer(() => {
 
 export const Folder = observer(() => {
   const c = useSimpleColors();
+  const {width} = useWindowDimensions();
+  const wide = width >= 900;
   if (!isModelFolderSupported()) {
     return (
       <Text style={[styles.meta, {color: c.muted}]}>
@@ -165,26 +170,32 @@ export const Folder = observer(() => {
   }
   const path =
     modelStore.modelFolder.relativePath || MODEL_FOLDER_RELATIVE_PATH;
+  const open = async () => {
+    const opened = await modelStore.openModelFolder().catch(() => false);
+    if (!opened) {
+      Alert.alert(
+        'Open your file manager',
+        `Go to ${path} in internal storage.`,
+      );
+    }
+  };
   return (
-    <View style={[styles.panel, {backgroundColor: c.surface}]}>
-      <Text style={[styles.body, {color: c.text}]}>Models folder</Text>
-      <Text style={[styles.meta, {color: c.muted}]} selectable>
-        {path}
-      </Text>
-      <MoveProgress />
-      <Action
-        label="Open folder"
-        testID="open-folder"
-        onPress={async () => {
-          const opened = await modelStore.openModelFolder().catch(() => false);
-          if (!opened) {
-            Alert.alert(
-              'Open your file manager',
-              `Go to ${path} in internal storage.`,
-            );
-          }
-        }}
-      />
+    <View
+      style={[
+        styles.panel,
+        wide && styles.folderWide,
+        {backgroundColor: c.surface},
+      ]}>
+      <View style={wide ? styles.folderInfoWide : styles.folderInfo}>
+        <Text style={[styles.body, {color: c.text}]}>Models folder</Text>
+        <Text style={[styles.meta, {color: c.muted}]} selectable>
+          {path}
+        </Text>
+        <MoveProgress />
+      </View>
+      <View style={wide ? styles.folderActionWide : undefined}>
+        <Action label="Open folder" testID="open-folder" onPress={open} />
+      </View>
     </View>
   );
 });
@@ -197,9 +208,10 @@ export const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
+    paddingLeft: 4,
+    paddingRight: 16,
     minHeight: 56,
-    gap: 8,
+    gap: 4,
   },
   column: {
     maxWidth: 760,
@@ -207,6 +219,7 @@ export const styles = StyleSheet.create({
     width: '100%',
     gap: 18,
     padding: 16,
+    paddingBottom: 24,
   },
   heading: {fontSize: 22, lineHeight: 29, fontWeight: '600'},
   body: {fontSize: 17, lineHeight: 24, fontWeight: '500'},
@@ -226,4 +239,13 @@ export const styles = StyleSheet.create({
   progress: {gap: 8, paddingVertical: 8},
   track: {height: 6, borderRadius: 3, overflow: 'hidden'},
   fill: {height: 6},
+  folderWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  folderInfo: {gap: 4},
+  folderInfoWide: {flex: 1, gap: 4},
+  folderActionWide: {minWidth: 140},
 });
