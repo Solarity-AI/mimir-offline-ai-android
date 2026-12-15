@@ -23,6 +23,28 @@ const defaultCompletionSettings = {...defaultCompletionParams};
 delete defaultCompletionSettings.prompt;
 delete defaultCompletionSettings.stop;
 
+const setRecordId = (record: any, id: string) => {
+  if (record._raw && typeof record._raw === 'object') {
+    record._raw.id = id;
+  }
+  const ownDesc = Object.getOwnPropertyDescriptor(record, 'id');
+  if (ownDesc && !ownDesc.writable) {
+    return;
+  }
+  let proto = Object.getPrototypeOf(record);
+  while (proto) {
+    const protoDesc = Object.getOwnPropertyDescriptor(proto, 'id');
+    if (protoDesc) {
+      if (protoDesc.get && !protoDesc.set) {
+        return;
+      }
+      break;
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+  record.id = id;
+};
+
 class ChatSessionRepository {
   // Check if we need to migrate from JSON files
   async checkAndMigrateFromJSON(): Promise<boolean> {
@@ -249,6 +271,11 @@ class ChatSessionRepository {
     completionSettings: CompletionParams = defaultCompletionSettings,
     activePalId?: string,
     settingsSource?: 'pal' | 'custom',
+    options?: {
+      id?: string;
+      date?: string;
+      preserveMessageIds?: boolean;
+    },
   ): Promise<ChatSession> {
     let newSession: any;
 
@@ -257,8 +284,11 @@ class ChatSessionRepository {
       newSession = await database.collections
         .get('chat_sessions')
         .create((record: any) => {
+          if (options?.id) {
+            setRecordId(record, options.id);
+          }
           record.title = title;
-          record.date = new Date().toISOString();
+          record.date = options?.date || new Date().toISOString();
           if (activePalId) {
             record.activePalId = activePalId;
           }
@@ -304,6 +334,9 @@ class ChatSessionRepository {
         }
 
         await database.collections.get('messages').create((record: any) => {
+          if (options?.preserveMessageIds && msg.id) {
+            setRecordId(record, msg.id);
+          }
           record.sessionId = newSession.id;
           record.author = authorId;
           if (msg.type === 'text') {
@@ -419,6 +452,7 @@ class ChatSessionRepository {
   async addMessageToSession(
     sessionId: string,
     message: MessageType.Any,
+    options?: {preserveId?: boolean},
   ): Promise<Message | undefined> {
     let newMessage: any;
 
@@ -476,6 +510,9 @@ class ChatSessionRepository {
       newMessage = await database.collections
         .get('messages')
         .create((record: any) => {
+          if (options?.preserveId && message.id) {
+            setRecordId(record, message.id);
+          }
           record.sessionId = sessionId;
           record.author = authorId; // Store just the ID
           if (message.type === 'text') {

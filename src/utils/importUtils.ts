@@ -133,7 +133,11 @@ export const validateImportedData = (
  */
 const validateSingleSession = (session: any): ImportedChatSession => {
   // Check required fields
-  if (!session.title || typeof session.title !== 'string') {
+  if (
+    !isPlainObject(session) ||
+    !session.title ||
+    typeof session.title !== 'string'
+  ) {
     throw new Error('Invalid session: missing or invalid title');
   }
 
@@ -148,12 +152,12 @@ const validateSingleSession = (session: any): ImportedChatSession => {
 
   // Validate messages
   session.messages = session.messages.map((msg: any) => {
-    if (!msg.id) {
-      msg.id = uuidv4();
+    if (!isPlainObject(msg) || !msg.author) {
+      throw new Error('Invalid message: missing author');
     }
 
-    if (!msg.author) {
-      throw new Error('Invalid message: missing author');
+    if (!msg.id) {
+      msg.id = uuidv4();
     }
 
     if (!msg.type) {
@@ -339,9 +343,21 @@ const toMessage = (msg: ImportedMessage): MessageType.Any => {
  */
 const importSingleSession = async (
   session: ImportedChatSession,
+  preserveIds = false,
 ): Promise<void> => {
   try {
-    const messages = session.messages.map(toMessage);
+    let importedMessages = session.messages;
+    if (preserveIds) {
+      const seenIds = new Set<string>();
+      importedMessages = session.messages.filter(msg => {
+        if (seenIds.has(msg.id)) {
+          return false;
+        }
+        seenIds.add(msg.id);
+        return true;
+      });
+    }
+    const messages = importedMessages.map(toMessage);
 
     // Create a new session in the database
     await chatSessionRepository.createSession(
@@ -349,6 +365,14 @@ const importSingleSession = async (
       messages,
       session.completionSettings,
       session.activePalId,
+      undefined,
+      preserveIds
+        ? {
+            id: session.id,
+            date: session.date,
+            preserveMessageIds: true,
+          }
+        : undefined,
     );
   } catch (error) {
     console.error('Error importing single session:', error);
@@ -367,7 +391,7 @@ export const importBackupBundleData = async (raw: unknown): Promise<number> => {
   for (const session of bundle.sessions) {
     const existing = await chatSessionRepository.getSessionById(session.id);
     if (!existing) {
-      await importSingleSession(session);
+      await importSingleSession(session, true);
       importedCount++;
       continue;
     }
@@ -375,9 +399,11 @@ export const importBackupBundleData = async (raw: unknown): Promise<number> => {
     let addedMessages = 0;
     for (const msg of session.messages) {
       if (!existingMsgIds.has(msg.id)) {
+        existingMsgIds.add(msg.id);
         await chatSessionRepository.addMessageToSession(
           session.id,
           toMessage(msg),
+          {preserveId: true},
         );
         addedMessages++;
       }
@@ -518,7 +544,7 @@ export const validateImportedPalData = (
  */
 const validateSinglePal = (pal: any): ImportedPal => {
   // Check required fields
-  if (!pal.name || typeof pal.name !== 'string') {
+  if (!isPlainObject(pal) || !pal.name || typeof pal.name !== 'string') {
     throw new Error('Import failed: Invalid pal data');
   }
 
@@ -526,7 +552,7 @@ const validateSinglePal = (pal: any): ImportedPal => {
     throw new Error('Import failed: Invalid pal data');
   }
 
-  if (!pal.version || !pal.version.startsWith('2.')) {
+  if (typeof pal.version !== 'string' || !pal.version.startsWith('2.')) {
     throw new Error('Import failed: Unsupported format');
   }
 

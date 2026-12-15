@@ -11,7 +11,8 @@ import {registerDefaultTalentUIs} from '../../services/talents/registerTalentUIs
 import Message from '../../database/models/Message';
 import {chatSessionRepository} from '../../repositories/ChatSessionRepository';
 import {exportAllChatSessions, exportChatSession} from '../exportUtils';
-import {importChatSessions} from '../importUtils';
+import {importBackupBundleData, importChatSessions} from '../importUtils';
+import {buildBackupBundle} from '../backupBundle';
 import {convertToChatMessages, derivedText} from '../chat';
 import {
   extractUrls,
@@ -920,6 +921,103 @@ describe('chat export -> import round trip', () => {
       expect(await exportAndImport(steps)).toEqual(
         JSON.parse(JSON.stringify(steps)),
       );
+    });
+  });
+
+  describe('backup bundle idempotent merge by id', () => {
+    it('preserves session and message ids, avoids duplicates on re-import, and merges only new messages', async () => {
+      const bundle = buildBackupBundle({
+        sessions: [
+          {
+            id: 'backup-session-1',
+            title: 'Synced Chat',
+            date: '2026-12-14T18:00:00.000Z',
+            messages: [
+              {
+                id: 'backup-msg-1',
+                author: USER,
+                text: 'First message',
+                type: 'text',
+                createdAt: 1000,
+              },
+              {
+                id: 'backup-msg-1',
+                author: USER,
+                text: 'Duplicate inside bundle',
+                type: 'text',
+                createdAt: 1000,
+              },
+            ],
+            completionSettings: {temperature: 0.5} as any,
+          },
+        ],
+        models: [],
+      });
+
+      const firstCount = await importBackupBundleData(bundle);
+      expect(firstCount).toBe(1);
+      expect(mockTables.chat_sessions).toHaveLength(1);
+      expect(mockTables.chat_sessions[0].id).toBe('backup-session-1');
+      expect(mockTables.chat_sessions[0].date).toBe('2026-12-14T18:00:00.000Z');
+      expect(mockTables.messages.map(m => m.id)).toEqual(['backup-msg-1']);
+
+      // Re-importing the identical bundle is a no-op
+      const secondCount = await importBackupBundleData(bundle);
+      expect(secondCount).toBe(0);
+      expect(mockTables.chat_sessions).toHaveLength(1);
+      expect(mockTables.messages.map(m => m.id)).toEqual(['backup-msg-1']);
+
+      // Importing an updated bundle with 1 new message (listed twice) adds it once with its id preserved
+      const updatedBundle = buildBackupBundle({
+        sessions: [
+          {
+            id: 'backup-session-1',
+            title: 'Synced Chat',
+            date: '2026-12-14T18:00:00.000Z',
+            messages: [
+              {
+                id: 'backup-msg-1',
+                author: USER,
+                text: 'First message',
+                type: 'text',
+                createdAt: 1000,
+              },
+              {
+                id: 'backup-msg-2',
+                author: ASSISTANT,
+                text: 'Second message',
+                type: 'text',
+                createdAt: 2000,
+              },
+              {
+                id: 'backup-msg-2',
+                author: ASSISTANT,
+                text: 'Duplicate second message',
+                type: 'text',
+                createdAt: 2000,
+              },
+            ],
+            completionSettings: {temperature: 0.5} as any,
+          },
+        ],
+        models: [],
+      });
+
+      const thirdCount = await importBackupBundleData(updatedBundle);
+      expect(thirdCount).toBe(1);
+      expect(mockTables.chat_sessions).toHaveLength(1);
+      expect(mockTables.messages.map(m => m.id)).toEqual([
+        'backup-msg-1',
+        'backup-msg-2',
+      ]);
+
+      // Importing the updated bundle again is also idempotent
+      const fourthCount = await importBackupBundleData(updatedBundle);
+      expect(fourthCount).toBe(0);
+      expect(mockTables.messages.map(m => m.id)).toEqual([
+        'backup-msg-1',
+        'backup-msg-2',
+      ]);
     });
   });
 });
