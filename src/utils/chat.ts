@@ -291,17 +291,19 @@ export async function applyChatTemplate(
 
   let formattedChat: string | JinjaFormattedChatResult | undefined;
 
+  const toTextOnlyMessages = () =>
+    messages.map(msg => ({
+      ...msg,
+      content: Array.isArray(msg.content)
+        ? msg.content.find(part => part.type === 'text')?.text || ''
+        : msg.content,
+    }));
+
   try {
     // Model's custom chat template. This uses chat-formatter, which is based on Nunjucks (as opposed to Jinja2).
     if (modelChatTemplate?.chatTemplate) {
       // Convert multimodal messages to text-only for chat-formatter compatibility
-      const textOnlyMessages = messages.map(msg => ({
-        ...msg,
-        content: Array.isArray(msg.content)
-          ? msg.content.find(part => part.type === 'text')?.text || ''
-          : msg.content,
-      }));
-      formattedChat = applyTemplate(textOnlyMessages, {
+      formattedChat = applyTemplate(toTextOnlyMessages(), {
         customTemplate: modelChatTemplate,
         addGenerationPrompt: modelChatTemplate.addGenerationPrompt,
       }) as string;
@@ -309,22 +311,20 @@ export async function applyChatTemplate(
       // Context's model-specific chat template. This uses llama.cpp's getFormattedChat.
       formattedChat = await context?.getFormattedChat(messages);
     }
+  } catch (error) {
+    console.error('Error applying chat template:', error);
+  }
 
-    if (!formattedChat) {
+  if (!formattedChat) {
+    try {
       // Default chat template - convert multimodal messages to text-only for chat-formatter compatibility
-      const textOnlyMessages = messages.map(msg => ({
-        ...msg,
-        content: Array.isArray(msg.content)
-          ? msg.content.find(part => part.type === 'text')?.text || ''
-          : msg.content,
-      }));
-      formattedChat = applyTemplate(textOnlyMessages, {
+      formattedChat = applyTemplate(toTextOnlyMessages(), {
         customTemplate: chatTemplates.default,
         addGenerationPrompt: chatTemplates.default.addGenerationPrompt,
       }) as string;
+    } catch (error) {
+      console.error('Error applying default chat template:', error);
     }
-  } catch (error) {
-    console.error('Error applying chat template:', error); // TODO: handle error
   }
 
   return formattedChat || ' ';
@@ -490,36 +490,26 @@ export const stops = [
   '<|END_RESPONSE|>', // cohere (tiny-aya)
 ];
 
+const THINKING_BLOCK_RE =
+  /<(think|thought|thinking|analysis)>[\s\S]*?(?:<\/\1>|$)/g;
+
 /**
  * Removes thinking parts from text content.
- * This function removes content between <think>, <thought>, or <thinking> tags and their closing tags.
+ * Strips <think>, <thought>, <thinking>, and <analysis> blocks, including
+ * unclosed trailing blocks from interrupted or token-capped replies.
  *
  * @param text - The text to process
  * @returns The text with thinking parts removed
  */
 export function removeThinkingParts(text: string): string {
-  // Check if the text contains any thinking tags
-  const hasThinkingTags =
-    text.includes('<think>') ||
-    text.includes('<thought>') ||
-    text.includes('<thinking>');
-
-  // If no thinking tags are found, return the original text
-  if (!hasThinkingTags) {
+  if (!text.includes('<')) {
     return text;
   }
 
-  // Remove content between <think> and </think> tags
-  let result = text.replace(/<think>[\s\S]*?<\/think>/g, '');
-
-  // Remove content between <thought> and </thought> tags
-  result = result.replace(/<thought>[\s\S]*?<\/thought>/g, '');
-
-  // Remove content between <thinking> and </thinking> tags
-  result = result.replace(/<thinking>[\s\S]*?<\/thinking>/g, '');
-
-  // Log for debugging
-  console.log('Removed thinking parts from context');
+  const result = text.replace(THINKING_BLOCK_RE, '');
+  if (result !== text) {
+    console.log('Removed thinking parts from context');
+  }
 
   return result;
 }

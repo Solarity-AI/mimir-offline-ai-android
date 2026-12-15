@@ -65,6 +65,22 @@ describe('readChatReply', () => {
     expect(readChatReply({content})).toEqual({content, reasoning: ''});
   });
 
+  it('holds split custom opening tags while streaming and recovers custom close-only replies', () => {
+    const customTags = {open: '<|thought|>', close: '<|/thought|>'};
+    expect(
+      readChatReply({text: '<|tho', partial: true, tags: customTags}).content,
+    ).toBe('');
+    expect(
+      readChatReply({
+        text: 'plan first<|/thought|>\nParis.',
+        tags: customTags,
+      }),
+    ).toEqual({
+      reasoning: 'plan first',
+      content: 'Paris.',
+    });
+  });
+
   it('keeps end-of-turn markers while removing thinking boundaries', () => {
     expect(
       replyStops(
