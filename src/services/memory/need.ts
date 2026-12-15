@@ -22,5 +22,8 @@ export const need = (set: MemorySet): {rows: NeedRow[]; needBytes: number} => {
   if (ttsBytes !== null) {
     rows.push({kind: 'tts', bytes: ttsBytes});
   }
+  if (set.embedBytes !== undefined && set.embedBytes > 0) {
+    rows.push({kind: 'embed', bytes: set.embedBytes});
+  }
   return {rows, needBytes: rows.reduce((sum, row) => sum + row.bytes, 0)};
 };
