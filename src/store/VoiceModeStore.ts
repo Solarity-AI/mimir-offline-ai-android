@@ -4,7 +4,6 @@ import {makeAutoObservable} from 'mobx';
 import {makePersistable} from 'mobx-persist-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import {isPlusUnlocked, openPlus} from '../services/plus/gate';
 import {VoiceEntitlement, voiceModeDeviceSupported} from '../services/voice';
 
 import {modelStore} from './ModelStore';
@@ -109,7 +108,9 @@ export class VoiceModeStore {
 
 export const voiceModeStore = new VoiceModeStore();
 
+// The fork has no purchase gate: voice mode is unlocked unless an E2E driver
+// forces the override, and the paywall hook just continues.
 export const voiceEntitlement = new VoiceEntitlement({
-  isUnlocked: () => voiceModeStore.unlockOverride ?? isPlusUnlocked(),
-  openPaywall: ({onUnlocked}) => openPlus({onUnlocked}),
+  isUnlocked: () => voiceModeStore.unlockOverride ?? true,
+  openPaywall: ({onUnlocked}) => onUnlocked(),
 });

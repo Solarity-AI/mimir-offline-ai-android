@@ -43,38 +43,32 @@ function evaluate(env) {
   return {cacheKey, defines: define && define[1]};
 }
 
-describe('__PLUS_STORE_GATE__', () => {
+describe('build-time defines', () => {
   it.each([
-    [{}, false],
-    [{PLUS_STORE_GATE: 'true'}, true],
-    [{PLUS_STORE_GATE: '1'}, false],
-    [{PLUS_STORE_GATE: 'TRUE'}, false],
-    [{PLUS_STORE_GATE: 'yes'}, false],
-    [{PLUS_STORE_GATE: 'false'}, false],
-    [{E2E_BUILD: 'true'}, true],
-    [{E2E_BUILD: 'true', PLUS_STORE_GATE: 'true'}, true],
-    [{E2E_BUILD: 'true', PLUS_STORE_GATE: 'false'}, false],
-    [{E2E_BUILD: 'true', PLUS_STORE_GATE: '0'}, true],
-    [{E2E_BUILD: '1'}, false],
-  ])('bundling env %j defines %s', (env, expected) => {
-    expect(evaluate(env).defines.__PLUS_STORE_GATE__).toBe(expected);
+    [{}, {__E2E__: false, __E2E_SKIP_ONBOARDING__: false}],
+    [{E2E_BUILD: 'true'}, {__E2E__: true, __E2E_SKIP_ONBOARDING__: true}],
+    [
+      {E2E_BUILD: 'true', E2E_SKIP_ONBOARDING: 'false'},
+      {__E2E__: true, __E2E_SKIP_ONBOARDING__: false},
+    ],
+    [{E2E_BUILD: '1'}, {__E2E__: false, __E2E_SKIP_ONBOARDING__: false}],
+  ])('bundling env %j defines %j', (env, expected) => {
+    expect(evaluate(env).defines).toEqual(expected);
   });
 
-  it('leaves the other defines unchanged', () => {
-    expect(evaluate({PLUS_STORE_GATE: 'true'}).defines).toEqual({
-      __E2E__: false,
-      __E2E_SKIP_ONBOARDING__: false,
-      __PLUS_STORE_GATE__: true,
-    });
+  it('defines no purchase gate', () => {
+    expect(evaluate({PLUS_STORE_GATE: 'true'}).defines).not.toHaveProperty(
+      '__PLUS_STORE_GATE__',
+    );
   });
 
-  it('is part of the babel cache key', () => {
-    const ungated = evaluate({}).cacheKey;
-    const gated = evaluate({PLUS_STORE_GATE: 'true'}).cacheKey;
-    expect(gated).not.toEqual(ungated);
+  it('puts the E2E flag in the babel cache key', () => {
+    const prod = evaluate({}).cacheKey;
+    const e2e = evaluate({E2E_BUILD: 'true'}).cacheKey;
+    expect(e2e).not.toEqual(prod);
   });
 
-  it('is not defined under jest, which sets the global instead', () => {
+  it('is not defined under jest, which sets the globals instead', () => {
     expect(evaluate({BABEL_ENV: 'test'}).defines).toBeUndefined();
   });
 });

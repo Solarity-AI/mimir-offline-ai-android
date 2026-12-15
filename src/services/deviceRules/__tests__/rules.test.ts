@@ -1,4 +1,7 @@
 import {fetchRules} from '../rules';
+import {getRulesUrl} from '../rulesUrls';
+
+jest.mock('../rulesUrls', () => ({getRulesUrl: jest.fn()}));
 
 const thinCandidate = {
   model: 'gemma-3-1b-it',
@@ -48,9 +51,35 @@ const mockFetch = (
 };
 
 describe('fetchRules', () => {
+  beforeEach(() => {
+    (getRulesUrl as jest.Mock).mockImplementation(
+      (platform: string) => `https://rules.example/rules.${platform}.v2.json`,
+    );
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
     delete (global as unknown as {fetch?: unknown}).fetch;
+  });
+
+  it('fetches nothing when no rules host is set', async () => {
+    (getRulesUrl as jest.Mock).mockReturnValueOnce(null);
+    mockFetch(() => ({ok: true, json: async () => newSchemaDoc}));
+    expect(await fetchRules('1.17.3', 'android')).toBeNull();
+    expect(
+      (global as unknown as {fetch: jest.Mock}).fetch,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('fetches the rules file of the set host', async () => {
+    mockFetch(() => ({ok: true, json: async () => newSchemaDoc}));
+    await fetchRules('1.17.3', 'android');
+    expect(
+      (global as unknown as {fetch: jest.Mock}).fetch,
+    ).toHaveBeenCalledWith(
+      'https://rules.example/rules.android.v2.json',
+      expect.anything(),
+    );
   });
 
   it('returns parsed rules for a valid thin candidates doc', async () => {
