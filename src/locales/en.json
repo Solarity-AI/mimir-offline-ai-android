@@ -1558,6 +1558,7 @@
     "downloadNotTheModel": "The file received isn't the model. Check your connection and try again.",
     "downloadStoppedBySystem": "Your phone stopped this download. Tap Retry to continue from where it stopped.",
     "downloadStoppedByUser": "You stopped this download. Tap Retry to continue from where it stopped.",
+    "downloadNotEnoughSpace": "Not enough space for this download — free up {{requiredMb}} MB, then tap Retry ({{freeMb}} MB available).",
     "cameraErrorTitle": "Camera Error",
     "cameraErrorMessage": "Failed to take photo",
     "galleryErrorTitle": "Gallery Error",

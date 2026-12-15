@@ -4,7 +4,11 @@ import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import {basicModel} from '../../../../jest/fixtures/models';
 
-import {DownloadManager, DownloadCancelledError} from '../DownloadManager';
+import {
+  DownloadManager,
+  DownloadCancelledError,
+  expectedModelSha256,
+} from '../DownloadManager';
 import {ensureNotificationPermission} from '../../../utils/androidPermission';
 import * as utils from '../../../utils';
 import {NetworkError, SystemStopError} from '../../../utils/errors';
@@ -115,6 +119,47 @@ describe('DownloadManager', () => {
     expect(downloadManager.isDownloading('model-1')).toBe(true);
   });
 
+  describe('expected SHA-256 for the native download', () => {
+    const LFS_SHA =
+      '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db';
+    const withLfs = (lfsOid: string | undefined, oid = 'abc123') => ({
+      ...basicModel,
+      hfModelFile: {
+        rfilename: 'model.gguf',
+        oid,
+        ...(lfsOid === undefined
+          ? {}
+          : {lfs: {oid: lfsOid, size: 1, pointerSize: 1}}),
+      },
+    });
+
+    const startedConfig = async (model: typeof basicModel) => {
+      NativeModules.DownloadModule.startDownload.mockResolvedValue({
+        downloadId: 'download-sha',
+      });
+      await downloadManager.startDownload(model, '/path/to/model.gguf');
+      return NativeModules.DownloadModule.startDownload.mock.calls[0][1];
+    };
+
+    it('passes the Hugging Face LFS sha256 to the engine', async () => {
+      const config = await startedConfig(withLfs(LFS_SHA));
+
+      expect(config.sha256).toBe(LFS_SHA);
+    });
+
+    it('normalizes an uppercase or prefixed LFS oid', () => {
+      expect(expectedModelSha256(withLfs(LFS_SHA.toUpperCase()))).toBe(LFS_SHA);
+      expect(expectedModelSha256(withLfs(`sha256:${LFS_SHA}`))).toBe(LFS_SHA);
+    });
+
+    it('sends no hash when the LFS oid is unknown or not a sha256', async () => {
+      expect((await startedConfig(basicModel)).sha256).toBeUndefined();
+      expect(expectedModelSha256(withLfs(undefined, LFS_SHA))).toBeUndefined();
+      expect(expectedModelSha256(withLfs('not-a-hash'))).toBeUndefined();
+      expect(expectedModelSha256(withLfs(LFS_SHA.slice(1)))).toBeUndefined();
+    });
+  });
+
   it('asks for notification permission before starting on Android', async () => {
     const order: string[] = [];
     (ensureNotificationPermission as jest.Mock).mockImplementation(async () => {
@@ -164,6 +209,7 @@ describe('DownloadManager', () => {
     it.each([
       'Downloaded data is not the model',
       'Downloaded file size does not match the expected size',
+      'Downloaded file does not match its SHA-256 checksum',
     ])('reports "%s" as the localized not-the-model message', async error => {
       const {onError, emitFailure} = await startAndCaptureFailure();
 
@@ -195,6 +241,23 @@ describe('DownloadManager', () => {
       const reported = onError.mock.calls[0][1];
       expect(reported).not.toBeInstanceOf(SystemStopError);
       expect(reported.message).toBe(l10n.en.errors.downloadStoppedByUser);
+    });
+
+    it('reports the engine free-space failure with the space to free up', async () => {
+      const {onError, emitFailure} = await startAndCaptureFailure();
+
+      emitFailure({
+        downloadId: 'download123',
+        error:
+          'Not enough free space for the download: needs 4800 MB, 3000 MB free',
+      });
+
+      const reported = onError.mock.calls[0][1];
+      expect(reported.message).toBe(
+        l10n.en.errors.downloadNotEnoughSpace
+          .replace('{{requiredMb}}', '1800')
+          .replace('{{freeMb}}', '3000'),
+      );
     });
 
     it('passes any other engine error through unchanged', async () => {

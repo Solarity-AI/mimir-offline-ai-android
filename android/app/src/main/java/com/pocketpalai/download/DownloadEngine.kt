@@ -20,7 +20,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLPeerUnverifiedException
 
@@ -31,6 +30,7 @@ class DownloadEngine(
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val openPart: (File, Boolean) -> OutputStream = { file, append -> FileOutputStream(file, append) },
+    private val freeSpace: (File) -> Long = DownloadChecks::usableSpace,
 ) {
     enum class Outcome { RESCHEDULE, DONE }
 
@@ -128,6 +128,7 @@ class DownloadEngine(
         private val part = File(row.destination + PART_SUFFIX)
         private var etag = row.etag
         private var totalBytes = row.totalBytes
+        private var expectedSha256 = DownloadChecks.normalizeSha256(row.expectedSha256)
         private var lastByteAt = now()
         private var bytesWritten = 0L
 
@@ -170,6 +171,10 @@ class DownloadEngine(
                 return null
             }
             if (file.length() == row.totalBytes) {
+                verify(file)?.let { end ->
+                    if (end is End.Failed) file.delete()
+                    return end
+                }
                 dao.writeProgress(row.id, row.totalBytes, row.totalBytes)
                 return End.Completed
             }
@@ -226,9 +231,13 @@ class DownloadEngine(
                         Log.w(TAG, "Rejected 200 for ${row.id}: $declaredSize bytes, linked size $linkedSize")
                         return Attempt.Finished(End.Failed(SIZE_MISMATCH_ERROR))
                     }
+                    val size = linkedSize ?: declaredSize.takeIf { it > 0 } ?: 0
+                    val reclaimable = if (part.exists()) part.length() else 0
+                    noRoom(size, reclaimable)?.let { return it }
                     etag = strongEtag(response)
-                    totalBytes = linkedSize ?: declaredSize.takeIf { it > 0 } ?: 0
+                    totalBytes = size
                     if (dao.writeValidators(row.id, etag, totalBytes, 0) == 0) return Attempt.Finished(End.Stopped)
+                    if (!learnHash(response)) return Attempt.Finished(End.Stopped)
                     write(response, append = false, start = 0)
                 }
                 code == 206 -> {
@@ -241,11 +250,13 @@ class DownloadEngine(
                         (totalBytes <= 0 || total == totalBytes) &&
                         (etag == null || responseEtag == null || responseEtag == etag)
                     if (!valid) return Attempt.Restart
+                    noRoom((total.takeIf { it > 0 } ?: totalBytes) - offset, 0)?.let { return it }
                     if ((etag == null && responseEtag != null) || (totalBytes <= 0 && total > 0)) {
                         etag = etag ?: responseEtag
                         if (totalBytes <= 0) totalBytes = total
                         if (dao.writeValidators(row.id, etag, totalBytes, offset) == 0) return Attempt.Finished(End.Stopped)
                     }
+                    if (!learnHash(response)) return Attempt.Finished(End.Stopped)
                     write(response, append = true, start = offset)
                 }
                 code == 416 -> {
@@ -254,6 +265,7 @@ class DownloadEngine(
                     val complete = offset > 0 && (if (totalBytes > 0) offset == totalBytes else total == offset)
                     if (!complete) return Attempt.Restart
                     totalBytes = offset
+                    if (!learnHash(response)) return Attempt.Finished(End.Stopped)
                     Attempt.Finished(End.Completed)
                 }
                 code == 408 || code == 429 || code in 500..599 -> Attempt.Transient
@@ -314,13 +326,53 @@ class DownloadEngine(
                 part.delete()
                 return End.Failed(SIZE_MISMATCH_ERROR)
             }
-            if (file.name.endsWith(MODEL_SUFFIX, ignoreCase = true) && !startsWithModelMagic(part)) {
-                Log.e(TAG, "Not a model file for ${row.id}: $length bytes without the GGUF magic")
-                part.delete()
-                return End.Failed(NOT_MODEL_ERROR)
+            verify(part)?.let { end ->
+                if (end is End.Failed) part.delete()
+                return end
             }
             if (!part.renameTo(file)) return End.Failed("Could not move the finished download into place")
             return End.Completed
+        }
+
+        /**
+         * The last gate before [target] becomes loadable: the GGUF magic for model files, then
+         * the SHA-256 when one is known. Null when it passes; a hash cut short by a stop keeps the file.
+         */
+        private fun verify(target: File): End? {
+            if (DownloadChecks.isModelFile(file.name) && !DownloadChecks.startsWithModelMagic(target)) {
+                Log.e(TAG, "Not a model file for ${row.id}: ${target.length()} bytes without the GGUF magic")
+                return End.Failed(NOT_MODEL_ERROR)
+            }
+            val expected = expectedSha256 ?: return null
+            val actual = DownloadChecks.sha256(target) { signal.stopped } ?: return End.Stopped
+            if (actual != expected) {
+                Log.e(TAG, "SHA-256 mismatch for ${row.id}: got $actual, expected $expected")
+                return End.Failed(HASH_MISMATCH_ERROR)
+            }
+            return null
+        }
+
+        /** Fails the attempt before any write when the volume cannot hold [remainingBytes] more. */
+        private fun noRoom(remainingBytes: Long, reclaimableBytes: Long): Attempt? {
+            if (remainingBytes <= 0) return null
+            val available = freeSpace(part)
+            val free = if (reclaimableBytes > Long.MAX_VALUE - available) Long.MAX_VALUE else available + reclaimableBytes
+            val error = DownloadChecks.noSpaceError(remainingBytes, free) ?: return null
+            Log.w(TAG, "Rejected ${row.id}: $error")
+            return Attempt.Finished(End.Failed(error))
+        }
+
+        /**
+         * Hugging Face names the file's current LFS SHA-256 in `x-linked-etag` on the resolve
+         * redirect. It wins over the hash passed at start, which may predate a repo update.
+         * False when the row stopped running.
+         */
+        private suspend fun learnHash(response: Response): Boolean {
+            val linked = linkedSha256(response) ?: return true
+            if (linked == expectedSha256) return true
+            Log.d(TAG, "Expected SHA-256 for ${row.id} taken from the server: $linked")
+            expectedSha256 = linked
+            return dao.writeExpectedSha256(row.id, linked) == 1
         }
 
         private suspend fun sleepUnlessStopped(durationMs: Long) {
@@ -340,14 +392,9 @@ class DownloadEngine(
         generateSequence(response.priorResponse) { it.priorResponse }
             .firstNotNullOfOrNull { redirect -> redirect.header(LINKED_SIZE)?.toLongOrNull()?.takeIf { it > 0 } }
 
-    private fun startsWithModelMagic(file: File): Boolean =
-        try {
-            val head = ByteArray(MODEL_MAGIC.size)
-            RandomAccessFile(file, "r").use { it.readFully(head) }
-            head.contentEquals(MODEL_MAGIC)
-        } catch (_: IOException) {
-            false
-        }
+    private fun linkedSha256(response: Response): String? =
+        generateSequence(response.priorResponse) { it.priorResponse }
+            .firstNotNullOfOrNull { redirect -> DownloadChecks.normalizeSha256(redirect.header(LINKED_ETAG)) }
 
     private fun strongEtag(response: Response): String? =
         response.header("ETag")?.takeUnless { it.startsWith("W/") }
@@ -386,6 +433,7 @@ class DownloadEngine(
         const val REMOTE_CHANGED_ERROR = "Remote file changed during download"
         const val SIZE_MISMATCH_ERROR = "Downloaded file size does not match the expected size"
         const val NOT_MODEL_ERROR = "Downloaded data is not the model"
+        const val HASH_MISMATCH_ERROR = "Downloaded file does not match its SHA-256 checksum"
         const val MAX_STALLED_RUNS = 5
         const val GIVE_UP_AFTER_MS = 120_000L
         private const val INITIAL_BACKOFF_MS = 2_000L
@@ -397,8 +445,7 @@ class DownloadEngine(
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
         private val UNSATISFIED_RANGE = Regex("""bytes \*/(\d+)""")
         private const val LINKED_SIZE = "x-linked-size"
-        private const val MODEL_SUFFIX = ".gguf"
-        private val MODEL_MAGIC = "GGUF".toByteArray(Charsets.US_ASCII)
+        private const val LINKED_ETAG = "x-linked-etag"
 
         val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()

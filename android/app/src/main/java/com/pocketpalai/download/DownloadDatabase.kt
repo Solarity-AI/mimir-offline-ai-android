@@ -11,7 +11,7 @@ import androidx.sqlite.execSQL
 
 @Database(
     entities = [DownloadEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class DownloadDatabase : RoomDatabase() {
@@ -42,6 +42,18 @@ abstract class DownloadDatabase : RoomDatabase() {
             }
         }
 
+        private const val MIGRATION_3_4_SQL = "ALTER TABLE downloads ADD COLUMN expectedSha256 TEXT"
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(MIGRATION_3_4_SQL)
+            }
+
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(MIGRATION_3_4_SQL)
+            }
+        }
+
         @Volatile
         private var INSTANCE: DownloadDatabase? = null
 
@@ -52,7 +64,7 @@ abstract class DownloadDatabase : RoomDatabase() {
                     DownloadDatabase::class.java,
                     DATABASE_NAME
                 )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 .also { INSTANCE = it }
             }
