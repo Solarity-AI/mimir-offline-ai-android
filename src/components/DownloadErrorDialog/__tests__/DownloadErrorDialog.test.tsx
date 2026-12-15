@@ -252,4 +252,71 @@ describe('DownloadErrorDialog', () => {
     fireEvent.press(getByText(l10n.en.components.downloadErrorDialog.tryAgain));
     expect(mockTryAgain).toHaveBeenCalled();
   });
+
+  it('shows expired-token next steps and token page link for 401 when a token is active', () => {
+    hfStore.hfToken = 'hf_expired_token';
+    hfStore.useHfToken = true;
+
+    const error: ErrorState = createErrorState(
+      new Error('Client error: 401 token expired'),
+      'download',
+      'huggingface',
+      {modelId: 'test-model'},
+    );
+
+    const {getByText} = render(
+      <DownloadErrorDialog
+        visible={true}
+        onDismiss={mockDismiss}
+        error={error}
+        model={mockModel}
+        onGoToSettings={mockGoToSettings}
+        onTryAgain={mockTryAgain}
+      />,
+    );
+
+    expect(
+      getByText(l10n.en.components.downloadErrorDialog.unauthorizedTitle),
+    ).toBeTruthy();
+    for (const step of l10n.en.components.downloadErrorDialog
+      .unauthorizedSteps) {
+      expect(getByText(step)).toBeTruthy();
+    }
+
+    fireEvent.press(
+      getByText(l10n.en.components.downloadErrorDialog.openTokenPage),
+    );
+    expect(Linking.openURL).toHaveBeenCalledWith(
+      'https://huggingface.co/settings/tokens',
+    );
+  });
+
+  it('does not show Access Denied for 500 server errors', () => {
+    hfStore.hfToken = '';
+    hfStore.useHfToken = false;
+
+    const error: ErrorState = createErrorState(
+      new Error('Client error: 500'),
+      'download',
+      'huggingface',
+      {modelId: 'test-model'},
+    );
+
+    const {getByText, queryByText} = render(
+      <DownloadErrorDialog
+        visible={true}
+        onDismiss={mockDismiss}
+        error={error}
+        model={mockModel}
+        onTryAgain={mockTryAgain}
+      />,
+    );
+
+    expect(
+      getByText(l10n.en.components.downloadErrorDialog.downloadFailedTitle),
+    ).toBeTruthy();
+    expect(
+      queryByText(l10n.en.components.downloadErrorDialog.forbiddenTitle),
+    ).toBeNull();
+  });
 });

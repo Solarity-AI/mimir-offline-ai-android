@@ -62,6 +62,26 @@ describe('API error handling', () => {
       'Error fetching model files: Not Found',
     );
   });
+
+  it('preserves HTTP 401 and 403 status codes in fetchModelFilesDetails and fetchGGUFSpecs', async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+    });
+    await expect(fetchModelFilesDetails('org/gated')).rejects.toThrow(
+      'Error fetching model files (status: 401): Unauthorized',
+    );
+
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+    });
+    await expect(fetchGGUFSpecs('org/gated')).rejects.toThrow(
+      'Error fetching GGUF specs (status: 403): Forbidden',
+    );
+  });
 });
 
 describe('fetchGGUFSpecs', () => {

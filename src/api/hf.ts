@@ -119,7 +119,13 @@ export const fetchModelFilesDetails = async (
     const response = await fetch(url, {headers});
 
     if (!response.ok) {
-      throw new Error(`Error fetching model files: ${response.statusText}`);
+      const statusPart =
+        typeof response.status === 'number'
+          ? ` (status: ${response.status})`
+          : '';
+      throw new Error(
+        `Error fetching model files${statusPart}: ${response.statusText}`,
+      );
     }
 
     const data: ModelFileDetails[] = await response.json();
@@ -148,7 +154,13 @@ export const fetchGGUFSpecs = async (
     const response = await fetch(url, {headers});
 
     if (!response.ok) {
-      throw new Error(`Error fetching GGUF specs: ${response.statusText}`);
+      const statusPart =
+        typeof response.status === 'number'
+          ? ` (status: ${response.status})`
+          : '';
+      throw new Error(
+        `Error fetching GGUF specs${statusPart}: ${response.statusText}`,
+      );
     }
 
     const data: GGUFSpecs = await response.json();
