@@ -6,7 +6,8 @@ import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import {chatSessionRepository} from '../repositories/ChatSessionRepository';
 
-import {uiStore, palStore} from '../store';
+import {uiStore, palStore, modelStore, chatSessionStore} from '../store';
+import {buildBackupBundle} from './backupBundle';
 import {ensureLegacyStoragePermission} from './androidPermission';
 import {derivedText, userId} from './chat';
 import {getAbsoluteThumbnailPath, isLocalThumbnailPath} from './imageUtils';
@@ -121,6 +122,53 @@ export const exportAllChatSessions = async (): Promise<void> => {
     await shareJsonData(jsonData, filename);
   } catch (error) {
     console.error('Error exporting all chat sessions:', error);
+    throw error;
+  }
+};
+
+/**
+ * Export all chat sessions and model settings into a single JSON backup file.
+ */
+export const exportMimirBackup = async (): Promise<void> => {
+  try {
+    const sessions = await chatSessionRepository.getAllSessions();
+    const exportedSessions: any[] = [];
+
+    for (const session of sessions) {
+      const sessionData = await chatSessionRepository.getSessionById(
+        session.id,
+      );
+      if (sessionData) {
+        const {
+          session: sessionInfo,
+          messages,
+          completionSettings,
+        } = sessionData;
+        exportedSessions.push({
+          id: sessionInfo.id,
+          title: sessionInfo.title,
+          date: sessionInfo.date,
+          messages: messages.map(toExportedMessage),
+          completionSettings: completionSettings
+            ? JSON.parse(completionSettings.settings)
+            : {},
+          activePalId: sessionInfo.activePalId,
+        });
+      }
+    }
+
+    const bundle = buildBackupBundle({
+      sessions: exportedSessions,
+      models: modelStore.models,
+      contextInitParams: modelStore.contextInitParams,
+      newChatCompletionSettings: chatSessionStore.newChatCompletionSettings,
+    });
+
+    const timestamp = format(new Date(), 'yyyy-MM-dd_HH-mm-ss');
+    const filename = `mimir_backup_${timestamp}.json`;
+    await shareJsonData(JSON.stringify(bundle, null, 2), filename);
+  } catch (error) {
+    console.error('Error exporting Mimir backup:', error);
     throw error;
   }
 };

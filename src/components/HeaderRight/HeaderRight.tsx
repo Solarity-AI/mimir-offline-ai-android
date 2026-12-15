@@ -29,6 +29,7 @@ import {
   exportChatSession,
   exportChatSessionAsMarkdown,
   exportAllChatSessions,
+  exportMimirBackup,
 } from '../../utils/exportUtils';
 
 import {RenameModal, UsageStats} from '..';
@@ -133,6 +134,16 @@ export const HeaderRight: React.FC = observer(() => {
     } catch (error) {
       console.error('Error exporting all sessions:', error);
       Alert.alert('Export Error', 'Failed to export all sessions.');
+    }
+    closeMenu();
+  };
+
+  const onPressExportBackup = async () => {
+    try {
+      await exportMimirBackup();
+    } catch (error) {
+      console.error('Error exporting backup:', error);
+      Alert.alert('Export Error', 'Failed to export backup.');
     }
     closeMenu();
   };
@@ -261,6 +272,11 @@ export const HeaderRight: React.FC = observer(() => {
               key="export-all"
               onPress={onPressExportAllSessions}
               label={l10n.components.headerRight.exportAllSessions}
+            />,
+            <Menu.Item
+              key="export-backup"
+              onPress={onPressExportBackup}
+              label={l10n.components.headerRight.exportBackup}
             />,
             <Menu.Item
               key="import"
