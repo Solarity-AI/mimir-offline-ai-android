@@ -577,35 +577,59 @@ describe('LocalApiServerStore lifecycle', () => {
     expect(store.lastError).toBe('listen_failed');
   });
 
-  it('admits two new requests once two admitted ones have ended', async () => {
+  it('runs 1 generation at a time with a FIFO queue of 4 and returns 429 Retry-After beyond it', async () => {
     const held = heldContext();
     const {server, key} = await startWithAutoKey();
-    const body = '{"messages":[{"role":"user","content":"hi"}]}';
-    const post = `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nAuthorization: Bearer ${key}\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
-    const [left, served, busy] = [
-      server.connect(),
-      server.connect(),
-      server.connect(),
-    ];
-    [left, served, busy].forEach(socket => socket.receive(post));
-    await flush();
-    expect(busy.output).toMatch(/^HTTP\/1\.1 503 /);
+    const post = (tag: string) => {
+      const body = JSON.stringify({messages: [{role: 'user', content: tag}]});
+      return `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nAuthorization: Bearer ${key}\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+    };
 
-    left.peerClose();
+    const admitted = Array.from({length: 5}, () => server.connect());
+    const overflow = server.connect();
+    admitted.forEach((socket, index) => socket.receive(post(`req-${index}`)));
+    overflow.receive(post('req-overflow'));
+    await flush();
+
+    // Only 1 runs on the engine; 4 wait in FIFO order; 6th gets 429 Retry-After.
+    expect(held.context.completion).toHaveBeenCalledTimes(1);
+    expect(overflow.output).toMatch(/^HTTP\/1\.1 429 Too Many Requests\r\n/);
+    expect(overflow.output).toContain('Retry-After: 5\r\n');
+    expect(overflow.output).toContain('"code":"rate_limit_exceeded"');
+
+    for (let i = 0; i < 5; i++) {
+      expect(held.context.completion).toHaveBeenCalledTimes(i + 1);
+      expect(admitted[i].output).toBe('');
+      held.settle(i);
+      await flush();
+      expect(admitted[i].output).toMatch(/^HTTP\/1\.1 200 /);
+    }
+    expect(mockModelStore.isGenerationBusy).toBe(false);
+  });
+
+  it('queues API requests fairly behind an active UI generation', async () => {
+    const held = heldContext();
+    const {server, key} = await startWithAutoKey();
+    const body = '{"messages":[{"role":"user","content":"from-api"}]}';
+    const post = `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nAuthorization: Bearer ${key}\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+
+    // UI chat acquires the generation slot first.
+    const uiLease = await mockModelStore.acquireGeneration();
+    expect(uiLease).not.toBeNull();
+
+    const apiSocket = server.connect();
+    apiSocket.receive(post);
+    await flush();
+    // API request waits cleanly without calling the engine while UI holds the lease.
+    expect(held.context.completion).not.toHaveBeenCalled();
+
+    // Once UI finishes, the queued API request runs immediately.
+    uiLease!.end();
+    await flush();
+    expect(held.context.completion).toHaveBeenCalledTimes(1);
     held.settle(0);
     await flush();
-    held.settle(1);
-    await flush();
-    expect(served.output).toMatch(/^HTTP\/1\.1 200 /);
-
-    const next = [server.connect(), server.connect()];
-    next.forEach(socket => socket.receive(post));
-    await flush();
-    held.settle(2);
-    await flush();
-    held.settle(3);
-    await flush();
-    next.forEach(socket => expect(socket.output).toMatch(/^HTTP\/1\.1 200 /));
+    expect(apiSocket.output).toMatch(/^HTTP\/1\.1 200 /);
     expect(mockModelStore.isGenerationBusy).toBe(false);
   });
 

@@ -169,6 +169,7 @@ const STATUS_TEXT: Record<number, string> = {
   408: 'Request Timeout',
   411: 'Length Required',
   413: 'Payload Too Large',
+  429: 'Too Many Requests',
   500: 'Internal Server Error',
   503: 'Service Unavailable',
 };
