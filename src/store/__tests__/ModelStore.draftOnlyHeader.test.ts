@@ -263,7 +263,11 @@ describe('loading a draft-only GGUF (real headers)', () => {
     expect(initLlama).not.toHaveBeenCalled();
     expect(modelStore.isContextLoading).toBe(false);
     expect(modelStore.loadingModel).toBeUndefined();
-    expect(modelStore.modelLoadError).toBeNull();
+    expect(modelStore.modelLoadError).not.toBeNull();
+    expect(modelStore.modelLoadError?.metadata?.failureCategory).toBe(
+      'not_chat_model',
+    );
+    expect(modelStore.modelLoadError?.message).toMatch(/not a chat model/i);
   };
 
   it('refuses a draft whose header was read', async () => {
@@ -533,7 +537,7 @@ describe('model lists with a downloaded draft-only GGUF (real headers)', () => {
     (RNFS.exists as jest.Mock).mockResolvedValue(true);
   });
 
-  it('leaves the draft out of the available models and keeps it on the Models screen', async () => {
+  it('leaves the draft out of availableModels and displayModels, exposing it only in addonModels', async () => {
     const draft = hfRecord(
       'ggml-org',
       'Qwen3.5-4B-GGUF',
@@ -550,9 +554,8 @@ describe('model lists with a downloaded draft-only GGUF (real headers)', () => {
 
     expect(modelStore.availableModels.map(m => m.id)).toEqual([chat.id]);
     expect(modelStore.isModelAvailable(draft.id)).toBe(false);
-    expect(modelStore.displayModels.map(m => m.id)).toEqual(
-      expect.arrayContaining([draft.id, chat.id]),
-    );
+    expect(modelStore.displayModels.map(m => m.id)).toEqual([chat.id]);
+    expect(modelStore.addonModels.map(m => m.id)).toEqual([draft.id]);
   });
 });
 

@@ -30,6 +30,8 @@ import {
   getVisionModelSizeBreakdown,
 } from './multimodalHelpers';
 import {isDraftOnlyFilename} from './mtp';
+import {classifyGGUFModel} from './ggufClassification';
+import {getModelFileTotalSize} from './hf';
 
 export const L10nContext = React.createContext<
   (typeof l10n)[keyof typeof l10n]
@@ -420,15 +422,27 @@ export function hfAsModel(
   // Check if this is a vision repository
   const isVision = isVisionRepo(hfModel.siblings || []);
 
+  // Classify file role (GGUF metadata first, filename/folder patterns second).
+  const classification = classifyGGUFModel({
+    rfilename: modelFile.rfilename,
+    ggufRole: modelFile.ggufRole,
+    ggufMetadata: modelFile.ggufMetadata,
+  });
+
   // Check if this is a projection model
-  const isProjModel = isProjectionModel(modelFile.rfilename);
+  const isProjModel =
+    isProjectionModel(modelFile.rfilename) ||
+    classification.role === 'projector';
 
-  // Vision is decided per repo, but a speculative draft that merely lives
-  // alongside an mmproj cannot use one — it would pull the projector down for
-  // nothing and offer image attach on a model that never loads.
-  const isDraftOnly = isDraftOnlyFilename(modelFile.rfilename);
+  // Vision is decided per repo, but a speculative draft or non-chat helper that
+  // merely lives alongside an mmproj cannot use one — it would pull the
+  // projector down for nothing and offer image attach on a model that never loads.
+  const isDraftOnly =
+    isDraftOnlyFilename(modelFile.rfilename) ||
+    classification.role === 'draft' ||
+    !classification.isStandaloneChat;
 
-  // Check if this is a vision LLM (in a vision repo but not a projection model)
+  // Check if this is a vision LLM (in a vision repo and a standalone chat model)
   const isVisionLLM = isVision && !isProjModel && !isDraftOnly;
 
   // Get compatible projection models if this is a vision LLM
@@ -470,8 +484,8 @@ export function hfAsModel(
     type: extractHFModelType(hfModel.id),
     author: hfModel.author,
     repo: repo,
-    name: extractHFModelTitle(modelFile.rfilename),
-    size: modelFile.size ?? 0,
+    name: extractHFModelTitle(modelFile.displayName ?? modelFile.rfilename),
+    size: getModelFileTotalSize(modelFile) ?? modelFile.size ?? 0,
     params: hfModel.specs?.gguf?.total ?? 0,
     isDownloaded: false,
     downloadUrl: modelFile.url ?? '',
@@ -491,13 +505,19 @@ export function hfAsModel(
     hfModelFile: modelFile,
     hfModel: hfModel,
 
-    // Set multimodal fields
+    // Set multimodal / role fields
     supportsMultimodal: isVisionLLM,
+    ggufRole:
+      classification.source === 'metadata'
+        ? classification.role
+        : modelFile.ggufRole,
     modelType: isProjModel
       ? ModelType.PROJECTION
-      : isVisionLLM
-        ? ModelType.VISION
-        : undefined,
+      : classification.role === 'draft'
+        ? ModelType.DRAFT
+        : isVisionLLM
+          ? ModelType.VISION
+          : undefined,
     compatibleProjectionModels: isVisionLLM
       ? compatibleProjectionModels
       : undefined,
@@ -853,9 +873,14 @@ export function getQuantRank(level: string): number {
 export * from './cacheUtils';
 export * from './errors';
 export * from './formatters';
+export * from './ggufClassification';
+export * from './modelLoadErrors';
+export * from './modelLoadReport';
 export * from './mtp';
 export * from './multimodalHelpers';
 export * from './network';
+export * from './preDownloadFit';
+export * from './recommendedModels';
 export * from './types';
 export * from './hf';
 export * from './hfResolve';

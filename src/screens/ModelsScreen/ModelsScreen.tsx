@@ -21,7 +21,9 @@ import {
   DownloadErrorDialog,
   ErrorSnackbar,
   HFTokenSheet,
+  ModelLoadProblemSheet,
   ModelSettingsSheet,
+  RecommendedModelsCard,
   RemoteModelSheet,
   ServerDetailsSheet,
 } from '../../components';
@@ -50,6 +52,8 @@ export const ModelsScreen: React.FC = observer(() => {
   // Centralized error state tracking - derive directly from MobX stores
   const [activeError, setActiveError] = useState<ErrorState | null>(null);
   const [isShowingErrorDialog, setIsShowingErrorDialog] = useState(false);
+  const [problemReportError, setProblemReportError] =
+    useState<ErrorState | null>(null);
 
   // Remote model / server details sheets
   const [remoteModelSheetVisible, setRemoteModelSheetVisible] = useState(false);
@@ -385,6 +389,14 @@ export const ModelsScreen: React.FC = observer(() => {
           error={activeError}
           onDismiss={handleDismissError}
           onRetry={handleRetryAction}
+          onReport={
+            activeError.context === 'modelInit'
+              ? () => {
+                  setProblemReportError(activeError);
+                  handleDismissError();
+                }
+              : undefined
+          }
           onSettings={() => {
             handleDismissError();
             setHfTokenSheetVisible(true);
@@ -402,7 +414,10 @@ export const ModelsScreen: React.FC = observer(() => {
         extraData={activeModelId}
         renderItem={renderGroupHeader}
         ListHeaderComponent={
-          isModelFolderSupported() ? <ModelFolderCard /> : undefined
+          <View>
+            {isModelFolderSupported() ? <ModelFolderCard /> : null}
+            <RecommendedModelsCard />
+          </View>
         }
         refreshControl={
           <RefreshControl
@@ -457,6 +472,12 @@ export const ModelsScreen: React.FC = observer(() => {
         onAddRemoteModel={handleAddRemoteModel}
         onManageServers={handleManageServers}
         hasServers={serverStore.servers.length > 0}
+      />
+      <ModelLoadProblemSheet
+        isVisible={!!problemReportError}
+        onClose={() => setProblemReportError(null)}
+        error={problemReportError}
+        screen="Models"
       />
       <ModelSettingsSheet
         isVisible={settingsVisible}

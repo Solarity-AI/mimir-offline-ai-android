@@ -3,6 +3,11 @@
  */
 
 import {extractModelPrecision, getQuantRank} from '.';
+import {
+  classifyGGUFMetadata,
+  classifyGGUFModel,
+  isStandaloneChatModel,
+} from './ggufClassification';
 import {HuggingFaceModel, ModelFile} from './types';
 import {MMProjRegex} from './multimodalPatterns';
 
@@ -12,7 +17,7 @@ import {MMProjRegex} from './multimodalPatterns';
  * @returns boolean indicating if the repository contains vision models
  */
 export function isVisionRepo(siblings: ModelFile[]): boolean {
-  return siblings.some(f => MMProjRegex.test(f.rfilename));
+  return getMmprojFiles(siblings).length > 0;
 }
 
 /**
@@ -21,16 +26,51 @@ export function isVisionRepo(siblings: ModelFile[]): boolean {
  * @returns Array of mmproj filenames
  */
 export function getMmprojFiles(siblings: ModelFile[]): ModelFile[] {
-  return siblings.filter(f => MMProjRegex.test(f.rfilename));
+  return siblings.filter(
+    f =>
+      f.rfilename.toLowerCase().endsWith('.gguf') &&
+      (MMProjRegex.test(f.rfilename) ||
+        classifyGGUFMetadata(f.ggufMetadata, f.rfilename)?.role ===
+          'projector'),
+  );
 }
 
 /**
- * Gets the LLM files (non-mmproj files) from a repository
+ * Gets standalone chat LLM files from a repository, excluding projectors
+ * (`mmproj`), speculative draft helpers (`dflash`, `mtp-`, `MTP/`), and other
+ * non-chat helpers (`imatrix`, `engram`, adapters, secondary shards).
+ * Uses GGUF metadata first when present, filename/folder patterns second.
  * @param siblings Array of model files in the repository
- * @returns Array of LLM model files
+ * @returns Array of standalone chat LLM model files
  */
 export function getLLMFiles(siblings: ModelFile[]): ModelFile[] {
-  return siblings.filter(f => !MMProjRegex.test(f.rfilename));
+  return siblings.filter(f => isStandaloneChatModel(f));
+}
+
+/**
+ * Gets non-chat add-on/helper files from a repository (projectors, speculative
+ * drafts, imatrix/engram helpers) so they can be shown only as add-ons of
+ * their model rather than as standalone chat models.
+ */
+export function getAddonFiles(siblings: ModelFile[]): {
+  projectors: ModelFile[];
+  drafts: ModelFile[];
+  helpers: ModelFile[];
+} {
+  const projectors: ModelFile[] = [];
+  const drafts: ModelFile[] = [];
+  const helpers: ModelFile[] = [];
+  for (const file of siblings) {
+    const {role} = classifyGGUFModel(file);
+    if (role === 'projector') {
+      projectors.push(file);
+    } else if (role === 'draft') {
+      drafts.push(file);
+    } else if (role === 'helper') {
+      helpers.push(file);
+    }
+  }
+  return {projectors, drafts, helpers};
 }
 
 /**
@@ -39,7 +79,10 @@ export function getLLMFiles(siblings: ModelFile[]): ModelFile[] {
  * @returns boolean indicating if the model is a projection model
  */
 export function isProjectionModel(filename: string): boolean {
-  return MMProjRegex.test(filename);
+  return (
+    MMProjRegex.test(filename) ||
+    classifyGGUFModel({filename}).role === 'projector'
+  );
 }
 
 /**

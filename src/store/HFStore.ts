@@ -12,7 +12,10 @@ import {
 } from '../config/urls';
 
 import {enrichSiblingsWithStorage} from '../utils';
-import {processHFSearchResults} from '../utils/hf';
+import {
+  mergeFileDetailsIntoSiblings,
+  processHFSearchResults,
+} from '../utils/hf';
 import {ErrorState, createErrorState} from '../utils/errors';
 
 import {HuggingFaceModel} from '../utils/types';
@@ -221,20 +224,11 @@ class HFStore {
     model: HuggingFaceModel,
     fileDetails: any[],
   ) {
-    const mergedSiblings = model.siblings.map(file => {
-      const details = fileDetails.find(
-        detail => detail.path === file.rfilename,
-      );
-      if (!details) {
-        return {...file};
-      }
-      return {
-        ...file,
-        size: details.size,
-        oid: details.oid,
-        lfs: details.lfs,
-      };
-    });
+    const mergedSiblings = mergeFileDetailsIntoSiblings(
+      model.id,
+      model.siblings,
+      fileDetails,
+    );
 
     return enrichSiblingsWithStorage(model, mergedSiblings);
   }

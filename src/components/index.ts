@@ -42,11 +42,13 @@ export * from './ModelsHeaderRight';
 export * from './ModelsResetDialog';
 export * from './PalGenerationSettingsSheet';
 
+export * from './ModelLoadProblemSheet';
 export * from './ModelSettingsSheet';
 export * from './ModelTypeTag';
 export * from './ProjectionModelSelector';
 export * from './RenameModal';
 export * from './ReasoningBlock';
+export * from './RecommendedModelsCard';
 export * from './ResponseBubble';
 export * from './Selector';
 export * from './SendButton';

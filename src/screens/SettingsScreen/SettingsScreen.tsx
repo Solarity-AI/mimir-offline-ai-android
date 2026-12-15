@@ -257,7 +257,7 @@ export const SettingsScreen: React.FC = observer(() => {
     modelStore.contextInitParams.selectedDraftModelId;
 
   const activeModelId = modelStore.activeModel?.id;
-  const eligibleDraftModels = modelStore.displayModels.filter(
+  const eligibleDraftModels = modelStore.models.filter(
     m =>
       m.isDownloaded &&
       m.modelType !== ModelType.PROJECTION &&

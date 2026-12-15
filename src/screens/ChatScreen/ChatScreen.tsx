@@ -8,6 +8,7 @@ import {
   Bubble,
   ChatView,
   ErrorSnackbar,
+  ModelLoadProblemSheet,
   VoiceMemorySheet,
   VoiceModeControlsContext,
   VoiceModeView,
@@ -32,6 +33,7 @@ import {
 import {hasVideoCapability} from '../../utils/pal-capabilities';
 
 import {L10nContext} from '../../utils';
+import type {ErrorState} from '../../utils/errors';
 import {
   clampEffort,
   resolveReasoningCapability,
@@ -75,6 +77,8 @@ export const ChatScreen: React.FC = observer(() => {
   const [isPalSheetVisible, setIsPalSheetVisible] = useState(false);
 
   // State for model error report sheet
+  const [problemReportError, setProblemReportError] =
+    useState<ErrorState | null>(null);
 
   const {handleSendPress, handleStopPress} = useChatSession(
     currentMessageInfo,
@@ -356,8 +360,18 @@ export const ChatScreen: React.FC = observer(() => {
         <ErrorSnackbar
           error={modelStore.modelLoadError}
           onDismiss={() => modelStore.clearModelLoadError()}
+          onReport={() => {
+            setProblemReportError(modelStore.modelLoadError);
+            modelStore.clearModelLoadError();
+          }}
         />
       )}
+      <ModelLoadProblemSheet
+        isVisible={!!problemReportError}
+        onClose={() => setProblemReportError(null)}
+        error={problemReportError}
+        screen="Chat"
+      />
       {activePal && (
         <PalSheet
           isVisible={isPalSheetVisible}

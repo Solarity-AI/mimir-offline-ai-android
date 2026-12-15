@@ -7,6 +7,10 @@ import {
   ModelType,
 } from './types';
 import {FlashAttnType, defaultFlashAttnType} from './flashAttnCompatibility';
+import {
+  classifyGGUFMetadata,
+  extractGGUFMetadataHintsFromInfo,
+} from './ggufClassification';
 import type {GGUFEmbeddingTensors} from './ggufHeader';
 import type {Tier} from '../services/deviceRules/types';
 
@@ -173,9 +177,19 @@ export function parseGGUFMetadata(info: GGUFInfo): GGUFMetadata | undefined {
   const swaPattern = raw('attention.sliding_window_pattern');
   const sharedKvLayers = positiveInteger(num('attention.shared_kv_layers'));
 
-  return {
+  const hints = extractGGUFMetadataHintsFromInfo(info);
+  const parsed: GGUFMetadata = {
     metadataVersion: GGUF_METADATA_VERSION,
     architecture,
+    general_type: hints.general_type,
+    general_tags: hints.general_tags,
+    has_vision_encoder: hints.has_vision_encoder,
+    has_audio_encoder: hints.has_audio_encoder,
+    projector_type: hints.projector_type,
+    adapter_type: hints.adapter_type,
+    has_target_layers: hints.has_target_layers,
+    split_no: hints.split_no,
+    split_count: hints.split_count,
     n_layers,
     n_embd,
     n_head,
@@ -209,6 +223,11 @@ export function parseGGUFMetadata(info: GGUFInfo): GGUFMetadata | undefined {
     nextn_predict_layers: nonNegative(num('nextn_predict_layers')) ?? 0,
     embedding_length_out: nonNegative(num('embedding_length_out')),
   };
+  const roleVerdict = classifyGGUFMetadata(parsed);
+  if (roleVerdict) {
+    parsed.ggufRole = roleVerdict.role;
+  }
+  return parsed;
 }
 
 /**

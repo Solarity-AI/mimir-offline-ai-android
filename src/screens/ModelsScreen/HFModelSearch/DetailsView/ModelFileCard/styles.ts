@@ -102,6 +102,33 @@ export const createStyles = (theme: Theme, isProjectionModel) =>
       color: theme.colors.onErrorContainer,
       fontWeight: '500',
     },
+    fitChip: {
+      borderRadius: 12,
+      paddingVertical: 2,
+      paddingHorizontal: 8,
+    },
+    fitChipFits: {
+      backgroundColor: theme.dark ? '#173B23' : '#DCF5E4',
+    },
+    fitChipTight: {
+      backgroundColor: theme.dark ? '#3E2E0A' : '#FEF3C7',
+    },
+    fitChipWontFit: {
+      backgroundColor: theme.colors.errorContainer,
+    },
+    fitChipText: {
+      fontSize: 11,
+      fontWeight: '600',
+    },
+    fitChipFitsText: {
+      color: theme.dark ? '#7EE787' : '#146C2E',
+    },
+    fitChipTightText: {
+      color: theme.dark ? '#F2CC60' : '#92400E',
+    },
+    fitChipWontFitText: {
+      color: theme.colors.onErrorContainer,
+    },
     progressContainer: {
       marginTop: 8,
     },

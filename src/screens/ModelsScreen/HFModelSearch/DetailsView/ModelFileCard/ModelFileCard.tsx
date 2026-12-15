@@ -22,7 +22,11 @@ import {
   isProjectionModel,
   getVisionModelSizeBreakdown,
   isVisionRepo,
+  evaluatePreDownloadFit,
+  getModelFileTotalSize,
+  PreDownloadFitAssessment,
 } from '../../../../../utils';
+import {readTotalMemory} from '../../../../../services/memory';
 import {t} from '../../../../../locales';
 import {isLegacyQuantization} from '../../../../../utils/modelSettings';
 import {
@@ -37,6 +41,8 @@ import {ChevronRightIcon} from '../../../../../assets/icons';
 interface ModelFileCardProps {
   modelFile: ModelFile;
   hfModel: HuggingFaceModel;
+  preDownloadFit?: PreDownloadFitAssessment;
+  deviceMemoryBytes?: number;
 }
 
 type Warning = {
@@ -47,11 +53,52 @@ type Warning = {
 };
 
 export const ModelFileCard: FC<ModelFileCardProps> = observer(
-  ({modelFile, hfModel}) => {
+  ({
+    modelFile,
+    hfModel,
+    preDownloadFit: providedFit,
+    deviceMemoryBytes: providedDeviceMemoryBytes,
+  }) => {
     const [showWarning, setShowWarning] = useState(false);
     const [showVisionSheet, setShowVisionSheet] = useState(false);
+    const [localDeviceMemoryBytes, setLocalDeviceMemoryBytes] = useState<
+      number | undefined
+    >(providedDeviceMemoryBytes);
     const theme = useTheme();
     const l10n = useContext(L10nContext);
+
+    React.useEffect(() => {
+      if (
+        providedFit !== undefined ||
+        providedDeviceMemoryBytes !== undefined
+      ) {
+        return;
+      }
+      let cancelled = false;
+      readTotalMemory().then(read => {
+        if (!cancelled && read.state === 'read' && read.bytes > 0) {
+          setLocalDeviceMemoryBytes(read.bytes);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, [providedFit, providedDeviceMemoryBytes]);
+
+    const effectiveDeviceMemoryBytes =
+      providedDeviceMemoryBytes ?? localDeviceMemoryBytes;
+
+    const fitAssessment = useMemo(
+      () =>
+        providedFit ??
+        evaluatePreDownloadFit(modelFile, hfModel, {
+          deviceMemoryBytes: effectiveDeviceMemoryBytes,
+          contextInitParams: modelStore.contextInitParams,
+        }),
+      [providedFit, modelFile, hfModel, effectiveDeviceMemoryBytes],
+    );
+
+    const willNotFit = fitAssessment.kind === 'will_not_fit';
 
     // Memoize to prevent unnecessary re-renders
     const isProjection = useMemo(
@@ -64,9 +111,10 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
     );
     const HF_YELLOW = '#FFD21E';
 
+    const totalFileSize = getModelFileTotalSize(modelFile) ?? modelFile.size;
     // Check if we have all the necessary data, as some are fetched async, like size.
     const isModelInfoReady = Boolean(
-      modelFile.size !== undefined && modelFile.canFitInStorage !== undefined,
+      totalFileSize !== undefined && modelFile.canFitInStorage !== undefined,
     );
 
     const convertedModel = useMemo(
@@ -117,18 +165,34 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
     );
 
     const warnings = [
+      willNotFit && {
+        type: 'will_not_fit',
+        icon: 'memory',
+        message: t(
+          l10n.models.modelFile.fit?.willNotFitDetail ||
+            "Too large for this phone's memory ({{ram}}). {{reason}}",
+          {
+            ram: effectiveDeviceMemoryBytes
+              ? formatBytes(effectiveDeviceMemoryBytes, 2)
+              : '?',
+            reason: fitAssessment.reason,
+          },
+        ),
+        shortMessage: l10n.models.modelFile.fit?.willNotFit || 'Will not fit',
+      },
       !modelFile.canFitInStorage && {
         type: 'storage',
         icon: 'zip-disk',
         message: l10n.models.modelFile.warnings.storage.message,
         shortMessage: l10n.models.modelFile.warnings.storage.shortMessage,
       },
-      shortMemoryWarning && {
-        type: 'memory',
-        icon: 'memory',
-        message: l10n.models.modelFile.warnings.memory.message,
-        shortMessage: shortMemoryWarning,
-      },
+      !willNotFit &&
+        shortMemoryWarning && {
+          type: 'memory',
+          icon: 'memory',
+          message: l10n.models.modelFile.warnings.memory.message,
+          shortMessage: shortMemoryWarning,
+        },
       multimodalWarning && {
         type: 'multimodal',
         icon: 'alert-circle-outline',
@@ -197,6 +261,10 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
     };
 
     const handleDownload = () => {
+      if (willNotFit) {
+        setShowWarning(true);
+        return;
+      }
       if (isDownloaded) {
         Alert.alert(
           l10n.models.modelFile.alerts.alreadyDownloadedTitle,
@@ -238,9 +306,19 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
 
     const downloadIcon = isDownloaded
       ? 'delete'
-      : modelFile.canFitInStorage
+      : modelFile.canFitInStorage && !willNotFit
         ? 'download-outline'
         : 'download-off-outline';
+
+    const fitVerdictLabel =
+      fitAssessment.kind === 'fits'
+        ? l10n.models.modelFile.fit?.fits || 'Fits'
+        : fitAssessment.kind === 'fits_smaller_context'
+          ? l10n.models.modelFile.fit?.fitsSmallerContext ||
+            'Fits with a smaller context'
+          : fitAssessment.kind === 'will_not_fit'
+            ? l10n.models.modelFile.fit?.willNotFit || 'Will not fit'
+            : null;
 
     const handleWarningPress = () => {
       setShowWarning(true);
@@ -250,9 +328,9 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
       setShowWarning(false);
     };
 
-    // Get enhanced size display for vision models
+    // Get enhanced size display for single, split, and vision models
     const getEnhancedSizeDisplay = () => {
-      if (!modelFile.size) {
+      if (!totalFileSize) {
         return '';
       }
 
@@ -262,13 +340,16 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
       const isVisionLLM = isVision && !isProjModel;
 
       if (isVisionLLM) {
-        const sizeBreakdown = getVisionModelSizeBreakdown(modelFile, hfModel);
+        const sizeBreakdown = getVisionModelSizeBreakdown(
+          {...modelFile, size: totalFileSize},
+          hfModel,
+        );
         if (sizeBreakdown.hasProjection) {
           return `${formatBytes(sizeBreakdown.totalSize, 2, false, true)}`;
         }
       }
 
-      return formatBytes(modelFile.size, 2, false, true);
+      return formatBytes(totalFileSize, 2, false, true);
     };
 
     return (
@@ -295,33 +376,96 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
                 ellipsizeMode="middle"
                 style={styles.fileName}
                 testID={`model-file-name-${modelFile.rfilename}`}>
-                {modelFile.rfilename}
+                {modelFile.displayName ?? modelFile.rfilename}
               </Text>
               <View style={styles.metadataRow}>
-                {isModelInfoReady && modelFile.size && (
-                  <Text variant="labelSmall" style={styles.fileSize}>
+                {isModelInfoReady && totalFileSize && (
+                  <Text
+                    variant="labelSmall"
+                    style={styles.fileSize}
+                    testID={`model-file-size-${modelFile.rfilename}`}>
                     {getEnhancedSizeDisplay()}
                   </Text>
                 )}
-                {isModelInfoReady && warnings.length > 0 && (
-                  <Pressable onPress={handleWarningPress}>
-                    <View style={styles.warningChip}>
-                      <IconButton
-                        icon={warnings[0].icon}
-                        iconColor={theme.colors.onErrorContainer}
-                        size={12}
-                        style={styles.warningIcon}
-                      />
-                      <Text style={styles.warningText}>
-                        {warnings.length > 1
-                          ? t(l10n.models.modelFile.warnings.multiple, {
-                              count: warnings.length.toString(),
-                            })
-                          : warnings[0].shortMessage}
+                {modelFile.splitCount && modelFile.splitCount > 1 && (
+                  <Text variant="labelSmall" style={styles.fileSize}>
+                    {t(
+                      l10n.models.modelFile.fit?.partsCount ||
+                        '{{count}} parts',
+                      {count: String(modelFile.splitCount)},
+                    )}
+                  </Text>
+                )}
+                {isModelInfoReady &&
+                  effectiveDeviceMemoryBytes !== undefined &&
+                  effectiveDeviceMemoryBytes > 0 && (
+                    <Text variant="labelSmall" style={styles.fileSize}>
+                      {t(
+                        l10n.models.modelFile.fit?.phoneRamShort ||
+                          '{{ram}} RAM',
+                        {ram: formatBytes(effectiveDeviceMemoryBytes, 2)},
+                      )}
+                    </Text>
+                  )}
+                {isModelInfoReady && fitVerdictLabel && (
+                  <Pressable
+                    onPress={
+                      fitAssessment.kind === 'will_not_fit'
+                        ? handleWarningPress
+                        : undefined
+                    }
+                    testID={`fit-verdict-${fitAssessment.kind}`}>
+                    <View
+                      style={[
+                        styles.fitChip,
+                        fitAssessment.kind === 'fits'
+                          ? styles.fitChipFits
+                          : fitAssessment.kind === 'fits_smaller_context'
+                            ? styles.fitChipTight
+                            : styles.fitChipWontFit,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.fitChipText,
+                          fitAssessment.kind === 'fits'
+                            ? styles.fitChipFitsText
+                            : fitAssessment.kind === 'fits_smaller_context'
+                              ? styles.fitChipTightText
+                              : styles.fitChipWontFitText,
+                        ]}>
+                        {fitVerdictLabel}
                       </Text>
                     </View>
                   </Pressable>
                 )}
+                {isModelInfoReady &&
+                  warnings.filter(w => w.type !== 'will_not_fit').length >
+                    0 && (
+                    <Pressable onPress={handleWarningPress}>
+                      <View style={styles.warningChip}>
+                        <IconButton
+                          icon={
+                            warnings.filter(w => w.type !== 'will_not_fit')[0]
+                              .icon
+                          }
+                          iconColor={theme.colors.onErrorContainer}
+                          size={12}
+                          style={styles.warningIcon}
+                        />
+                        <Text style={styles.warningText}>
+                          {warnings.filter(w => w.type !== 'will_not_fit')
+                            .length > 1
+                            ? t(l10n.models.modelFile.warnings.multiple, {
+                                count: warnings
+                                  .filter(w => w.type !== 'will_not_fit')
+                                  .length.toString(),
+                              })
+                            : warnings.filter(w => w.type !== 'will_not_fit')[0]
+                                .shortMessage}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  )}
                 {Boolean(hfModel.gated) && (
                   <View style={styles.warningChip}>
                     <IconButton
@@ -389,9 +533,11 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
                 <Tooltip
                   enterTouchDelay={50}
                   title={
-                    isModelInfoReady && !modelFile.canFitInStorage
-                      ? l10n.models.modelFile.warnings.storage.message
-                      : ''
+                    isModelInfoReady && willNotFit
+                      ? fitAssessment.reason
+                      : isModelInfoReady && !modelFile.canFitInStorage
+                        ? l10n.models.modelFile.warnings.storage.message
+                        : ''
                   }>
                   <View>
                     <IconButton
@@ -409,7 +555,8 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
                       animated
                       disabled={
                         !isModelInfoReady ||
-                        (!isDownloaded && !modelFile.canFitInStorage)
+                        (!isDownloaded &&
+                          (!modelFile.canFitInStorage || willNotFit))
                       }
                     />
                   </View>
@@ -448,6 +595,7 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
           hfModel={hfModel}
           modelFile={modelFile}
           convertedModel={convertedModel}
+          deviceMemoryBytes={effectiveDeviceMemoryBytes}
         />
       </View>
     );
