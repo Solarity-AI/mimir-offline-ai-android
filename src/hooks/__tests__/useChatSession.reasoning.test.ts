@@ -191,6 +191,52 @@ describe('useChatSession reasoning wire (local)', () => {
     expect(captured.current).not.toHaveProperty('strip_reasoning');
     expect(captured.current.reasoning_format).toBe('auto');
   });
+
+  it('strips reasoning_content and inline thinking tags when include_thinking_in_context is false', async () => {
+    setSettings({include_thinking_in_context: false});
+    const sessionWithThinking = {
+      ...(sessionFixtures as any)[0],
+      id: 'session-1',
+      messages: [
+        {
+          id: 'turn-1',
+          type: 'assistant_turn',
+          author: mockAssistant,
+          createdAt: 1,
+          steps: [
+            {
+              content: '<think>inline thought</think>Final answer.',
+              reasoningContent: 'separate native reasoning',
+            },
+          ],
+          metadata: {},
+        },
+      ],
+    };
+    chatSessionStore.sessions = [sessionWithThinking] as any;
+    const origActive = chatSessionStore.currentSessionMessages;
+    Object.defineProperty(chatSessionStore, 'currentSessionMessages', {
+      configurable: true,
+      get: () => sessionWithThinking.messages,
+    });
+    const captured = captureCompletionParams();
+    try {
+      await send();
+      const assistantMsg = captured.current.messages.find(
+        (m: any) => m.role === 'assistant',
+      );
+      expect(assistantMsg).toBeDefined();
+      expect(assistantMsg.content).toBe('Final answer.');
+      expect(assistantMsg.reasoning_content).toBeUndefined();
+      expect('reasoning_content' in assistantMsg).toBe(false);
+    } finally {
+      Object.defineProperty(chatSessionStore, 'currentSessionMessages', {
+        configurable: true,
+        value: origActive,
+        writable: true,
+      });
+    }
+  });
 });
 
 describe('useChatSession thinking budget (local)', () => {

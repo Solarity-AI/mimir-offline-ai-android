@@ -38,21 +38,25 @@ export function readChatReply({
   const raw = text.trimStart();
   const candidate = parsed || raw;
   let answer = parsed || (reasoning ? '' : raw);
+  const matchesTags = ({open, close}: ReasoningTags) =>
+    candidate.startsWith(open) ||
+    (candidate.includes(close) && !candidate.includes(open));
   const tags =
-    templateTags && (forcedOpen || candidate.startsWith(templateTags.open))
+    templateTags && (forcedOpen || matchesTags(templateTags))
       ? templateTags
-      : tagPairs.find(
-          ({open, close}) =>
-            candidate.startsWith(open) ||
-            (candidate.includes(close) && !candidate.includes(open)),
-        );
+      : tagPairs.find(matchesTags);
   if (tags) {
     const split = splitReasoning(candidate, tags, {
       forcedOpen: !candidate.startsWith(tags.open),
     });
     reasoning = reasoning || split.reasoning;
     answer = split.content;
-  } else if (partial && tagPairs.some(({open}) => open.startsWith(candidate))) {
+  } else if (
+    partial &&
+    candidate.length > 0 &&
+    (templateTags?.open.startsWith(candidate) ||
+      tagPairs.some(({open}) => open.startsWith(candidate)))
+  ) {
     answer = '';
   }
   return {

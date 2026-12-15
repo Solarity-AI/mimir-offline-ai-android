@@ -292,13 +292,15 @@ const prepareCompletion = async ({
       ?.include_thinking_in_context !== false;
   if (!includeThinkingInContext) {
     chatMessages = chatMessages.map(msg => {
-      if (msg.role === 'assistant' && typeof msg.content === 'string') {
-        return {
-          ...msg,
-          content: removeThinkingParts(msg.content),
-        };
+      if (msg.role !== 'assistant') {
+        return msg;
       }
-      return msg;
+      const next: ChatMessage = {...msg};
+      delete next.reasoning_content;
+      if (typeof next.content === 'string') {
+        next.content = removeThinkingParts(next.content);
+      }
+      return next;
     });
   }
 

@@ -3,6 +3,7 @@ import {
   applyChatTemplate,
   convertToChatMessages,
   derivedText,
+  removeThinkingParts,
   user,
   assistant,
   visibleStepContent,
@@ -655,6 +656,69 @@ describe('Test Danube2 Chat Templates', () => {
       'System prompt. </s><|prompt|>Hi there!</s><|answer|>Nice to meet you!</s><|prompt|>Can I ask a question?</s><|answer|>',
     );
   });
+
+  it('falls back to the default template when a custom model template throws', async () => {
+    const brokenTemplate: ChatTemplateConfig = {
+      name: 'broken',
+      addGenerationPrompt: true,
+      bosToken: '',
+      eosToken: '',
+      chatTemplate: '{% if unclosed',
+      systemPrompt: '',
+    };
+    const model = createModel({chatTemplate: brokenTemplate});
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await applyChatTemplate(conversationWSystem, model, null);
+      expect(typeof result).toBe('string');
+      expect(result).toContain('Hi there!');
+      expect(result).toContain('Can I ask a question?');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('falls back to the default template when context.getFormattedChat throws', async () => {
+    const model = createModel({chatTemplate: undefined});
+    const fakeContext = {
+      model: {metadata: {'tokenizer.chat_template': '{{ broken }}'}},
+      getFormattedChat: jest
+        .fn()
+        .mockRejectedValue(new Error('Invalid Jinja template')),
+    } as any;
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await applyChatTemplate(
+        conversationWSystem,
+        model,
+        fakeContext,
+      );
+      expect(fakeContext.getFormattedChat).toHaveBeenCalledTimes(1);
+      expect(typeof result).toBe('string');
+      expect(result).toContain('Hi there!');
+      expect(result).toContain('Can I ask a question?');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+});
+
+describe('removeThinkingParts', () => {
+  it('removes closed <analysis> blocks alongside think/thought/thinking tags', () => {
+    expect(
+      removeThinkingParts('<analysis>scratchpad</analysis>Final answer.'),
+    ).toBe('Final answer.');
+  });
+
+  it.each(['think', 'thought', 'thinking', 'analysis'])(
+    'removes unclosed trailing <%s> blocks from interrupted replies',
+    tag => {
+      expect(
+        removeThinkingParts(`Answer prefix.<${tag}>cut off mid-thought`),
+      ).toBe('Answer prefix.');
+      expect(removeThinkingParts(`<${tag}>only reasoning`)).toBe('');
+    },
+  );
 });
 
 describe('visibleStepContent', () => {
