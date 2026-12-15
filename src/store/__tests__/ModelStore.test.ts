@@ -5842,6 +5842,10 @@ describe('ModelStore', () => {
         const originalOS = Platform.OS;
         const originalParams = modelStore.contextInitParams;
         const {largestSuccessfulLoad, availableMemoryCeiling} = modelStore;
+        // A 16 GB device, so the load-time memory plan keeps n_ctx 4096.
+        const totalMemory = DeviceInfo.getTotalMemory as jest.Mock;
+        const deviceTotal = totalMemory.getMockImplementation();
+        totalMemory.mockReturnValue(16 * 1e9);
         Object.defineProperty(Platform, 'OS', {
           get: () => os,
           configurable: true,
@@ -5901,6 +5905,7 @@ describe('ModelStore', () => {
             modelStore.largestSuccessfulLoad = largestSuccessfulLoad;
             modelStore.availableMemoryCeiling = availableMemoryCeiling;
           });
+          totalMemory.mockImplementation(deviceTotal);
         }
       },
     );
@@ -7999,6 +8004,16 @@ describe('ModelStore', () => {
     });
 
     describe('paired load through initContext', () => {
+      // A 16 GB device, so the load-time memory plan admits target + draft.
+      const totalMemory = DeviceInfo.getTotalMemory as jest.Mock;
+      const deviceTotal = totalMemory.getMockImplementation();
+      beforeEach(() => {
+        totalMemory.mockReturnValue(16 * 1e9);
+      });
+      afterEach(() => {
+        totalMemory.mockImplementation(deviceTotal);
+      });
+
       const setupPairedDownloadedModels = () => {
         runInAction(() => {
           modelStore.models = [

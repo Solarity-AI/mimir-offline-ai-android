@@ -1,7 +1,7 @@
 jest.unmock('../../store');
 import {initLlama, loadLlamaModelInfo} from 'llama.rn';
 import {runInAction} from 'mobx';
-import {Alert} from 'react-native';
+import {Alert, Platform} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 
 import {createModel} from '../../../jest/fixtures/models';
@@ -357,6 +357,117 @@ describe('load memory check', () => {
       alerts().memoryWarningMessage,
       expect.any(Array),
     );
+  });
+
+  describe('memory plan', () => {
+    // 32 layers x 8 KV heads x 128 dims: 128 KiB of f16 KV cache per token.
+    const big = (overrides: Partial<Model> = {}) =>
+      local({
+        size: 4 * GB,
+        ggufMetadata: {
+          architecture: 'llama',
+          n_layers: 32,
+          n_embd: 4096,
+          n_head: 32,
+          n_head_kv: 8,
+          n_vocab: 32000,
+          n_embd_head_k: 128,
+          n_embd_head_v: 128,
+          metadataVersion: estimator.GGUF_METADATA_VERSION,
+        },
+        ...overrides,
+      });
+
+    const withParams = async (
+      params: Partial<typeof modelStore.contextInitParams>,
+      run: () => Promise<unknown>,
+    ) => {
+      const originalParams = modelStore.contextInitParams;
+      runInAction(() => {
+        modelStore.contextInitParams = {...originalParams, ...params};
+      });
+      try {
+        await run();
+      } finally {
+        runInAction(() => {
+          modelStore.contextInitParams = originalParams;
+        });
+      }
+    };
+
+    it('loads with a smaller context when the full one would not fit', async () => {
+      requirement.mockReturnValue(GB);
+
+      await withParams({n_ctx: 32768, n_batch: 32768}, async () => {
+        await load(big());
+
+        const params = (initLlama as jest.Mock).mock.calls[0][0];
+        expect(params.n_ctx).toBeLessThan(32768);
+        expect(params.n_ctx).toBeGreaterThanOrEqual(2048);
+        expect(params.n_batch).toBeLessThanOrEqual(params.n_ctx);
+        // The user's setting is not rewritten.
+        expect(modelStore.contextInitParams.n_ctx).toBe(32768);
+        // The existing check sees the planned context.
+        expect(requirement.mock.calls[0][2].n_ctx).toBe(params.n_ctx);
+      });
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it('turns mmap off on Android when mmap and repack would double the weights', async () => {
+      requirement.mockReturnValue(GB);
+      const originalOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+      try {
+        await withParams(
+          {n_ctx: 4096, use_mmap: 'true', no_extra_bufts: false},
+          async () => {
+            await load(big());
+
+            expect((initLlama as jest.Mock).mock.calls[0][0]).toMatchObject({
+              n_ctx: 4096,
+              use_mmap: false,
+              n_gpu_layers: 0,
+            });
+          },
+        );
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          value: originalOS,
+          configurable: true,
+        });
+      }
+    });
+
+    it('keeps the settings as they are when the load fits', async () => {
+      requirement.mockReturnValue(GB);
+
+      await withParams({n_ctx: 4096}, async () => {
+        await load(big());
+
+        expect((initLlama as jest.Mock).mock.calls[0][0].n_ctx).toBe(4096);
+      });
+    });
+
+    it('refuses a load that cannot fit and says why', async () => {
+      requirement.mockReturnValue(GB);
+      alertSpy.mockImplementation((_title, _message, buttons) =>
+        buttons?.[0]?.onPress?.(),
+      );
+
+      await expect(load(big({size: 9 * GB}))).rejects.toThrow(
+        /Model loading refused/,
+      );
+
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(alertSpy.mock.calls[0][0]).toBe(alerts().memoryWarningTitle);
+      expect(alertSpy.mock.calls[0][1]).toMatch(/8(\.0)? GB/);
+      expect(alertSpy.mock.calls[0][2]).toHaveLength(1);
+      expect(initLlama).not.toHaveBeenCalled();
+      expect(modelStore.isContextLoading).toBe(false);
+    });
   });
 
   describe('prepareMetadataForCheck', () => {
