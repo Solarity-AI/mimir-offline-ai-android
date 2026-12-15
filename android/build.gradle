@@ -40,3 +40,18 @@ allprojects {
         }
     }
 }
+
+// Keep every Android library and app subproject on the single pinned NDK.
+// Without this, AGP 9 falls back to its built-in default NDK (28.x) for
+// native packages that omit ndkVersion (e.g. react-native-speech), breaking
+// fresh read-only NDK-27 runners and mixing C++ ABIs.
+subprojects { subproject ->
+    def pinNdkVersion = {
+        def androidExt = subproject.extensions.findByName("android")
+        if (androidExt != null && rootProject.ext.has("ndkVersion")) {
+            androidExt.ndkVersion = rootProject.ext.ndkVersion
+        }
+    }
+    subproject.pluginManager.withPlugin("com.android.application", pinNdkVersion)
+    subproject.pluginManager.withPlugin("com.android.library", pinNdkVersion)
+}
