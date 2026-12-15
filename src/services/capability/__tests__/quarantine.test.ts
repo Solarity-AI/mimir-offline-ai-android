@@ -175,4 +175,27 @@ describe('Quarantine', () => {
     expect(await q.list()).toEqual([]);
     warn.mockRestore();
   });
+
+  it('preserves both entries and reads storage once on concurrent record() calls', async () => {
+    storage.getItem.mockImplementation(async (key: string) => {
+      await new Promise(resolve => setImmediate(resolve));
+      return storage.data.get(key) ?? null;
+    });
+    const q = make();
+
+    await Promise.all([
+      q.record(entry({backend: 'hexagon'})),
+      q.record(entry({backend: 'opencl'})),
+    ]);
+
+    expect(storage.getItem).toHaveBeenCalledTimes(1);
+    expect((await q.list()).map(e => e.backend).sort()).toEqual([
+      'hexagon',
+      'opencl',
+    ]);
+    expect((await make().list()).map(e => e.backend).sort()).toEqual([
+      'hexagon',
+      'opencl',
+    ]);
+  });
 });

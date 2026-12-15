@@ -838,27 +838,43 @@ export function planLoad(input: MemoryPlanInput): MemoryVerdict {
     }
   }
 
-  const onCpu = input.backend === 'cpu' || state.nGpuLayers === 0;
-  if (!fits() && onCpu && state.kvType.toLowerCase() === CacheType.F16) {
-    tryStep({
-      kvType: CacheType.Q8_0,
-      kvTypeV:
-        input.flashAttn === 'on' &&
-        state.kvTypeV.toLowerCase() === CacheType.F16
-          ? CacheType.Q8_0
-          : state.kvTypeV,
-    });
-  }
+  const tryCpuKv = () => {
+    const onCpu = input.backend === 'cpu' || state.nGpuLayers === 0;
+    if (!fits() && onCpu && state.kvType.toLowerCase() === CacheType.F16) {
+      tryStep({
+        kvType: CacheType.Q8_0,
+        kvTypeV:
+          input.flashAttn === 'on' &&
+          state.kvTypeV.toLowerCase() === CacheType.F16
+            ? CacheType.Q8_0
+            : state.kvTypeV,
+      });
+    }
+  };
+
+  tryCpuKv();
 
   while (!fits() && input.backend !== 'cpu' && state.nGpuLayers > 0) {
-    if (!tryStep({nGpuLayers: Math.floor(state.nGpuLayers / 2)})) {
-      break;
+    const nextLayers = Math.floor(state.nGpuLayers / 2);
+    if (tryStep({nGpuLayers: nextLayers})) {
+      continue;
     }
+    if (
+      state.useMmap &&
+      input.repack &&
+      tryStep({nGpuLayers: nextLayers, useMmap: false})
+    ) {
+      continue;
+    }
+    break;
   }
 
   if (!fits() && state.useMmap && input.repack) {
     tryStep({useMmap: false});
   }
+
+  // If layer reduction moved execution onto the CPU, q8_0 KV cache is now safe.
+  tryCpuKv();
 
   if (!fits()) {
     return {

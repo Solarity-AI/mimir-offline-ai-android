@@ -227,6 +227,72 @@ describe('planLoad', () => {
           verdict.changes.some(change => change.field === 'ctx'),
       ).toBe(false);
     });
+
+    it('breaks the GPU + mmap + repack deadlock by turning mmap off while reducing GPU layers', () => {
+      const gpuMmapRepack = input('4B', 8192, 4, 'gpu', {
+        useMmap: true,
+        repack: true,
+      });
+      const verdict = planLoad(gpuMmapRepack);
+
+      expect(verdict.kind).toBe('downgrade');
+      expect(verdict.peakBytes).toBeLessThanOrEqual(4 * GB);
+      if (verdict.kind === 'downgrade') {
+        expect(verdict.changes).toContainEqual({
+          field: 'useMmap',
+          from: true,
+          to: false,
+        });
+      }
+    });
+
+    it('downgrades to q8_0 KV cache once GPU offload falls back to 0 layers (CPU)', () => {
+      const cpuF16Peak = sum(
+        planPeakTerms(
+          input('4B', PLAN_MIN_CTX, 8, 'gpu', {
+            useMmap: false,
+            repack: false,
+            nGpuLayers: 0,
+            kvType: 'f16',
+          }),
+        ),
+      );
+      const cpuQ8Peak = sum(
+        planPeakTerms(
+          input('4B', PLAN_MIN_CTX, 8, 'gpu', {
+            useMmap: false,
+            repack: false,
+            nGpuLayers: 0,
+            kvType: 'q8_0',
+          }),
+        ),
+      );
+      const tightBudget = Math.floor((cpuF16Peak + cpuQ8Peak) / 2);
+      const verdict = planLoad(
+        input('4B', 8192, 8, 'gpu', {
+          useMmap: false,
+          repack: false,
+          nGpuLayers: 99,
+          kvType: 'f16',
+          budgetBytes: tightBudget,
+        }),
+      );
+
+      expect(verdict.kind).toBe('downgrade');
+      expect(verdict.peakBytes).toBeLessThanOrEqual(tightBudget);
+      if (verdict.kind === 'downgrade') {
+        expect(verdict.changes).toContainEqual({
+          field: 'nGpuLayers',
+          from: 99,
+          to: 0,
+        });
+        expect(verdict.changes).toContainEqual({
+          field: 'kvType',
+          from: 'f16',
+          to: 'q8_0',
+        });
+      }
+    });
   });
 
   it('rejects with a plain reason when nothing fits', () => {
