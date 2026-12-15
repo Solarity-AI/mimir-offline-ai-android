@@ -9,7 +9,10 @@ import {
 } from './http';
 
 export const MAX_OPEN_CONNECTIONS = 8;
-export const MAX_ADMITTED_REQUESTS = 2;
+export const MAX_RUNNING_REQUESTS = 1;
+export const MAX_QUEUED_REQUESTS = 4;
+export const MAX_ADMITTED_REQUESTS = MAX_RUNNING_REQUESTS + MAX_QUEUED_REQUESTS;
+export const QUEUE_RETRY_AFTER_SECONDS = 5;
 export const READ_DEADLINE_MS = 30_000;
 
 export interface ConnectionSocket {
@@ -175,11 +178,16 @@ async function route(
     return;
   }
   if (!ctx.admit()) {
-    writeError(channel, 503, {
-      message: 'The server is busy with other requests',
-      type: 'server_error',
-      code: 'server_busy',
-    });
+    writeError(
+      channel,
+      429,
+      {
+        message: 'Too many queued requests. Please retry shortly.',
+        type: 'rate_limit_error',
+        code: 'rate_limit_exceeded',
+      },
+      {'Retry-After': String(QUEUE_RETRY_AFTER_SECONDS)},
+    );
     return;
   }
   try {

@@ -274,21 +274,25 @@ describe('handleConnection', () => {
     held.finish(0);
   });
 
-  it('answers 503 server_busy to a third concurrent chat request', async () => {
+  it('admits 1 running + 4 queued chat requests and answers 429 Retry-After to a sixth', async () => {
     const held = heldChat();
     const ctx = makeContext();
-    connect(ctx).receive(CHAT);
-    connect(ctx).receive(CHAT);
-    const third = connect(ctx);
-    third.receive(CHAT);
+    for (let i = 0; i < MAX_ADMITTED_REQUESTS; i++) {
+      connect(ctx).receive(CHAT);
+    }
+    const sixth = connect(ctx);
+    sixth.receive(CHAT);
     await flush();
 
-    expect(third.output).toMatch(/^HTTP\/1\.1 503 /);
-    expect(third.output).toContain('"code":"server_busy"');
-    expect(serveChat).toHaveBeenCalledTimes(2);
+    expect(MAX_ADMITTED_REQUESTS).toBe(5);
+    expect(sixth.output).toMatch(/^HTTP\/1\.1 429 Too Many Requests\r\n/);
+    expect(sixth.output).toContain('Retry-After: 5\r\n');
+    expect(sixth.output).toContain('"code":"rate_limit_exceeded"');
+    expect(serveChat).toHaveBeenCalledTimes(MAX_ADMITTED_REQUESTS);
 
-    held.finish(0);
-    held.finish(1);
+    for (let i = 0; i < MAX_ADMITTED_REQUESTS; i++) {
+      held.finish(i);
+    }
     await flush();
     expect(ctx.admitted()).toBe(0);
   });
@@ -1133,7 +1137,7 @@ describe('routing', () => {
         expect(serveChat).not.toHaveBeenCalled();
       });
 
-      it('answers a third concurrent page request with a readable 503', async () => {
+      it('answers a sixth concurrent page request with a readable 429 and Retry-After', async () => {
         const held = heldChat();
         const ctx = makeContext('secret', true);
         const browserChat = raw({
@@ -1143,19 +1147,22 @@ describe('routing', () => {
             authorization: 'Bearer secret',
           },
         });
-        connect(ctx).receive(browserChat);
-        connect(ctx).receive(browserChat);
-        const third = connect(ctx);
-        third.receive(browserChat);
+        for (let i = 0; i < MAX_ADMITTED_REQUESTS; i++) {
+          connect(ctx).receive(browserChat);
+        }
+        const sixth = connect(ctx);
+        sixth.receive(browserChat);
         await flush();
 
-        expect(third.output).toMatch(/^HTTP\/1\.1 503 /);
-        expect(third.output).toContain('"code":"server_busy"');
-        expect(corsLines(third.output)).toEqual([
+        expect(sixth.output).toMatch(/^HTTP\/1\.1 429 Too Many Requests\r\n/);
+        expect(sixth.output).toContain('Retry-After: 5\r\n');
+        expect(sixth.output).toContain('"code":"rate_limit_exceeded"');
+        expect(corsLines(sixth.output)).toEqual([
           'Access-Control-Allow-Origin: *',
         ]);
-        held.finish(0);
-        held.finish(1);
+        for (let i = 0; i < MAX_ADMITTED_REQUESTS; i++) {
+          held.finish(i);
+        }
       });
     });
 
