@@ -91,20 +91,20 @@ describe('memorySettings', () => {
       expect(result).toBe(true);
     });
 
-    it('should return false for legacy "smart" setting on Android (treated as mmap OFF)', async () => {
+    it('should return true for legacy "smart" setting on Android (clean mmap)', async () => {
       (Platform as any).OS = 'android';
       const result = await resolveUseMmap('smart', '');
-      expect(result).toBe(false);
+      expect(result).toBe(true);
     });
 
-    it('should return false for legacy "smart" setting with any quantization on Android', async () => {
+    it('should return true for legacy "smart" setting with any quantization on Android', async () => {
       (Platform as any).OS = 'android';
       mockLoadLlamaModelInfo.mockResolvedValue({
         'general.file_type': 'Q8_0',
       });
 
       const result = await resolveUseMmap('smart', '/path/to/model.gguf');
-      expect(result).toBe(false);
+      expect(result).toBe(true);
     });
   });
 });

@@ -1181,3 +1181,70 @@ index e0b4164..ab1469d 100644
  
      backend_ctx->kernel_compile_opts = ggml_opencl_make_compile_opts(backend_ctx.get());
      CL_CHECK(clGetDeviceInfo(device, CL_DEVICE_MAX_COMPUTE_UNITS,
+diff --git a/node_modules/llama.rn/lib/commonjs/index.js b/node_modules/llama.rn/lib/commonjs/index.js
+--- a/node_modules/llama.rn/lib/commonjs/index.js
++++ b/node_modules/llama.rn/lib/commonjs/index.js
+@@ -150,7 +150,7 @@
+           if (typeof jinjaResult.generation_prompt === 'string') nativeParams.generation_prompt = jinjaResult.generation_prompt;
+           if (typeof jinjaResult.thinking_forced_open === 'boolean') nativeParams.thinking_forced_open = jinjaResult.thinking_forced_open;
+           if (typeof jinjaResult.thinking_start_tag === 'string') nativeParams.thinking_start_tag = jinjaResult.thinking_start_tag;
+-          if (typeof jinjaResult.thinking_end_tag === 'string') nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag;
++          if (typeof jinjaResult.thinking_end_tag === 'string') nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag.trimStart() || jinjaResult.thinking_end_tag;
+           if (jinjaResult.chat_parser) nativeParams.chat_parser = jinjaResult.chat_parser;
+         } else if (formattedResult.type === 'llama-chat') {
+           const llamaChatResult = formattedResult;
+@@ -520,7 +520,7 @@
+         if (typeof jinjaResult.generation_prompt === 'string') nativeParams.generation_prompt = jinjaResult.generation_prompt;
+         if (typeof jinjaResult.thinking_forced_open === 'boolean') nativeParams.thinking_forced_open = jinjaResult.thinking_forced_open;
+         if (typeof jinjaResult.thinking_start_tag === 'string') nativeParams.thinking_start_tag = jinjaResult.thinking_start_tag;
+-        if (typeof jinjaResult.thinking_end_tag === 'string') nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag;
++        if (typeof jinjaResult.thinking_end_tag === 'string') nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag.trimStart() || jinjaResult.thinking_end_tag;
+         if (jinjaResult.chat_parser) nativeParams.chat_parser = jinjaResult.chat_parser;
+       } else if (formattedResult.type === 'llama-chat') {
+         const llamaChatResult = formattedResult;
+diff --git a/node_modules/llama.rn/lib/module/index.js b/node_modules/llama.rn/lib/module/index.js
+--- a/node_modules/llama.rn/lib/module/index.js
++++ b/node_modules/llama.rn/lib/module/index.js
+@@ -135,7 +135,7 @@
+           if (typeof jinjaResult.generation_prompt === 'string') nativeParams.generation_prompt = jinjaResult.generation_prompt;
+           if (typeof jinjaResult.thinking_forced_open === 'boolean') nativeParams.thinking_forced_open = jinjaResult.thinking_forced_open;
+           if (typeof jinjaResult.thinking_start_tag === 'string') nativeParams.thinking_start_tag = jinjaResult.thinking_start_tag;
+-          if (typeof jinjaResult.thinking_end_tag === 'string') nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag;
++          if (typeof jinjaResult.thinking_end_tag === 'string') nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag.trimStart() || jinjaResult.thinking_end_tag;
+           if (jinjaResult.chat_parser) nativeParams.chat_parser = jinjaResult.chat_parser;
+         } else if (formattedResult.type === 'llama-chat') {
+           const llamaChatResult = formattedResult;
+@@ -505,7 +505,7 @@
+         if (typeof jinjaResult.generation_prompt === 'string') nativeParams.generation_prompt = jinjaResult.generation_prompt;
+         if (typeof jinjaResult.thinking_forced_open === 'boolean') nativeParams.thinking_forced_open = jinjaResult.thinking_forced_open;
+         if (typeof jinjaResult.thinking_start_tag === 'string') nativeParams.thinking_start_tag = jinjaResult.thinking_start_tag;
+-        if (typeof jinjaResult.thinking_end_tag === 'string') nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag;
++        if (typeof jinjaResult.thinking_end_tag === 'string') nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag.trimStart() || jinjaResult.thinking_end_tag;
+         if (jinjaResult.chat_parser) nativeParams.chat_parser = jinjaResult.chat_parser;
+       } else if (formattedResult.type === 'llama-chat') {
+         const llamaChatResult = formattedResult;
+diff --git a/node_modules/llama.rn/src/index.ts b/node_modules/llama.rn/src/index.ts
+--- a/node_modules/llama.rn/src/index.ts
++++ b/node_modules/llama.rn/src/index.ts
+@@ -498,7 +498,9 @@
+           if (typeof jinjaResult.thinking_start_tag === 'string')
+             nativeParams.thinking_start_tag = jinjaResult.thinking_start_tag
+           if (typeof jinjaResult.thinking_end_tag === 'string')
+-            nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag
++            nativeParams.thinking_end_tag =
++              jinjaResult.thinking_end_tag.trimStart() ||
++              jinjaResult.thinking_end_tag
+           if (jinjaResult.chat_parser)
+             nativeParams.chat_parser = jinjaResult.chat_parser
+         } else if (formattedResult.type === 'llama-chat') {
+@@ -956,7 +958,9 @@
+         if (typeof jinjaResult.thinking_start_tag === 'string')
+           nativeParams.thinking_start_tag = jinjaResult.thinking_start_tag
+         if (typeof jinjaResult.thinking_end_tag === 'string')
+-          nativeParams.thinking_end_tag = jinjaResult.thinking_end_tag
++          nativeParams.thinking_end_tag =
++            jinjaResult.thinking_end_tag.trimStart() ||
++            jinjaResult.thinking_end_tag
+         if (jinjaResult.chat_parser)
+           nativeParams.chat_parser = jinjaResult.chat_parser
+       } else if (formattedResult.type === 'llama-chat') {

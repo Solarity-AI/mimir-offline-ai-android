@@ -31,11 +31,13 @@ export async function detectThinkingCapability(
     );
 
     const jinjaResult = result as JinjaFormattedChatResult;
-    if (jinjaResult.thinking_start_tag) {
+    const thinkingStartTag = jinjaResult.thinking_start_tag?.trim();
+    const thinkingEndTag = jinjaResult.thinking_end_tag?.trim();
+    if (thinkingStartTag) {
       return {
         supported: true,
-        thinkingStartTag: jinjaResult.thinking_start_tag,
-        thinkingEndTag: jinjaResult.thinking_end_tag,
+        thinkingStartTag,
+        thinkingEndTag: thinkingEndTag || undefined,
       };
     }
 

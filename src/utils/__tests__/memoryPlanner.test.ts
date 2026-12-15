@@ -8,6 +8,7 @@ import {
   PLAN_RESERVE_FLOOR_BYTES,
   planLoad,
   planPeakTerms,
+  BACKGROUND_EVICTABLE_SHARE,
 } from '../memoryEstimator';
 import {GGUFMetadata} from '../types';
 import {ggufFileSize, ggufMetadata} from '../../../jest/fixtures/ggufMemory';
@@ -96,8 +97,8 @@ describe('planLoad', () => {
     ['1B', 8192, 'admit', undefined],
     ['4B', 4096, 'admit', undefined],
     ['4B', 8192, 'admit', undefined],
-    ['8B', 4096, 'downgrade', [{field: 'useMmap', from: true, to: false}]],
-    ['8B', 8192, 'downgrade', [{field: 'useMmap', from: true, to: false}]],
+    ['8B', 4096, 'downgrade', [{field: 'noExtraBufts', from: false, to: true}]],
+    ['8B', 8192, 'downgrade', [{field: 'noExtraBufts', from: false, to: true}]],
   ] as const)(
     '%s at %i ctx on 8 GB with mmap and repack both on: %s',
     (model, nCtx, kind, changes) => {
@@ -208,12 +209,12 @@ describe('planLoad', () => {
       });
     });
 
-    it('turns mmap off last and gives back cuts it no longer needs', () => {
+    it('drops repack while keeping mmap and gives back cuts it no longer needs', () => {
       expect(planLoad(input('4B', 8192, 4, 'cpu+mmap'))).toMatchObject({
         kind: 'downgrade',
         changes: [
           {field: 'ctx', from: 8192, to: 4096},
-          {field: 'useMmap', from: true, to: false},
+          {field: 'noExtraBufts', from: false, to: true},
         ],
       });
     });
@@ -228,7 +229,7 @@ describe('planLoad', () => {
       ).toBe(false);
     });
 
-    it('breaks the GPU + mmap + repack deadlock by turning mmap off while reducing GPU layers', () => {
+    it('breaks the GPU + mmap + repack deadlock by dropping repack while reducing GPU layers', () => {
       const gpuMmapRepack = input('4B', 8192, 4, 'gpu', {
         useMmap: true,
         repack: true,
@@ -239,9 +240,9 @@ describe('planLoad', () => {
       expect(verdict.peakBytes).toBeLessThanOrEqual(4 * GB);
       if (verdict.kind === 'downgrade') {
         expect(verdict.changes).toContainEqual({
-          field: 'useMmap',
-          from: true,
-          to: false,
+          field: 'noExtraBufts',
+          from: false,
+          to: true,
         });
       }
     });
@@ -312,7 +313,7 @@ describe('planLoad', () => {
 
     expect(verdict).toMatchObject({
       kind: 'downgrade',
-      changes: [{field: 'useMmap', from: true, to: false}],
+      changes: [{field: 'noExtraBufts', from: false, to: true}],
     });
   });
 
@@ -320,6 +321,157 @@ describe('planLoad', () => {
     expect(
       planLoad(input('8B', 2048, 4, 'cpu', {metadata: undefined})).kind,
     ).toBe('reject');
+  });
+
+  describe('live available memory safety', () => {
+    it('switches non-mmap repack Android loads to clean mmap + noExtraBufts when anon exceeds live available memory', () => {
+      // Mirrors a 4.48 GB Medium model on a 12 GB phone with 4.0 GB live available RAM.
+      const verdict = planLoad({
+        ...input('8B', 4096, 11.65, 'cpu'),
+        weightsBytes: 4.48 * GB,
+        useMmap: false,
+        repack: true,
+        availableBytes: 4.0 * GB,
+        workingSetReserveBytes: Math.round(11.65 * GB * 0.28),
+      });
+
+      expect(verdict.kind).toBe('downgrade');
+      if (verdict.kind === 'downgrade') {
+        expect(verdict.changes).toContainEqual({
+          field: 'useMmap',
+          from: false,
+          to: true,
+        });
+        expect(verdict.changes).toContainEqual({
+          field: 'noExtraBufts',
+          from: false,
+          to: true,
+        });
+      }
+    });
+
+    it('disables useMlock when locked weights would exceed live available memory', () => {
+      const verdict = planLoad({
+        ...input('8B', 4096, 11.65, 'cpu'),
+        useMmap: true,
+        useMlock: true,
+        repack: false,
+        availableBytes: 4.5 * GB,
+      });
+
+      expect(verdict.kind).toBe('downgrade');
+      if (verdict.kind === 'downgrade') {
+        expect(verdict.changes).toContainEqual({
+          field: 'useMlock',
+          from: true,
+          to: false,
+        });
+      }
+    });
+
+    it('cuts GPU layers to fit live available memory', () => {
+      const verdict = planLoad({
+        ...input('8B', 4096, 11.65, 'gpu'),
+        useMmap: true,
+        repack: false,
+        nGpuLayers: 99,
+        availableBytes: 4.5 * GB,
+      });
+
+      expect(verdict.kind).toBe('downgrade');
+      if (verdict.kind === 'downgrade') {
+        const gpuChange = verdict.changes.find(c => c.field === 'nGpuLayers');
+        expect(gpuChange).toBeDefined();
+        expect(
+          gpuChange && typeof gpuChange.to === 'number' && gpuChange.to,
+        ).toBeLessThan(32);
+      }
+    });
+
+    it('falls back to nGpuLayers=0 when metadata is missing and GPU buffers exceed live available memory', () => {
+      const verdict = planLoad({
+        ...input('8B', 4096, 11.65, 'gpu'),
+        metadata: undefined,
+        useMmap: true,
+        repack: false,
+        nGpuLayers: 99,
+        availableBytes: 4.5 * GB,
+      });
+
+      expect(verdict.kind).toBe('downgrade');
+      if (verdict.kind === 'downgrade') {
+        expect(verdict.changes).toContainEqual({
+          field: 'nGpuLayers',
+          from: 99,
+          to: 0,
+        });
+      }
+    });
+
+    it('refuses immediately with 1 clear sentence when OS reports lowMemory', () => {
+      const verdict = planLoad({
+        ...input('1B', 4096, 8, 'cpu'),
+        useMmap: true,
+        repack: false,
+        availableBytes: 400 * MiB,
+        lowMemory: true,
+      });
+
+      expect(verdict.kind).toBe('reject');
+      if (verdict.kind === 'reject') {
+        expect(verdict.reason).toMatch(/close other apps|smaller model/i);
+      }
+    });
+
+    it('refuses with 1 clear sentence when even clean mmap buffers exceed live available memory', () => {
+      const verdict = planLoad({
+        ...input('8B', 4096, 11.65, 'cpu'),
+        useMmap: true,
+        repack: false,
+        availableBytes: 500 * MiB,
+      });
+
+      expect(verdict.kind).toBe('reject');
+      if (verdict.kind === 'reject') {
+        expect(verdict.reason).toMatch(/close other apps|smaller model/i);
+      }
+    });
+
+    // A 12 GB class phone reports 11.65 GB in total and about 3.4 GB available
+    // with other apps open. Memory-mapped weights still have to stay resident.
+    const phone = (weightsBytes: number, availableBytes: number) =>
+      planLoad({
+        ...input('8B', 4096, 11.65, 'cpu'),
+        weightsBytes,
+        useMmap: true,
+        repack: false,
+        availableBytes,
+        lowMemThresholdBytes: 0.9 * GB,
+        workingSetReserveBytes: Math.round(11.65 * GB * 0.28),
+      });
+
+    it('refuses a 7.36 GB memory-mapped model when 3.4 GB is available on a 12 GB phone', () => {
+      const verdict = phone(7_359_259_808, 3.4 * GB);
+
+      expect(verdict.kind).toBe('reject');
+      if (verdict.kind === 'reject') {
+        expect(verdict.budgetBytes).toBe(3.4 * GB);
+        expect(verdict.peakBytes).toBeGreaterThan(
+          7_359_259_808 - 11.65 * GB * BACKGROUND_EVICTABLE_SHARE,
+        );
+        expect(verdict.reason).toMatch(
+          /^Needs about \d+\.\d GB of memory at context 2048, but only 3\.4 GB is available — close other apps or choose a smaller model\.$/,
+        );
+      }
+    });
+
+    it('still loads a 4.48 GB memory-mapped model when 3.4 GB is available on a 12 GB phone', () => {
+      expect(phone(4_482_402_656, 3.4 * GB).kind).not.toBe('reject');
+    });
+
+    it('still loads a 1.13 GB memory-mapped model when 1.5 GB is available', () => {
+      expect(phone(1_132_208_000, 1.5 * GB).kind).not.toBe('reject');
+    });
   });
 });
 
@@ -333,6 +485,8 @@ describe('applyMemoryChanges', () => {
     flash_attn_type: 'off',
     n_gpu_layers: 99,
     use_mmap: true,
+    use_mlock: true,
+    no_extra_bufts: false,
   };
 
   it('applies every change and re-clamps the batch to the context', () => {
@@ -342,6 +496,8 @@ describe('applyMemoryChanges', () => {
         {field: 'kvType', from: 'f16', to: 'q8_0'},
         {field: 'nGpuLayers', from: 99, to: 8},
         {field: 'useMmap', from: true, to: false},
+        {field: 'useMlock', from: true, to: false},
+        {field: 'noExtraBufts', from: false, to: true},
       ]),
     ).toEqual({
       ...params,
@@ -351,6 +507,8 @@ describe('applyMemoryChanges', () => {
       cache_type_k: 'q8_0',
       n_gpu_layers: 8,
       use_mmap: false,
+      use_mlock: false,
+      no_extra_bufts: true,
     });
   });
 

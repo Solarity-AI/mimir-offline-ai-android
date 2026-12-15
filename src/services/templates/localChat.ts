@@ -32,9 +32,11 @@ export function localChatEngine(
     tokenizer?: Pick<LlamaContext, 'tokenize' | 'detokenize'>;
   },
 ): CompletionEngine {
+  const trimmedStart = template?.thinking_start_tag?.trim();
+  const trimmedEnd = template?.thinking_end_tag?.trim();
   const tags =
-    template?.thinking_start_tag && template.thinking_end_tag
-      ? {open: template.thinking_start_tag, close: template.thinking_end_tag}
+    trimmedStart && trimmedEnd
+      ? {open: trimmedStart, close: trimmedEnd}
       : undefined;
   return {
     stopCompletion: () => engine.stopCompletion(),

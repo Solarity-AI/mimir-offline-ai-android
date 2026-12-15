@@ -1,4 +1,3 @@
-import {Platform} from 'react-native';
 import {loadLlamaModelInfo} from 'llama.rn';
 
 /**
@@ -105,9 +104,9 @@ export async function resolveUseMmap(
     case 'false':
       return false;
     case 'smart':
-      // Legacy: 'smart' is now treated as 'false' on Android (mmap OFF + repack ON is optimal)
-      // On other platforms, default to true
-      return Platform.OS !== 'android';
+      // Clean memory-mapped files avoid copying model weights into anonymous RAM
+      // and prevent foreground low-memory kills on Android as well as iOS.
+      return true;
     default:
       return true;
   }

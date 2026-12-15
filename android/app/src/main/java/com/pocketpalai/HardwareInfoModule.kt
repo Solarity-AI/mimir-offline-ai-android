@@ -172,6 +172,24 @@ class HardwareInfoModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun getMemoryInfo(promise: Promise) {
+    try {
+      val memInfo = readMemoryInfo(reactApplicationContext)
+      val memAvailable = readMemAvailableBytes()
+      val processRss = readVmRssKb() * 1024L
+      promise.resolve(Arguments.createMap().apply {
+        putDouble("totalBytes", memInfo.totalMem.toDouble())
+        putDouble("availableBytes", memInfo.availMem.toDouble())
+        putDouble("memAvailableBytes", memAvailable.toDouble())
+        putDouble("lowMemThresholdBytes", memInfo.threshold.toDouble())
+        putBoolean("lowMemory", memInfo.lowMemory)
+        putDouble("processRssBytes", processRss.toDouble())
+      })
+    } catch (e: Exception) {
+      promise.reject("ERROR", e.message)
+    }
+  }
+
   // Best-effort: a failing JNI/symbol-resolution path still resolves
   // with purged=false rather than rejecting, so callers don't have to
   // handle platform-availability cases themselves.
@@ -218,13 +236,7 @@ class HardwareInfoModule(reactContext: ReactApplicationContext) :
   private fun readVmRssKb(): Long {
     return try {
       File("/proc/self/status").bufferedReader().useLines { lines ->
-        for (line in lines) {
-          if (line.startsWith("VmRSS:")) {
-            // Format: "VmRSS:  <whitespace>  12345 kB"
-            return line.substringAfter("VmRSS:").trim().substringBefore(" ").toLong()
-          }
-        }
-        0L
+        parseProcStatusVmRssKb(lines)
       }
     } catch (e: Throwable) {
       0L
@@ -316,6 +328,42 @@ class HardwareInfoModule(reactContext: ReactApplicationContext) :
       val activityManager =
         context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
       return ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+    }
+
+    /** Parse `MemAvailable: <n> kB` from `/proc/meminfo` lines into bytes; 0 when absent. */
+    fun parseProcMemInfoAvailableBytes(lines: Sequence<String>): Long {
+      for (line in lines) {
+        if (line.startsWith("MemAvailable:")) {
+          val kb = line.substringAfter("MemAvailable:").trim().substringBefore(" ").toLongOrNull()
+          if (kb != null && kb > 0L) {
+            return kb * 1024L
+          }
+        }
+      }
+      return 0L
+    }
+
+    /** Parse `VmRSS: <n> kB` from `/proc/self/status` lines into KiB; 0 when absent. */
+    fun parseProcStatusVmRssKb(lines: Sequence<String>): Long {
+      for (line in lines) {
+        if (line.startsWith("VmRSS:")) {
+          val kb = line.substringAfter("VmRSS:").trim().substringBefore(" ").toLongOrNull()
+          if (kb != null && kb >= 0L) {
+            return kb
+          }
+        }
+      }
+      return 0L
+    }
+
+    fun readMemAvailableBytes(): Long {
+      return try {
+        File("/proc/meminfo").bufferedReader().useLines { lines ->
+          parseProcMemInfoAvailableBytes(lines)
+        }
+      } catch (_: Throwable) {
+        0L
+      }
     }
 
     /** GL renderer, vendor and version from a 1x1 pbuffer; empty when unavailable. */

@@ -74,6 +74,31 @@ RCT_EXPORT_METHOD(getAvailableMemory:(RCTPromiseResolveBlock)resolve
   }
 }
 
+RCT_EXPORT_METHOD(getMemoryInfo:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+{
+  @try {
+    uint64_t totalMemory = [[NSProcessInfo processInfo] physicalMemory];
+    uint64_t availableMemory = os_proc_available_memory();
+    task_vm_info_data_t vmInfo;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO,
+                                     (task_info_t)&vmInfo, &count);
+    uint64_t physFootprint = (result == KERN_SUCCESS) ? vmInfo.phys_footprint : 0;
+
+    resolve(@{
+      @"totalBytes": @(totalMemory),
+      @"availableBytes": @(availableMemory),
+      @"memAvailableBytes": @(availableMemory),
+      @"lowMemThresholdBytes": @0,
+      @"lowMemory": @NO,
+      @"processRssBytes": @(physFootprint),
+    });
+  } @catch (NSException *exception) {
+    reject(@"error_getting_memory_info", @"Could not retrieve memory info", nil);
+  }
+}
+
 RCT_EXPORT_METHOD(writeMemorySnapshot:(NSString *)label
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)

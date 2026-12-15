@@ -91,9 +91,14 @@ const RecommendedPicker = observer(
     );
     const [starting, setStarting] = useState(false);
 
+    const eligibleModels = recommendedModels.filter(
+      item => fitOfRecommended(item, memory).canOneTapDownload,
+    );
+    const visibleModels =
+      eligibleModels.length > 0 ? eligibleModels : [defaultRecommended];
     const selectedItem =
-      recommendedModels.find(item => item.entry.tier === selectedTier) ??
-      defaultRecommended;
+      visibleModels.find(item => item.entry.tier === selectedTier) ??
+      visibleModels[0];
     const selectedFit = fitOfRecommended(selectedItem, memory);
     const activeJob = modelStore.activeDownloads.find(d =>
       isRecommended(d.model),
@@ -124,7 +129,7 @@ const RecommendedPicker = observer(
             compact && local.optionListCompact,
             wide && local.optionRowWide,
           ]}>
-          {recommendedModels.map(item => {
+          {visibleModels.map(item => {
             const fit = fitOfRecommended(item, memory);
             const selected = item.entry.tier === selectedItem.entry.tier;
             return (
@@ -484,7 +489,9 @@ export const SimpleModels = observer(() => {
   const {width} = useWindowDimensions();
   const models = onPhone();
   const remainingRecommended = recommendedModels.filter(
-    item => !models.some(m => matchesRecommended(m, item)),
+    item =>
+      !models.some(m => matchesRecommended(m, item)) &&
+      fitOfRecommended(item, memory).canOneTapDownload,
   );
   return (
     <Page title="Models">

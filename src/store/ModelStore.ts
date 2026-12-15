@@ -173,6 +173,7 @@ import NativeHardwareInfo from '../specs/NativeHardwareInfo';
 import {defaultFlashAttnType} from '../utils/flashAttnCompatibility';
 import {
   applyMemoryChanges,
+  deviceWorkingSetReserveBytes,
   getModelMemoryRequirement,
   MemoryChange,
   MemoryEstimateSettings,
@@ -2940,7 +2941,7 @@ class ModelStore {
     });
   };
 
-  /** The estimate settings with a memory plan's context and KV changes. */
+  /** The estimate settings with a memory plan's context, KV and mmap/repack changes. */
   private plannedEstimateSettings = (
     changes: MemoryChange[],
   ): MemoryEstimateSettings => {
@@ -2956,6 +2957,8 @@ class ModelStore {
           cache_type_v: base.cache_type_v,
           flash_attn_type: base.flash_attn_type,
           n_gpu_layers: base.n_gpu_layers,
+          use_mlock: base.use_mlock,
+          no_extra_bufts: base.no_extra_bufts,
         },
         changes.filter(change => change.field !== 'useMmap'),
       ),
@@ -2963,19 +2966,95 @@ class ModelStore {
   };
 
   /**
-   * Plan the load against the device's total memory with the settings it
-   * would use. Reads the saved selection without device discovery, so the
-   * load itself still takes the one device snapshot. Undefined (load as
-   * today) when total memory can't be read or planning fails.
+   * Read the phone's live available memory, low-memory threshold and total RAM.
+   * Uses `NativeHardwareInfo.getMemoryInfo()` when present, falling back to
+   * `getAvailableMemory()` + `DeviceInfo.getTotalMemory()`.
+   */
+  private readLiveMemoryState = async (): Promise<{
+    totalBytes: number;
+    availableBytes?: number;
+    lowMemThresholdBytes?: number;
+    lowMemory?: boolean;
+  } | null> => {
+    let totalBytes = 0;
+    let availableBytes: number | undefined;
+    let lowMemThresholdBytes: number | undefined;
+    let lowMemory = false;
+
+    try {
+      if (typeof NativeHardwareInfo.getMemoryInfo === 'function') {
+        const info = await NativeHardwareInfo.getMemoryInfo();
+        if (info) {
+          if (info.totalBytes > 0 && Number.isFinite(info.totalBytes)) {
+            totalBytes = info.totalBytes;
+          }
+          const avail =
+            info.availableBytes > 0 && Number.isFinite(info.availableBytes)
+              ? info.availableBytes
+              : 0;
+          const memAvail =
+            info.memAvailableBytes > 0 &&
+            Number.isFinite(info.memAvailableBytes)
+              ? info.memAvailableBytes
+              : 0;
+          if (avail > 0 && memAvail > 0) {
+            availableBytes = Math.min(avail, memAvail);
+          } else if (avail > 0 || memAvail > 0) {
+            availableBytes = avail || memAvail;
+          }
+          if (
+            info.lowMemThresholdBytes > 0 &&
+            Number.isFinite(info.lowMemThresholdBytes)
+          ) {
+            lowMemThresholdBytes = info.lowMemThresholdBytes;
+          }
+          lowMemory = Boolean(info.lowMemory);
+        }
+      }
+    } catch (error) {
+      console.warn('[ModelStore] Native getMemoryInfo failed:', error);
+    }
+
+    if (availableBytes === undefined) {
+      try {
+        const avail = await NativeHardwareInfo.getAvailableMemory();
+        if (avail > 0 && Number.isFinite(avail)) {
+          availableBytes = avail;
+        }
+      } catch (error) {
+        console.warn('[ModelStore] Native getAvailableMemory failed:', error);
+      }
+    }
+
+    if (!(totalBytes > 0)) {
+      const total = await readTotalMemory();
+      if (total.state === 'read' && total.bytes > 0) {
+        totalBytes = total.bytes;
+      }
+    }
+
+    if (!(totalBytes > 0) && availableBytes === undefined) {
+      return null;
+    }
+
+    return {totalBytes, availableBytes, lowMemThresholdBytes, lowMemory};
+  };
+
+  /**
+   * Plan the load against the phone's real live available memory and safe
+   * working-set budget. `reclaimableBytes` is added ONLY during Phase 1
+   * pre-flight before the previously loaded model is released; Phase 2 re-runs
+   * this with `reclaimableBytes = 0` after release + allocator purge.
    */
   private planMemoryForLoad = async (
     model: Model,
     projectionModel?: Model,
     draftConfig?: DraftConfig,
+    reclaimableBytes: number = 0,
   ): Promise<MemoryVerdict | undefined> => {
     try {
-      const total = await readTotalMemory();
-      if (total.state !== 'read' || !(total.bytes > 0)) {
+      const live = await this.readLiveMemoryState();
+      if (!live) {
         return undefined;
       }
       const target = await this.prepareMetadataForCheck(model);
@@ -2983,6 +3062,22 @@ class ModelStore {
       const nGpuLayers = settings.n_gpu_layers ?? 99;
       const nBatch = Math.min(settings.n_batch, settings.n_ctx);
       const tts = residentNow().tts;
+      const workingSetBudget =
+        live.totalBytes > 0 ? live.totalBytes : (live.availableBytes ?? 0);
+      const workingSetReserveBytes =
+        live.totalBytes > 0
+          ? Math.max(
+              live.lowMemThresholdBytes ?? 0,
+              deviceWorkingSetReserveBytes(live.totalBytes),
+            )
+          : live.lowMemThresholdBytes;
+      const liveAvailable =
+        live.availableBytes !== undefined
+          ? Math.min(
+              live.totalBytes > 0 ? live.totalBytes : Infinity,
+              live.availableBytes + Math.max(0, reclaimableBytes),
+            )
+          : undefined;
       return planLoad({
         weightsBytes: target.size,
         metadata: target.ggufMetadata,
@@ -2997,11 +3092,16 @@ class ModelStore {
         nGpuLayers,
         backend: memoryBackendFor(settings.devices, nGpuLayers),
         useMmap: await resolveUseMmap(settings.use_mmap, ''),
+        useMlock: Boolean(settings.use_mlock),
         repack: Platform.OS === 'android' && !settings.no_extra_bufts,
         mmprojBytes: projectionModel?.size,
         draftBytes: pairedDraftModel(draftConfig)?.size,
         ttsBytes: tts ? need({tts}).needBytes : 0,
-        budgetBytes: total.bytes,
+        lowMemThresholdBytes: live.lowMemThresholdBytes,
+        workingSetReserveBytes,
+        availableBytes: liveAvailable,
+        lowMemory: live.lowMemory && reclaimableBytes <= 0,
+        budgetBytes: workingSetBudget,
       });
     } catch (error) {
       console.error('Memory plan failed:', error);
@@ -3143,12 +3243,18 @@ class ModelStore {
 
       const draftConfig = await this.resolveDraftConfig(model);
 
-      // Admit, shrink or refuse the load before it can run the device out of
-      // memory. Admit (or no plan) keeps the settings as they are.
+      // Admit, shrink or refuse the load before releasing a working model.
+      // Phase 1 accounts for the currently loaded model's releasable bytes;
+      // Phase 2 re-plans with fresh live available memory after release + purge.
+      const reclaimableBytes =
+        this.context && this.activeModelId !== model.id
+          ? (this.loadedModelBytes ?? 0)
+          : 0;
       const plan = await this.planMemoryForLoad(
         model,
         projectionModel,
         draftConfig,
+        reclaimableBytes,
       );
       if (plan?.kind === 'reject') {
         console.warn(`[ModelStore] Load refused: ${plan.reason}`);
@@ -3225,11 +3331,51 @@ class ModelStore {
           return this.context;
         }
 
-        // Release existing context
+        // Release existing context and return freed arenas to the OS before
+        // checking real post-release memory and initializing the next model.
         await this._releaseContextInternal();
 
         // Small delay for native cleanup before loading next model
         await new Promise(resolve => setTimeout(resolve, 100));
+
+        // Re-plan against fresh post-release live available memory so a stale
+        // Phase 1 read or concurrent app memory growth cannot trigger an OS kill.
+        const postReleasePlan = await this.planMemoryForLoad(
+          model,
+          projectionModel,
+          draftConfig,
+          0,
+        );
+        if (postReleasePlan?.kind === 'reject') {
+          console.warn(
+            `[ModelStore] Post-release load refused: ${postReleasePlan.reason}`,
+          );
+          this.dropStaleActiveModel();
+          this.recordModelLoadFailure(
+            model,
+            new Error(`Model loading refused: ${postReleasePlan.reason}`),
+            {
+              memoryRejectedReason: postReleasePlan.reason,
+              deviceMemoryBytes: postReleasePlan.budgetBytes,
+              failedStep: 'Post-release live memory check',
+              stage: 'loader',
+            },
+          );
+          this.showMemoryReject(postReleasePlan);
+          throw new Error(`Model loading refused: ${postReleasePlan.reason}`);
+        }
+        const effectiveMemoryChanges =
+          postReleasePlan?.kind === 'downgrade'
+            ? postReleasePlan.changes
+            : postReleasePlan?.kind === 'admit'
+              ? []
+              : memoryChanges;
+        if (effectiveMemoryChanges.length > 0) {
+          console.log(
+            `[ModelStore] Post-release memory plan for "${model.name}":`,
+            JSON.stringify(effectiveMemoryChanges),
+          );
+        }
 
         // Proceed with actual initialization
         try {
@@ -3239,7 +3385,7 @@ class ModelStore {
             isMultimodalInit,
             projectionModel,
             draftConfig,
-            memoryChanges,
+            effectiveMemoryChanges,
           );
         } catch (error) {
           // The old context is already gone; do not leave it shown as loaded.
@@ -3348,6 +3494,7 @@ class ModelStore {
       memoryChanges,
     );
 
+    let loadedCtx: LlamaContext | undefined;
     try {
       const t0 = Date.now();
       // The broker loads the user's selection first; on a typed llama.rn init
@@ -3368,6 +3515,7 @@ class ModelStore {
           ),
         deps: capabilityDeps,
       });
+      loadedCtx = ctx;
       const t1 = Date.now();
       // Load-time hook for the storage comparison (#51, measured on the S25 harness).
       console.log('[ModelLoad]', {
@@ -3375,8 +3523,27 @@ class ModelStore {
         storage: storageKindOf(filePath),
         bytes: model.size,
         ms: t1 - t0,
-        use_mmap: effectiveSettings.use_mmap,
+        use_mmap: loadedSettings.use_mmap,
+        no_extra_bufts: loadedSettings.no_extra_bufts,
+        n_ctx: loadedSettings.n_ctx,
+        n_gpu_layers: loadedSettings.n_gpu_layers,
       });
+
+      // If a newer model request arrived while initLlama ran, release this
+      // context immediately so 2 models never stay resident in memory.
+      if (this.pendingModelId !== null && this.pendingModelId !== model.id) {
+        console.log(
+          `[ModelStore] Releasing superseded load "${model.name}" in favor of "${this.pendingModelId}"`,
+        );
+        try {
+          await loadedCtx.release();
+          await NativeHardwareInfo.purgeNativeAllocator().catch(() => {});
+        } finally {
+          loadedCtx = undefined;
+          await loadSentinel.disarm();
+        }
+        return null as unknown as LlamaContext;
+      }
 
       // Create properly versioned ContextInitParams from what actually loaded
       const contextInitParams = createContextInitParams(loadedSettings);
@@ -3433,8 +3600,11 @@ class ModelStore {
         this.activeRemoteBinding = undefined;
         this.activeContextSettings = contextInitParams;
         this.setActiveModel(model.id);
-        this.pendingModelId = null;
+        if (this.pendingModelId === model.id) {
+          this.pendingModelId = null;
+        }
       });
+      loadedCtx = undefined;
 
       try {
         const loadedBytes = getModelMemoryRequirement(
@@ -3477,6 +3647,17 @@ class ModelStore {
 
       return ctx;
     } catch (error) {
+      if (loadedCtx) {
+        try {
+          await loadedCtx.release();
+          await NativeHardwareInfo.purgeNativeAllocator().catch(() => {});
+        } catch (releaseErr) {
+          console.warn(
+            '[ModelStore] Failed to release partial context after error:',
+            releaseErr,
+          );
+        }
+      }
       console.error(
         `Failed to initialize model context for "${model.name}" (${model.id}):`,
         error,
@@ -3642,6 +3823,17 @@ class ModelStore {
           this.activeModelId = undefined;
         }
       });
+
+      // Return freed native allocator pages (Scudo on Android) to the OS
+      // immediately so switching models never leaves 2 models resident in RAM.
+      try {
+        const purge = await NativeHardwareInfo.purgeNativeAllocator();
+        console.log(
+          `[ModelStore] Native allocator purge: purged=${purge.purged} rss=${Math.round(purge.rss_kb_before / 1024)}MB->${Math.round(purge.rss_kb_after / 1024)}MB`,
+        );
+      } catch (error) {
+        console.warn('[ModelStore] Native allocator purge failed:', error);
+      }
 
       // Update availableMemoryCeiling after release (clean state)
       try {

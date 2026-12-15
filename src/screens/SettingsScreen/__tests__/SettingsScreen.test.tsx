@@ -99,7 +99,7 @@ describe('SettingsScreen', () => {
     expect(getByText('Model Initialization Settings')).toBeTruthy();
     expect(getByText('Model Loading Settings')).toBeTruthy();
     expect(getByText('App Settings')).toBeTruthy();
-    expect(getByDisplayValue('2048')).toBeTruthy(); // Context size
+    expect(getByDisplayValue('4096')).toBeTruthy(); // Context size
   });
 
   it('updates context size correctly', async () => {
@@ -108,7 +108,7 @@ describe('SettingsScreen', () => {
       withSafeArea: true,
       withNavigation: true,
     });
-    const contextSizeInput = getByDisplayValue('2048');
+    const contextSizeInput = getByDisplayValue('4096');
 
     act(() => {
       fireEvent.changeText(contextSizeInput, '512');
@@ -132,7 +132,7 @@ describe('SettingsScreen', () => {
       withSafeArea: true,
       withNavigation: true,
     });
-    const contextSizeInput = getByDisplayValue('2048');
+    const contextSizeInput = getByDisplayValue('4096');
 
     await act(async () => {
       fireEvent.changeText(contextSizeInput, '100'); // Below minimum size
@@ -146,14 +146,14 @@ describe('SettingsScreen', () => {
       withSafeArea: true,
       withNavigation: true,
     });
-    const contextSizeInput = getByDisplayValue('2048');
+    const contextSizeInput = getByDisplayValue('4096');
 
     fireEvent.changeText(contextSizeInput, '512');
     fireEvent.press(getByText('Model Initialization Settings'));
 
     await waitFor(() => {
       expect(Keyboard.dismiss).toHaveBeenCalled();
-      expect(getByDisplayValue('2048')).toBeTruthy(); // Reset back to original size
+      expect(getByDisplayValue('4096')).toBeTruthy(); // Reset back to original size
     });
   });
 
@@ -162,7 +162,7 @@ describe('SettingsScreen', () => {
       withSafeArea: true,
       withNavigation: true,
     });
-    expect(getByDisplayValue('2048')).toBeTruthy();
+    expect(getByDisplayValue('4096')).toBeTruthy();
 
     const original = modelStore.contextInitParams.n_ctx;
     // Simulate the chat banner's increase-context flow raising the global n_ctx.
@@ -1462,18 +1462,18 @@ describe('SettingsScreen', () => {
     fireEvent.press(getByText('Advanced Settings'));
 
     await waitFor(() => {
-      // Initially, with image_max_tokens = 512 and n_ctx = 2048, no effective label should show
+      // Initially, with image_max_tokens = 512 and n_ctx = 4096, no effective label should show
       expect(queryByText(/effective:/)).toBeFalsy();
     });
 
     // Now set image_max_tokens > n_ctx to trigger effective display
     act(() => {
-      modelStore.contextInitParams.image_max_tokens = 3000;
+      modelStore.contextInitParams.image_max_tokens = 5000;
     });
 
     await waitFor(() => {
-      // Should show effective value clamped to n_ctx (2048)
-      expect(getByText(/effective: 2048/)).toBeTruthy();
+      // Should show effective value clamped to n_ctx (4096)
+      expect(getByText(/effective: 4096/)).toBeTruthy();
     });
   });
 
