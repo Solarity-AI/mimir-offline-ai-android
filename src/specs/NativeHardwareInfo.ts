@@ -35,6 +35,15 @@ export interface GPUInfo {
   gpuType: string;
 }
 
+export interface DeviceMemoryInfo {
+  totalBytes: number;
+  availableBytes: number;
+  memAvailableBytes: number;
+  lowMemThresholdBytes: number;
+  lowMemory: boolean;
+  processRssBytes: number;
+}
+
 export interface Spec extends TurboModule {
   getCPUInfo(): Promise<CPUInfo>;
   getGPUInfo(): Promise<GPUInfo>;
@@ -46,6 +55,12 @@ export interface Spec extends TurboModule {
    * @returns Promise<number> Available memory in bytes
    */
   getAvailableMemory(): Promise<number>;
+  /**
+   * Get live OS memory telemetry in bytes before loading or switching models.
+   * - Android: ActivityManager.MemoryInfo + /proc/meminfo MemAvailable + /proc/self/status VmRSS
+   * - iOS: physicalMemory + os_proc_available_memory() + task_vm_info phys_footprint
+   */
+  getMemoryInfo(): Promise<DeviceMemoryInfo>;
   /**
    * Collect memory metrics and write a snapshot entry to disk.
    * Appends to Documents/memory-snapshots.json (iOS) or externalFilesDir/memory-snapshots.json (Android).

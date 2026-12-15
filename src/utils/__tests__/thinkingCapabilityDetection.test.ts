@@ -151,6 +151,23 @@ describe('detectThinkingCapability', () => {
     });
   });
 
+  it('trims leading newline from thinking_end_tag returned by qwen3-coder/LFM3 parsers', async () => {
+    const ctx = createMockContext({
+      type: 'jinja',
+      prompt: '<|im_start|>assistant\n<think>',
+      has_media: false,
+      thinking_start_tag: '<think>',
+      thinking_end_tag: '\n</think>',
+    });
+
+    const result = await detectThinkingCapability(ctx);
+    expect(result).toEqual({
+      supported: true,
+      thinkingStartTag: '<think>',
+      thinkingEndTag: '</think>',
+    });
+  });
+
   it('should only call getFormattedChat once per invocation', async () => {
     const ctx = createMockContext({
       type: 'jinja',

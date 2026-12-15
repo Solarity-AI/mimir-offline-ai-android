@@ -203,6 +203,30 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
   expect(modelStore.openModelFolder).toHaveBeenCalledTimes(1);
 });
 
+it('never offers models that cannot fit as defaults on a 6 GB phone', async () => {
+  jest.spyOn(memoryService, 'readTotalMemory').mockResolvedValue({
+    state: 'read',
+    bytes: 6_000_000_000,
+  });
+  const start = render(<StartModel />, options);
+  await waitFor(() =>
+    expect(start.getByTestId('recommended-option-small')).toBeTruthy(),
+  );
+  await waitFor(() => {
+    expect(start.queryByTestId('recommended-option-medium')).toBeNull();
+    expect(start.queryByTestId('recommended-option-large')).toBeNull();
+  });
+
+  const modelsScreen = render(<SimpleModels />, options);
+  await waitFor(() =>
+    expect(modelsScreen.getByTestId('recommended-card-small')).toBeTruthy(),
+  );
+  await waitFor(() => {
+    expect(modelsScreen.queryByTestId('recommended-card-medium')).toBeNull();
+    expect(modelsScreen.queryByTestId('recommended-card-large')).toBeNull();
+  });
+});
+
 it('shows only appearance, storage, version and problem report in settings', () => {
   const view = render(<SimpleSettings />, options);
   for (const label of [

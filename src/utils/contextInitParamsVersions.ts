@@ -7,7 +7,7 @@ import {ContextParams} from 'llama.rn';
 import {ContextInitParams, LegacyContextInitParams} from './types';
 import {Platform} from 'react-native';
 
-export const CURRENT_CONTEXT_INIT_PARAMS_VERSION = '2.3';
+export const CURRENT_CONTEXT_INIT_PARAMS_VERSION = '2.4';
 
 export const createContextInitParams = (
   initParams: Omit<ContextParams, 'model'>,
@@ -21,7 +21,7 @@ export const createContextInitParams = (
       ? 'true'
       : params.use_mmap === false
         ? 'false'
-        : (params.use_mmap ?? (Platform.OS === 'android' ? 'false' : 'true'));
+        : (params.use_mmap ?? 'true');
 
   // Handle flash_attn_type (new) vs flash_attn (old)
   const flash_attn_type =
@@ -32,7 +32,7 @@ export const createContextInitParams = (
     use_mmap,
     version: CURRENT_CONTEXT_INIT_PARAMS_VERSION,
     // Ensure all required fields have values (with fallbacks for safety)
-    n_ctx: params.n_ctx ?? 2048, // Increased default from 1024
+    n_ctx: params.n_ctx ?? 4096, // Enough room for reasoning + full answers without early truncation
     n_batch: params.n_batch ?? 512,
     n_ubatch: params.n_ubatch ?? 512,
     n_threads: params.n_threads ?? 4,
@@ -50,8 +50,10 @@ export const createContextInitParams = (
     // v2.1+
     image_max_tokens: (params as any).image_max_tokens ?? 512, // Device-appropriate default
 
-    // v2.2+
-    no_extra_bufts: (params as any).no_extra_bufts ?? false, // Default ON: repack enabled (mmap OFF + repack ON is optimal on Android)
+    // v2.4+: Android defaults to clean memory-mapped files with no CPU repack
+    // (`use_mmap: 'true'`, `no_extra_bufts: true`) so model weights stay in
+    // evictable page cache instead of dirty anonymous RAM.
+    no_extra_bufts: (params as any).no_extra_bufts ?? Platform.OS === 'android',
 
     speculativeEnabled: (params as any).speculativeEnabled ?? false,
   };
@@ -189,6 +191,29 @@ export function migrateContextInitParams(
     migratedParams.version = '2.3';
   }
 
+  // Migration from 2.3 to 2.4: Android switches from anonymous non-mmap + repack
+  // defaults (which caused foreground LOW_MEMORY kills on 12 GB phones) to clean
+  // file-backed mmap + no_extra_bufts, and raises the old 2048 context default to
+  // 4096 so reasoning models have room to finish long answers.
+  if (migratedParams.version === '2.3') {
+    if (Platform.OS === 'android') {
+      if (
+        migratedParams.use_mmap === 'false' &&
+        migratedParams.no_extra_bufts === false
+      ) {
+        migratedParams.use_mmap = 'true';
+        migratedParams.no_extra_bufts = true;
+      } else if (migratedParams.use_mmap === 'smart') {
+        migratedParams.use_mmap = 'true';
+      }
+      if (migratedParams.n_ctx === 2048) {
+        migratedParams.n_ctx = 4096;
+      }
+    }
+
+    migratedParams.version = '2.4';
+  }
+
   // Ensure the final version is set correctly
   migratedParams.version = CURRENT_CONTEXT_INIT_PARAMS_VERSION;
 
@@ -217,7 +242,7 @@ export function validateContextInitParams(
 export function createDefaultContextInitParams(): ContextInitParams {
   return {
     version: CURRENT_CONTEXT_INIT_PARAMS_VERSION,
-    n_ctx: 2048,
+    n_ctx: 4096,
     n_batch: 512,
     n_ubatch: 512,
     n_threads: 4,
@@ -225,7 +250,7 @@ export function createDefaultContextInitParams(): ContextInitParams {
     cache_type_v: 'f16',
     n_gpu_layers: 99, // All layers
     use_mlock: false,
-    use_mmap: Platform.OS === 'android' ? 'false' : 'true',
+    use_mmap: 'true',
 
     // New v2.0 parameters
     devices: undefined, // Auto-select
@@ -236,8 +261,8 @@ export function createDefaultContextInitParams(): ContextInitParams {
     // v2.1 parameters
     image_max_tokens: 512, // Device-appropriate default
 
-    // v2.2 parameters
-    no_extra_bufts: false, // Repack ON: mmap OFF + repack ON is optimal on Android
+    // v2.4 parameters: clean file-backed mmap (no CPU repack) on Android
+    no_extra_bufts: Platform.OS === 'android',
 
     speculativeEnabled: false,
   };

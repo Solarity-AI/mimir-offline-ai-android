@@ -8,6 +8,7 @@ import {createModel} from '../../../jest/fixtures/models';
 import {checkNow} from '../../services/memory';
 import {budgetFor} from '../../services/memory/budget';
 import {classify} from '../../services/memory/policy';
+import NativeHardwareInfo from '../../specs/NativeHardwareInfo';
 import {ttsRuntime} from '../../services/tts/runtime';
 import type {Engine} from '../../services/tts/types';
 import {isHighEndDevice} from '../../utils/deviceCapabilities';
@@ -94,6 +95,15 @@ describe('load memory check', () => {
     jest.spyOn(console, 'warn').mockImplementation();
     requirement = jest.spyOn(estimator, 'getModelMemoryRequirement');
     (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValue(8 * GB);
+    (NativeHardwareInfo.getMemoryInfo as jest.Mock).mockResolvedValue({
+      totalBytes: 8 * GB,
+      availableBytes: 6.5 * GB,
+      memAvailableBytes: 6.5 * GB,
+      lowMemThresholdBytes: 256 * 1024 * 1024,
+      lowMemory: false,
+      processRssBytes: 150 * 1024 * 1024,
+    });
+    (NativeHardwareInfo.purgeNativeAllocator as jest.Mock).mockClear();
     (initLlama as jest.Mock).mockResolvedValue({
       release: jest.fn().mockResolvedValue(undefined),
       isMultimodalEnabled: jest.fn().mockResolvedValue(false),
@@ -413,7 +423,7 @@ describe('load memory check', () => {
       expect(alertSpy).not.toHaveBeenCalled();
     });
 
-    it('turns mmap off on Android when mmap and repack would double the weights', async () => {
+    it('turns repack off on Android while keeping mmap when mmap and repack would double the weights', async () => {
       requirement.mockReturnValue(GB);
       const originalOS = Platform.OS;
       Object.defineProperty(Platform, 'OS', {
@@ -428,7 +438,8 @@ describe('load memory check', () => {
 
             expect((initLlama as jest.Mock).mock.calls[0][0]).toMatchObject({
               n_ctx: 4096,
-              use_mmap: false,
+              use_mmap: true,
+              no_extra_bufts: true,
               n_gpu_layers: 0,
             });
           },
@@ -439,6 +450,153 @@ describe('load memory check', () => {
           configurable: true,
         });
       }
+    });
+
+    it('switches non-mmap repack Android loads to clean mmap when live available memory is tight', async () => {
+      requirement.mockReturnValue(GB);
+      const originalOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+      (NativeHardwareInfo.getMemoryInfo as jest.Mock).mockResolvedValue({
+        totalBytes: 11.65 * GB,
+        availableBytes: 4.0 * GB,
+        memAvailableBytes: 4.0 * GB,
+        lowMemThresholdBytes: 256 * 1024 * 1024,
+        lowMemory: false,
+        processRssBytes: 200 * 1024 * 1024,
+      });
+      try {
+        await withParams(
+          {n_ctx: 4096, use_mmap: 'false', no_extra_bufts: false},
+          async () => {
+            await load(big({size: 4.48 * GB}));
+
+            expect((initLlama as jest.Mock).mock.calls[0][0]).toMatchObject({
+              n_ctx: 4096,
+              use_mmap: true,
+              no_extra_bufts: true,
+            });
+          },
+        );
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          value: originalOS,
+          configurable: true,
+        });
+      }
+    });
+
+    it('purges native allocator on every model release and across 5 consecutive switches', async () => {
+      requirement.mockReturnValue(GB);
+      const releases: jest.Mock[] = [];
+      (initLlama as jest.Mock).mockImplementation(async () => {
+        const release = jest.fn().mockResolvedValue(undefined);
+        releases.push(release);
+        return {
+          release,
+          isMultimodalEnabled: jest.fn().mockResolvedValue(false),
+        };
+      });
+
+      const small = local({id: 'm-small', name: 'small', size: 1.1 * GB});
+      const medium = local({id: 'm-medium', name: 'medium', size: 2.0 * GB});
+      const large = local({id: 'm-large', name: 'large', size: 3.0 * GB});
+      runInAction(() => {
+        modelStore.models = [small, medium, large];
+      });
+
+      const sequence = [small, medium, large, small, medium, large];
+      for (const m of sequence) {
+        await modelStore.initContext(m);
+      }
+
+      // Every previous context (5 switches) was released before loading the next.
+      expect(releases).toHaveLength(6);
+      for (let i = 0; i < 5; i++) {
+        expect(releases[i]).toHaveBeenCalledTimes(1);
+      }
+      expect(releases[5]).not.toHaveBeenCalled();
+      expect(NativeHardwareInfo.purgeNativeAllocator).toHaveBeenCalledTimes(5);
+    });
+
+    it('releases a load a newer request overtook and loads the newer model', async () => {
+      requirement.mockReturnValue(GB);
+      const releases: jest.Mock[] = [];
+      let finishFirst: (() => void) | undefined;
+      (initLlama as jest.Mock).mockImplementation(async () => {
+        const release = jest.fn().mockResolvedValue(undefined);
+        releases.push(release);
+        if (releases.length === 1) {
+          await new Promise<void>(resolve => {
+            finishFirst = resolve;
+          });
+        }
+        return {
+          release,
+          isMultimodalEnabled: jest.fn().mockResolvedValue(false),
+        };
+      });
+
+      const first = local({id: 'm-first', name: 'first', size: 1.1 * GB});
+      const second = local({id: 'm-second', name: 'second', size: 2.0 * GB});
+      runInAction(() => {
+        modelStore.models = [first, second];
+      });
+
+      const firstLoad = modelStore.initContext(first);
+      while (!finishFirst) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      // The newer request arrives while the 1st model is still loading.
+      const secondLoad = modelStore.initContext(second);
+      finishFirst();
+      await firstLoad;
+      await secondLoad;
+
+      // The overtaken model was released, never kept beside the newer one.
+      expect(releases).toHaveLength(2);
+      expect(releases[0]).toHaveBeenCalledTimes(1);
+      expect(releases[1]).not.toHaveBeenCalled();
+      expect(modelStore.activeModelId).toBe('m-second');
+    });
+
+    it('refuses a load if live available memory drops critically after releasing the previous model', async () => {
+      requirement.mockReturnValue(GB);
+      const first = local({id: 'm-1', name: 'first', size: 1.0 * GB});
+      const second = local({id: 'm-2', name: 'second', size: 2.0 * GB});
+      runInAction(() => {
+        modelStore.models = [first, second];
+      });
+
+      await modelStore.initContext(first);
+      (initLlama as jest.Mock).mockClear();
+
+      // Phase 1 sees healthy RAM; Phase 2 (after release) sees critically low RAM.
+      (NativeHardwareInfo.getMemoryInfo as jest.Mock)
+        .mockResolvedValueOnce({
+          totalBytes: 8 * GB,
+          availableBytes: 5 * GB,
+          memAvailableBytes: 5 * GB,
+          lowMemThresholdBytes: 256 * 1024 * 1024,
+          lowMemory: false,
+          processRssBytes: 150 * 1024 * 1024,
+        })
+        .mockResolvedValueOnce({
+          totalBytes: 8 * GB,
+          availableBytes: 300 * 1024 * 1024,
+          memAvailableBytes: 300 * 1024 * 1024,
+          lowMemThresholdBytes: 256 * 1024 * 1024,
+          lowMemory: true,
+          processRssBytes: 150 * 1024 * 1024,
+        });
+
+      await expect(modelStore.initContext(second)).rejects.toThrow(
+        /Model loading refused/,
+      );
+      expect(initLlama).not.toHaveBeenCalled();
+      expect(modelStore.context).toBeUndefined();
     });
 
     it('keeps the settings as they are when the load fits', async () => {
@@ -463,7 +621,8 @@ describe('load memory check', () => {
 
       expect(alertSpy).toHaveBeenCalledTimes(1);
       expect(alertSpy.mock.calls[0][0]).toBe(alerts().memoryWarningTitle);
-      expect(alertSpy.mock.calls[0][1]).toMatch(/8(\.0)? GB/);
+      // The free memory the phone reports right now, not its total.
+      expect(alertSpy.mock.calls[0][1]).toMatch(/only 6\.5 GB is available/);
       expect(alertSpy.mock.calls[0][2]).toHaveLength(1);
       expect(initLlama).not.toHaveBeenCalled();
       expect(modelStore.isContextLoading).toBe(false);

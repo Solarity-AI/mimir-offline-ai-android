@@ -134,6 +134,34 @@ describe('local chat budget', () => {
     expect(native.completion.mock.calls[0][0].n_predict).toBe(64);
   });
 
+  it('splits LFM3 replies cleanly when template thinking_end_tag carries a leading newline', async () => {
+    const native = {
+      completion: jest.fn(async (_params, callback) => {
+        const text = 'plan tides</think>Tides are driven by gravity.';
+        callback?.({accumulated_text: text, content: ''});
+        return {text, content: ''};
+      }),
+      stopCompletion: jest.fn(async () => {}),
+    } satisfies CompletionEngine;
+
+    const result = await localChatEngine(native, {
+      signal: new AbortController().signal,
+      mayThink: true,
+      room: 4096,
+      template: {
+        type: 'jinja',
+        prompt: '<|im_start|>assistant\n<think>',
+        has_media: false,
+        thinking_forced_open: true,
+        thinking_start_tag: '<think>',
+        thinking_end_tag: '\n</think>',
+      },
+    }).completion({n_predict: -1, thinking_budget_tokens: 1024}, jest.fn());
+
+    expect(result.reasoning_content).toBe('plan tides');
+    expect(result.content).toBe('Tides are driven by gravity.');
+  });
+
   it('never restores late tokens after a manual stop', async () => {
     const controller = new AbortController();
     const native = engine(callback => {

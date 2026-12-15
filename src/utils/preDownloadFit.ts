@@ -15,7 +15,7 @@ import {Platform} from 'react-native';
 import {
   MemoryPlanInput,
   MemoryVerdict,
-  PLAN_RESERVE_FLOOR_BYTES,
+  deviceWorkingSetReserveBytes,
   memoryBackendFor,
   planLoad,
 } from './memoryEstimator';
@@ -74,9 +74,7 @@ export interface PreDownloadFitOptions {
   includeVisionProjector?: boolean;
 }
 
-// Android lowmemorykiller keeps ~25-30% of physical RAM for OS + system UI.
-const ANDROID_OS_HEADROOM_SHARE = 0.28;
-const IOS_OS_HEADROOM_SHARE = 0.25;
+// Working-set headroom is shared with `planLoad` via `deviceWorkingSetBudgetBytes`.
 
 /**
  * Conservative synthetic GGUF metadata used ONLY before a file is downloaded
@@ -230,14 +228,11 @@ export function evaluatePreDownloadFit(
       ? true
       : settings?.use_mmap === 'false'
         ? false
-        : os === 'ios';
-  const repack = os === 'android' && !settings?.no_extra_bufts;
-
-  const headroomShare =
-    os === 'android' ? ANDROID_OS_HEADROOM_SHARE : IOS_OS_HEADROOM_SHARE;
-  const lowMemThresholdBytes = Math.max(
-    PLAN_RESERVE_FLOOR_BYTES,
-    Math.round(deviceMemoryBytes * headroomShare),
+        : true;
+  const repack = os === 'android' && settings?.no_extra_bufts === false;
+  const workingSetReserveBytes = deviceWorkingSetReserveBytes(
+    deviceMemoryBytes,
+    os,
   );
 
   const metadata = estimateMetadataForPreDownload(
@@ -258,9 +253,10 @@ export function evaluatePreDownloadFit(
     nGpuLayers,
     backend,
     useMmap,
+    useMlock: Boolean(settings?.use_mlock),
     repack,
     mmprojBytes: mmprojBytes > 0 ? mmprojBytes : undefined,
-    lowMemThresholdBytes,
+    workingSetReserveBytes,
     budgetBytes: deviceMemoryBytes,
   };
 

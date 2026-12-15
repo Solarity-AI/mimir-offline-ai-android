@@ -124,6 +124,16 @@ jest.mock('../src/specs/NativeHardwareInfo', () => ({
     ),
     getChipset: jest.fn(() => Promise.resolve('Mock Chipset')),
     getAvailableMemory: jest.fn(() => Promise.resolve(3 * 1000 * 1000 * 1000)), // 3GB
+    getMemoryInfo: jest.fn(() =>
+      Promise.resolve({
+        totalBytes: 8 * 1000 * 1000 * 1000,
+        availableBytes: 6 * 1000 * 1000 * 1000,
+        memAvailableBytes: 6 * 1000 * 1000 * 1000,
+        lowMemThresholdBytes: 256 * 1024 * 1024,
+        lowMemory: false,
+        processRssBytes: 150 * 1024 * 1024,
+      }),
+    ),
     writeMemorySnapshot: jest.fn((label: string) =>
       Promise.resolve({label, status: 'written'}),
     ),

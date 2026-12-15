@@ -631,6 +631,37 @@ export const PLAN_MIN_CTX = 2048;
 /** Free memory the planner always leaves: max(lowMemThreshold, this floor). */
 export const PLAN_RESERVE_FLOOR_BYTES = 600 * MiB;
 
+/**
+ * Share of physical RAM kept for the OS, kernel and system UI when computing a
+ * device's maximum safe working set for a clean memory-mapped model.
+ */
+export const ANDROID_OS_HEADROOM_SHARE = 0.28;
+export const IOS_OS_HEADROOM_SHARE = 0.25;
+
+/**
+ * Physical RAM reserved for the OS, kernel and system UI when checking whether
+ * a model's total working set fits a device of `totalBytes` physical RAM.
+ */
+export function deviceWorkingSetReserveBytes(
+  totalBytes: number,
+  os: string = Platform.OS,
+): number {
+  if (!(totalBytes > 0) || !Number.isFinite(totalBytes)) {
+    return PLAN_RESERVE_FLOOR_BYTES;
+  }
+  const share =
+    os === 'android' ? ANDROID_OS_HEADROOM_SHARE : IOS_OS_HEADROOM_SHARE;
+  return Math.max(PLAN_RESERVE_FLOOR_BYTES, Math.round(totalBytes * share));
+}
+
+/**
+ * Share of physical RAM Android can still hand the foreground app on top of
+ * what it reports as available, by dropping cached background apps. Everything
+ * a load keeps resident (memory-mapped weights included) must fit inside
+ * available memory plus this share, or the phone thrashes and kills the app.
+ */
+export const BACKGROUND_EVICTABLE_SHARE = 0.2;
+
 export type MemoryBackend = 'cpu' | 'gpu' | 'npu';
 
 /**
@@ -689,6 +720,8 @@ export interface MemoryPlanInput {
   nGpuLayers: number;
   backend: MemoryBackend;
   useMmap: boolean;
+  /** Locks weights into non-evictable RAM when true (`use_mlock`). */
+  useMlock?: boolean;
   /** The CPU backend repacks weights into its own buffer (Android). */
   repack: boolean;
   mmprojBytes?: number;
@@ -696,22 +729,37 @@ export interface MemoryPlanInput {
   embeddingBytes?: number;
   sttBytes?: number;
   ttsBytes?: number;
-  /** The OS low-memory threshold; the reserve is never under 600 MB. */
+  /** The OS low-memory threshold; the live anon reserve is never under 600 MB. */
   lowMemThresholdBytes?: number;
-  /** Memory the load may use, reserve included in the peak. */
+  /**
+   * Optional total-RAM reserve (OS + system UI headroom) used for the total
+   * working-set check against `budgetBytes`, kept separate from the live
+   * `lowMemThresholdBytes` reserve used against `availableBytes` so the 600 MB
+   * floor is never subtracted twice.
+   */
+  workingSetReserveBytes?: number;
+  /**
+   * Live OS available memory in bytes. When provided, non-evictable anonymous
+   * and accelerator allocations must fit inside `availableBytes` in addition
+   * to the total working set fitting `budgetBytes`.
+   */
+  availableBytes?: number;
+  /** True when Android reports `ActivityManager.MemoryInfo.lowMemory`. */
+  lowMemory?: boolean;
+  /** Memory the load may use (working-set budget), reserve included in the peak. */
   budgetBytes: number;
 }
 
 /**
- * One setting the planner changed. `useMmap` true -> false is the last step:
- * it removes the mmap + repack double residency while keeping the repack
- * speed-up, which is what turning repack off would also remove.
+ * One setting the planner changed so the load fits in memory without an OS kill.
  */
 export type MemoryChange =
   | {field: 'ctx'; from: number; to: number}
   | {field: 'kvType'; from: string; to: string}
   | {field: 'nGpuLayers'; from: number; to: number}
-  | {field: 'useMmap'; from: boolean; to: boolean};
+  | {field: 'useMmap'; from: boolean; to: boolean}
+  | {field: 'useMlock'; from: boolean; to: boolean}
+  | {field: 'noExtraBufts'; from: boolean; to: boolean};
 
 export type MemoryVerdict =
   | {kind: 'admit'; peakBytes: number}
@@ -724,6 +772,8 @@ interface PlanState {
   kvTypeV: string;
   nGpuLayers: number;
   useMmap: boolean;
+  useMlock: boolean;
+  repack: boolean;
 }
 
 const layerCount = (input: MemoryPlanInput) =>
@@ -757,13 +807,22 @@ function planKvBytes(input: MemoryPlanInput, state: PlanState): number {
 
 function peakTerms(input: MemoryPlanInput, state: PlanState) {
   const share = offloadedShare(input, state.nGpuLayers);
+  const tiedCopy =
+    state.repack &&
+    typeof input.metadata?.tied_embd_bytes === 'number' &&
+    Number.isFinite(input.metadata.tied_embd_bytes) &&
+    input.metadata.tied_embd_bytes > 0 &&
+    input.metadata.tied_embd_bytes <= input.weightsBytes
+      ? input.metadata.tied_embd_bytes
+      : 0;
   return {
     weights: input.weightsBytes,
     kvCache: planKvBytes(input, state),
     // With mmap on, the pages the CPU backend reads to repack stay mapped
     // beside the repacked copy until load ends.
     mmapRepack:
-      state.useMmap && input.repack ? input.weightsBytes * (1 - share) : 0,
+      state.useMmap && state.repack ? input.weightsBytes * (1 - share) : 0,
+    tiedCopy,
     offload: input.weightsBytes * share * OFFLOAD_WEIGHT_OVERHEAD,
     scratch:
       BACKEND_SCRATCH_BYTES.cpu +
@@ -773,11 +832,60 @@ function peakTerms(input: MemoryPlanInput, state: PlanState) {
     embedding: input.embeddingBytes ?? 0,
     speech: (input.sttBytes ?? 0) + (input.ttsBytes ?? 0),
     reserve: Math.max(
-      input.lowMemThresholdBytes ?? 0,
+      input.workingSetReserveBytes ?? input.lowMemThresholdBytes ?? 0,
       PLAN_RESERVE_FLOOR_BYTES,
     ),
   };
 }
+
+function anonPeakOf(input: MemoryPlanInput, state: PlanState): number {
+  const terms = peakTerms(input, state);
+  const share = offloadedShare(input, state.nGpuLayers);
+  const anonReserve = Math.max(
+    input.lowMemThresholdBytes ?? 0,
+    PLAN_RESERVE_FLOOR_BYTES,
+  );
+  // Clean file-backed mmap (`useMmap && !repack && !useMlock`) leaves CPU
+  // weights in kernel-evictable page cache instead of dirty anonymous RAM.
+  // Offloaded GPU/NPU layers stay in accelerator buffers.
+  const cpuWeightsCleanMmap = state.useMmap && !state.repack && !state.useMlock;
+  const anonWeights = cpuWeightsCleanMmap
+    ? terms.weights * share
+    : terms.weights;
+  return (
+    anonWeights +
+    terms.kvCache +
+    terms.mmapRepack +
+    terms.tiedCopy +
+    terms.offload +
+    terms.scratch +
+    terms.mmproj +
+    terms.draft +
+    terms.embedding +
+    terms.speech +
+    anonReserve
+  );
+}
+
+/**
+ * Everything the load keeps resident while it runs: the anonymous peak plus
+ * the memory-mapped weights the CPU reads on every token. A clean mapping is
+ * evictable, but evicting it mid-reply only trades a kill for thrashing.
+ */
+function residentPeakOf(input: MemoryPlanInput, state: PlanState): number {
+  const share = offloadedShare(input, state.nGpuLayers);
+  const cpuWeightsCleanMmap = state.useMmap && !state.repack && !state.useMlock;
+  return (
+    anonPeakOf(input, state) +
+    (cpuWeightsCleanMmap ? input.weightsBytes * (1 - share) : 0)
+  );
+}
+
+/** Live memory the phone can give the load: available now plus cached apps. */
+const residentBudgetOf = (input: MemoryPlanInput): number | undefined =>
+  input.availableBytes === undefined
+    ? undefined
+    : input.availableBytes + input.budgetBytes * BACKGROUND_EVICTABLE_SHARE;
 
 function initialPlanState(input: MemoryPlanInput): PlanState {
   const layers = layerCount(input);
@@ -791,6 +899,8 @@ function initialPlanState(input: MemoryPlanInput): PlanState {
         ? Math.min(input.nGpuLayers, layers)
         : input.nGpuLayers,
     useMmap: input.useMmap,
+    useMlock: Boolean(input.useMlock),
+    repack: input.repack,
   };
 }
 
@@ -804,40 +914,88 @@ const peakOf = (input: MemoryPlanInput, state: PlanState) =>
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 
 /**
- * Decide before a load whether it fits `budgetBytes`: admit it as is, shrink
- * it (halve the context down to 2048, then a q8_0 KV cache on the CPU, then
- * fewer GPU layers, then mmap off), or reject it with a plain reason. Each
- * step is taken only while the load does not fit and only when it lowers the
- * peak. Once it fits, earlier cuts are given back, latest first, while it
- * still fits: a load that only needed mmap off keeps its context and KV type.
+ * Decide before a load whether it fits `budgetBytes` (and live `availableBytes`
+ * when supplied): admit it as is, adjust settings so it fits cleanly
+ * (disable mlock, switch to clean file-backed mmap with repack off when
+ * anonymous allocations would exceed live available memory, halve context down
+ * to 2048, use q8_0 KV cache on CPU, cut GPU layers), or reject with 1 clear
+ * sentence explaining what to do.
  */
 export function planLoad(input: MemoryPlanInput): MemoryVerdict {
   const start = initialPlanState(input);
   const state = {...start};
   const startPeak = peakOf(input, state);
-  if (startPeak <= input.budgetBytes) {
+  const startAnon = anonPeakOf(input, state);
+
+  const stateFits = (candidate: PlanState) =>
+    !input.lowMemory &&
+    peakOf(input, candidate) <= input.budgetBytes &&
+    (input.availableBytes === undefined ||
+      (anonPeakOf(input, candidate) <= input.availableBytes &&
+        residentPeakOf(input, candidate) <= residentBudgetOf(input)!));
+
+  if (stateFits(state)) {
     return {kind: 'admit', peakBytes: startPeak};
   }
 
+  if (input.lowMemory) {
+    const budget = input.availableBytes ?? input.budgetBytes;
+    return {
+      kind: 'reject',
+      peakBytes: startAnon,
+      budgetBytes: budget,
+      reason:
+        'Memory is critically low right now — close other apps or choose a smaller model.',
+    };
+  }
+
   let peak = startPeak;
-  const fits = () => peak <= input.budgetBytes;
+  let anonPeak = startAnon;
+  const fits = () => stateFits(state);
   const tryStep = (next: Partial<PlanState>) => {
     const candidate = {...state, ...next};
     const candidatePeak = peakOf(input, candidate);
-    if (candidatePeak >= peak) {
+    const candidateAnon = anonPeakOf(input, candidate);
+    const anonNeeded =
+      input.availableBytes !== undefined && anonPeak > input.availableBytes;
+    const improvesTotal = candidatePeak < peak;
+    const improvesAnon = anonNeeded && candidateAnon < anonPeak;
+    if (!improvesTotal && !improvesAnon) {
       return false;
     }
     Object.assign(state, candidate);
     peak = candidatePeak;
+    anonPeak = candidateAnon;
     return true;
   };
 
+  // 1. Never lock weights into non-evictable RAM when memory is tight.
+  if (!fits() && state.useMlock) {
+    state.useMlock = false;
+    peak = peakOf(input, state);
+    anonPeak = anonPeakOf(input, state);
+  }
+
+  // 2. When non-evictable anonymous RAM would exceed live available memory,
+  // switch to clean file-backed mmap (`use_mmap: true`, `no_extra_bufts: true`)
+  // before shrinking context or refusing the model.
+  if (
+    !fits() &&
+    input.availableBytes !== undefined &&
+    anonPeak > input.availableBytes &&
+    (!state.useMmap || state.repack)
+  ) {
+    tryStep({useMmap: true, repack: false});
+  }
+
+  // 3. Shrink context down to 2048.
   while (!fits() && state.nCtx > PLAN_MIN_CTX) {
     if (!tryStep({nCtx: Math.max(PLAN_MIN_CTX, Math.floor(state.nCtx / 2))})) {
       break;
     }
   }
 
+  // 4. Quantize CPU KV cache to q8_0.
   const tryCpuKv = () => {
     const onCpu = input.backend === 'cpu' || state.nGpuLayers === 0;
     if (!fits() && onCpu && state.kvType.toLowerCase() === CacheType.F16) {
@@ -854,49 +1012,74 @@ export function planLoad(input: MemoryPlanInput): MemoryVerdict {
 
   tryCpuKv();
 
+  // 5. Cut GPU/NPU layers down to 0 so accelerator buffers only load if they fit.
   while (!fits() && input.backend !== 'cpu' && state.nGpuLayers > 0) {
-    const nextLayers = Math.floor(state.nGpuLayers / 2);
+    // Without GGUF layer metadata, any non-zero layer count assumes full
+    // offload (share = 1), so step straight to 0 (CPU) to break the stall.
+    const nextLayers =
+      layerCount(input) === undefined ? 0 : Math.floor(state.nGpuLayers / 2);
     if (tryStep({nGpuLayers: nextLayers})) {
       continue;
     }
     if (
       state.useMmap &&
-      input.repack &&
-      tryStep({nGpuLayers: nextLayers, useMmap: false})
+      state.repack &&
+      tryStep({nGpuLayers: nextLayers, repack: false})
     ) {
       continue;
     }
     break;
   }
 
-  if (!fits() && state.useMmap && input.repack) {
-    tryStep({useMmap: false});
+  // 6. Drop CPU weight repacking (`no_extra_bufts: true`) while keeping clean mmap.
+  if (!fits() && state.repack) {
+    tryStep({repack: false});
   }
 
   // If layer reduction moved execution onto the CPU, q8_0 KV cache is now safe.
   tryCpuKv();
 
   if (!fits()) {
+    const failedAnon =
+      input.availableBytes !== undefined && anonPeak > input.availableBytes;
+    const residentPeak = residentPeakOf(input, state);
+    const residentBudget = residentBudgetOf(input);
+    const failedResident =
+      !failedAnon &&
+      residentBudget !== undefined &&
+      residentPeak > residentBudget;
+    // A resident miss is told as free memory needed against free memory now,
+    // so the number shown as available is the one the phone reports.
+    const failedPeak = failedAnon
+      ? anonPeak
+      : failedResident
+        ? residentPeak - (residentBudget! - input.availableBytes!)
+        : peak;
+    const failedBudget =
+      failedAnon || failedResident ? input.availableBytes! : input.budgetBytes;
     return {
       kind: 'reject',
-      peakBytes: peak,
-      budgetBytes: input.budgetBytes,
+      peakBytes: failedPeak,
+      budgetBytes: failedBudget,
       reason:
-        `Needs about ${gb(peak)} at its smallest settings ` +
-        `(context ${state.nCtx}), but only ${gb(input.budgetBytes)} is available.`,
+        `Needs about ${gb(failedPeak)} of memory at context ${state.nCtx}, ` +
+        `but only ${gb(failedBudget)} is available — close other apps or choose a smaller model.`,
     };
   }
 
   const giveBack = (next: Partial<PlanState>) => {
     const candidate = {...state, ...next};
-    const candidatePeak = peakOf(input, candidate);
-    if (candidatePeak > input.budgetBytes) {
+    if (!stateFits(candidate)) {
       return false;
     }
     Object.assign(state, candidate);
-    peak = candidatePeak;
+    peak = peakOf(input, state);
+    anonPeak = anonPeakOf(input, state);
     return true;
   };
+  if (state.repack !== start.repack) {
+    giveBack({repack: start.repack});
+  }
   if (state.useMmap !== start.useMmap) {
     giveBack({useMmap: start.useMmap});
   }
@@ -915,6 +1098,9 @@ export function planLoad(input: MemoryPlanInput): MemoryVerdict {
   ) {}
 
   const changes: MemoryChange[] = [];
+  if (state.useMlock !== start.useMlock) {
+    changes.push({field: 'useMlock', from: start.useMlock, to: state.useMlock});
+  }
   if (state.nCtx !== start.nCtx) {
     changes.push({field: 'ctx', from: start.nCtx, to: state.nCtx});
   }
@@ -930,6 +1116,13 @@ export function planLoad(input: MemoryPlanInput): MemoryVerdict {
   }
   if (state.useMmap !== start.useMmap) {
     changes.push({field: 'useMmap', from: start.useMmap, to: state.useMmap});
+  }
+  if (state.repack !== start.repack) {
+    changes.push({
+      field: 'noExtraBufts',
+      from: !start.repack,
+      to: !state.repack,
+    });
   }
   return {kind: 'downgrade', peakBytes: peak, changes};
 }
@@ -949,6 +1142,8 @@ export function applyMemoryChanges<
     flash_attn_type?: string;
     n_gpu_layers?: number;
     use_mmap?: boolean;
+    use_mlock?: boolean;
+    no_extra_bufts?: boolean;
   },
 >(params: P, changes: MemoryChange[]): P {
   const next = {...params};
@@ -981,6 +1176,12 @@ export function applyMemoryChanges<
         break;
       case 'useMmap':
         next.use_mmap = change.to;
+        break;
+      case 'useMlock':
+        next.use_mlock = change.to;
+        break;
+      case 'noExtraBufts':
+        next.no_extra_bufts = change.to;
         break;
     }
   }

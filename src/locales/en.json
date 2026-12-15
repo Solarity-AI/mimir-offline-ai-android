@@ -309,7 +309,7 @@
       "multimodalWarningMessage": "This device may not have sufficient resources for multimodal models. Loading may cause instability. Continue anyway?",
       "combinedWarningTitle": "Performance Warning",
       "combinedWarningMessage": "This model may exceed available memory and this device may not have sufficient resources for multimodal models. Loading may cause instability. Continue anyway?",
-      "loadRejectedMessage": "This model needs about {{needed}} even with its smallest settings, but this device has {{available}}. Choose a smaller model or a smaller context size.",
+      "loadRejectedMessage": "This model needs about {{needed}} of memory, but only {{available}} is available right now — close other apps or choose a smaller model.",
       "cancel": "Cancel",
       "continue": "Continue"
     }

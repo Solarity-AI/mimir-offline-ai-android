@@ -4329,7 +4329,7 @@ describe('ModelStore', () => {
       expect(effective.use_mmap).toBe(true); // Should be boolean for llama.rn compatibility
     });
 
-    it('resolves smart use_mmap to false on Android even when filePath is omitted', async () => {
+    it('resolves smart use_mmap to true on Android even when filePath is omitted', async () => {
       const originalOS = Platform.OS;
       Object.defineProperty(Platform, 'OS', {
         configurable: true,
@@ -4338,7 +4338,7 @@ describe('ModelStore', () => {
       try {
         modelStore.setUseMmap('smart');
         const effective = await modelStore.getEffectiveContextInitParams();
-        expect(effective.use_mmap).toBe(false);
+        expect(effective.use_mmap).toBe(true);
       } finally {
         Object.defineProperty(Platform, 'OS', {
           configurable: true,
@@ -6282,6 +6282,16 @@ describe('ModelStore', () => {
         const totalMemory = DeviceInfo.getTotalMemory as jest.Mock;
         const deviceTotal = totalMemory.getMockImplementation();
         totalMemory.mockReturnValue(16 * 1e9);
+        const getMemoryInfoMock = NativeHardwareInfo.getMemoryInfo as jest.Mock;
+        const prevGetMemoryInfo = getMemoryInfoMock.getMockImplementation();
+        getMemoryInfoMock.mockResolvedValue({
+          totalBytes: 16 * 1e9,
+          availableBytes: 10 * 1e9,
+          memAvailableBytes: 10 * 1e9,
+          lowMemThresholdBytes: 256 * 1024 * 1024,
+          lowMemory: false,
+          processRssBytes: 150 * 1024 * 1024,
+        });
         Object.defineProperty(Platform, 'OS', {
           get: () => os,
           configurable: true,
@@ -6342,6 +6352,9 @@ describe('ModelStore', () => {
             modelStore.availableMemoryCeiling = availableMemoryCeiling;
           });
           totalMemory.mockImplementation(deviceTotal);
+          if (prevGetMemoryInfo) {
+            getMemoryInfoMock.mockImplementation(prevGetMemoryInfo);
+          }
         }
       },
     );

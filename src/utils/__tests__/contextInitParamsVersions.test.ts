@@ -167,7 +167,7 @@ describe('contextInitParamsVersions', () => {
 
       const migrated = migrateContextInitParams(v20Params);
 
-      expect(migrated.version).toBe('2.3');
+      expect(migrated.version).toBe('2.4');
       expect(migrated.image_max_tokens).toBe(512);
       expect(migrated.no_extra_bufts).toBe(false);
     });
@@ -191,7 +191,7 @@ describe('contextInitParamsVersions', () => {
 
       const migrated = migrateContextInitParams(v20ParamsWithTokens);
 
-      expect(migrated.version).toBe('2.3');
+      expect(migrated.version).toBe('2.4');
       expect(migrated.image_max_tokens).toBe(1024); // Should preserve custom value
     });
 
@@ -215,7 +215,7 @@ describe('contextInitParamsVersions', () => {
 
       const migrated = migrateContextInitParams(v22Params);
 
-      expect(migrated.version).toBe('2.3');
+      expect(migrated.version).toBe('2.4');
       // Feature OFF for upgraded records; no spec_draft_* forwarded.
       expect(migrated.speculativeEnabled).toBe(false);
       expect(migrated.spec_draft_n_max).toBeUndefined();
@@ -250,8 +250,46 @@ describe('contextInitParamsVersions', () => {
 
       const migrated = migrateContextInitParams(v22ParamsSpeculative);
 
-      expect(migrated.version).toBe('2.3');
+      expect(migrated.version).toBe('2.4');
       expect(migrated.speculativeEnabled).toBe(true);
+    });
+
+    it('migrates Android v2.3 non-mmap repack defaults to v2.4 clean mmap and 4096 context', () => {
+      const {Platform} = require('react-native');
+      const originalOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+      try {
+        const v23AndroidDefault = {
+          version: '2.3',
+          n_ctx: 2048,
+          n_batch: 512,
+          n_ubatch: 512,
+          n_threads: 4,
+          cache_type_k: CacheType.F16,
+          cache_type_v: CacheType.F16,
+          n_gpu_layers: 99,
+          use_mlock: false,
+          use_mmap: 'false' as const,
+          kv_unified: true,
+          n_parallel: 1,
+          image_max_tokens: 512,
+          no_extra_bufts: false,
+          speculativeEnabled: false,
+        };
+        const migrated = migrateContextInitParams(v23AndroidDefault);
+        expect(migrated.version).toBe('2.4');
+        expect(migrated.use_mmap).toBe('true');
+        expect(migrated.no_extra_bufts).toBe(true);
+        expect(migrated.n_ctx).toBe(4096);
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          value: originalOS,
+          configurable: true,
+        });
+      }
     });
   });
 
@@ -292,7 +330,7 @@ describe('contextInitParamsVersions', () => {
 
       expect(validateContextInitParams(defaultSettings)).toBe(true);
       expect(defaultSettings.version).toBe(CURRENT_CONTEXT_INIT_PARAMS_VERSION);
-      expect(defaultSettings.n_ctx).toBe(2048);
+      expect(defaultSettings.n_ctx).toBe(4096);
       expect(defaultSettings.n_batch).toBe(512);
       expect(defaultSettings.n_ubatch).toBe(512);
       expect(defaultSettings.n_threads).toBe(4);
