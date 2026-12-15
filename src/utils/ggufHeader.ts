@@ -133,17 +133,34 @@ class ChunkedReader {
       if (!res.ok) {
         throw new Error(`gguf range request failed: HTTP ${res.status}`);
       }
+      if (res.status === 200) {
+        if (from > 0) {
+          throw new Error('gguf range request not honored: HTTP 200');
+        }
+        const contentLengthHeader = res.headers?.get?.('content-length');
+        const contentLength = contentLengthHeader
+          ? Number(contentLengthHeader)
+          : NaN;
+        if (Number.isFinite(contentLength) && contentLength > HTTP_TOTAL_MAX) {
+          throw new Error(
+            `gguf header read past ${HTTP_TOTAL_MAX} byte budget`,
+          );
+        }
+      }
       const chunk = new Uint8Array(await res.arrayBuffer());
       if (chunk.byteLength === 0) {
         this.eof = true;
         break;
+      }
+      if (this.bytes.byteLength + chunk.byteLength > HTTP_TOTAL_MAX) {
+        throw new Error(`gguf header read past ${HTTP_TOTAL_MAX} byte budget`);
       }
       const grown = new Uint8Array(this.bytes.byteLength + chunk.byteLength);
       grown.set(this.bytes);
       grown.set(chunk, this.bytes.byteLength);
       this.bytes = grown;
       this.view = new DataView(grown.buffer);
-      if (chunk.byteLength < this.chunkSize) {
+      if (res.status === 200 || chunk.byteLength < this.chunkSize) {
         this.eof = true;
       }
     }
@@ -202,27 +219,120 @@ const decodeUtf8 = (bytes: Uint8Array): string => {
     if (b0 < 0x80) {
       out += String.fromCharCode(b0);
       i += 1;
+    } else if (b0 < 0xc2) {
+      out += '\uFFFD';
+      i += 1;
     } else if (b0 < 0xe0) {
-      out += String.fromCharCode(((b0 & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
-      i += 2;
+      if (i + 1 >= bytes.length || (bytes[i + 1] & 0xc0) !== 0x80) {
+        out += '\uFFFD';
+        i += 1;
+      } else {
+        out += String.fromCharCode(((b0 & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+        i += 2;
+      }
     } else if (b0 < 0xf0) {
-      out += String.fromCharCode(
-        ((b0 & 0x0f) << 12) |
+      if (
+        i + 2 >= bytes.length ||
+        (bytes[i + 1] & 0xc0) !== 0x80 ||
+        (bytes[i + 2] & 0xc0) !== 0x80
+      ) {
+        out += '\uFFFD';
+        i += 1;
+      } else {
+        const cp =
+          ((b0 & 0x0f) << 12) |
           ((bytes[i + 1] & 0x3f) << 6) |
-          (bytes[i + 2] & 0x3f),
-      );
-      i += 3;
+          (bytes[i + 2] & 0x3f);
+        if (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff)) {
+          out += '\uFFFD';
+          i += 1;
+        } else {
+          out += String.fromCharCode(cp);
+          i += 3;
+        }
+      }
+    } else if (b0 <= 0xf4) {
+      if (
+        i + 3 >= bytes.length ||
+        (bytes[i + 1] & 0xc0) !== 0x80 ||
+        (bytes[i + 2] & 0xc0) !== 0x80 ||
+        (bytes[i + 3] & 0xc0) !== 0x80
+      ) {
+        out += '\uFFFD';
+        i += 1;
+      } else {
+        const cp =
+          ((b0 & 0x07) << 18) |
+          ((bytes[i + 1] & 0x3f) << 12) |
+          ((bytes[i + 2] & 0x3f) << 6) |
+          (bytes[i + 3] & 0x3f);
+        if (cp < 0x10000 || cp > 0x10ffff) {
+          out += '\uFFFD';
+          i += 1;
+        } else {
+          out += String.fromCodePoint(cp);
+          i += 4;
+        }
+      }
     } else {
-      const cp =
-        ((b0 & 0x07) << 18) |
-        ((bytes[i + 1] & 0x3f) << 12) |
-        ((bytes[i + 2] & 0x3f) << 6) |
-        (bytes[i + 3] & 0x3f);
-      out += String.fromCodePoint(cp);
-      i += 4;
+      out += '\uFFFD';
+      i += 1;
     }
   }
   return out;
+};
+
+type ArchNumericField =
+  | 'blockCount'
+  | 'embeddingLength'
+  | 'headCount'
+  | 'headCountKv'
+  | 'contextLength';
+
+const ARCH_NUMERIC_FIELDS: ReadonlyArray<readonly [string, ArchNumericField]> =
+  [
+    ['.block_count', 'blockCount'],
+    ['.embedding_length', 'embeddingLength'],
+    ['.attention.head_count', 'headCount'],
+    ['.attention.head_count_kv', 'headCountKv'],
+    ['.context_length', 'contextLength'],
+  ];
+
+const readGGUFNumber = async (
+  reader: SequentialByteReader,
+  type: number,
+  at: number,
+): Promise<[number, number]> => {
+  switch (type) {
+    case GGUFType.UINT8:
+      return [(await reader.slice(at, 1))[0], at + 1];
+    case GGUFType.INT8:
+      return [((await reader.slice(at, 1))[0] << 24) >> 24, at + 1];
+    case GGUFType.BOOL:
+      return [(await reader.slice(at, 1))[0] ? 1 : 0, at + 1];
+    case GGUFType.UINT16:
+    case GGUFType.INT16: {
+      const raw = await reader.slice(at, 2);
+      const val = raw[0] | (raw[1] << 8);
+      return [type === GGUFType.INT16 ? (val << 16) >> 16 : val, at + 2];
+    }
+    case GGUFType.UINT32:
+      return [await reader.u32(at), at + 4];
+    case GGUFType.INT32: {
+      const raw = await reader.u32(at);
+      return [raw | 0, at + 4];
+    }
+    case GGUFType.FLOAT32:
+      return [await reader.f32(at), at + 4];
+    case GGUFType.UINT64:
+      return [await reader.u64(at), at + 8];
+    case GGUFType.INT64:
+      return [await reader.i64(at), at + 8];
+    case GGUFType.FLOAT64:
+      return [await reader.f64(at), at + 8];
+    default:
+      throw new Error(`gguf value type ${type} is not numeric`);
+  }
 };
 
 const NEXTN_KV_SUFFIX = '.nextn_predict_layers';
@@ -345,41 +455,8 @@ const readGGUFHeaderSummaryFromReader = async (
     throw new Error('gguf header counts out of range');
   }
 
-  const readNumber = async (
-    type: number,
-    at: number,
-  ): Promise<[number, number]> => {
-    switch (type) {
-      case GGUFType.UINT8:
-        return [(await reader.slice(at, 1))[0], at + 1];
-      case GGUFType.INT8:
-        return [((await reader.slice(at, 1))[0] << 24) >> 24, at + 1];
-      case GGUFType.BOOL:
-        return [(await reader.slice(at, 1))[0] ? 1 : 0, at + 1];
-      case GGUFType.UINT16:
-      case GGUFType.INT16: {
-        const raw = await reader.slice(at, 2);
-        const val = raw[0] | (raw[1] << 8);
-        return [type === GGUFType.INT16 ? (val << 16) >> 16 : val, at + 2];
-      }
-      case GGUFType.UINT32:
-        return [await reader.u32(at), at + 4];
-      case GGUFType.INT32: {
-        const raw = await reader.u32(at);
-        return [raw | 0, at + 4];
-      }
-      case GGUFType.FLOAT32:
-        return [await reader.f32(at), at + 4];
-      case GGUFType.UINT64:
-        return [await reader.u64(at), at + 8];
-      case GGUFType.INT64:
-        return [await reader.i64(at), at + 8];
-      case GGUFType.FLOAT64:
-        return [await reader.f64(at), at + 8];
-      default:
-        throw new Error(`gguf value type ${type} is not numeric`);
-    }
-  };
+  const readNumber = (type: number, at: number) =>
+    readGGUFNumber(reader, type, at);
 
   const readString = async (at: number): Promise<[string, number]> => {
     const [strLen, next] = await len(at);
@@ -434,6 +511,10 @@ const readGGUFHeaderSummaryFromReader = async (
     hasVisionEncoder: false,
     hasAudioEncoder: false,
   };
+  const pendingArchFields = new Map<
+    string,
+    Partial<Record<ArchNumericField, number>>
+  >();
 
   for (let i = 0; i < kvCount; i++) {
     const [keyLen, afterLen] = await len(offset);
@@ -515,48 +596,34 @@ const readGGUFHeaderSummaryFromReader = async (
         summary.nextnPredictLayers = value;
       }
       offset = next;
-    } else if (
-      summary.architecture &&
-      key === `${summary.architecture}.block_count` &&
-      valueType !== GGUFType.ARRAY
-    ) {
-      const [value, next] = await readNumber(valueType, valueAt);
-      summary.blockCount = value;
-      offset = next;
-    } else if (
-      summary.architecture &&
-      key === `${summary.architecture}.embedding_length` &&
-      valueType !== GGUFType.ARRAY
-    ) {
-      const [value, next] = await readNumber(valueType, valueAt);
-      summary.embeddingLength = value;
-      offset = next;
-    } else if (
-      summary.architecture &&
-      key === `${summary.architecture}.attention.head_count` &&
-      valueType !== GGUFType.ARRAY
-    ) {
-      const [value, next] = await readNumber(valueType, valueAt);
-      summary.headCount = value;
-      offset = next;
-    } else if (
-      summary.architecture &&
-      key === `${summary.architecture}.attention.head_count_kv` &&
-      valueType !== GGUFType.ARRAY
-    ) {
-      const [value, next] = await readNumber(valueType, valueAt);
-      summary.headCountKv = value;
-      offset = next;
-    } else if (
-      summary.architecture &&
-      key === `${summary.architecture}.context_length` &&
-      valueType !== GGUFType.ARRAY
-    ) {
-      const [value, next] = await readNumber(valueType, valueAt);
-      summary.contextLength = value;
-      offset = next;
     } else {
-      offset = await skipValue(valueType, valueAt, 0);
+      const matchedArchField =
+        FIXED_SIZES[valueType] !== undefined
+          ? ARCH_NUMERIC_FIELDS.find(
+              ([suffix]) => key.length > suffix.length && key.endsWith(suffix),
+            )
+          : undefined;
+      if (matchedArchField) {
+        const [suffix, field] = matchedArchField;
+        const prefix = key.slice(0, -suffix.length);
+        const [value, next] = await readNumber(valueType, valueAt);
+        let bucket = pendingArchFields.get(prefix);
+        if (!bucket) {
+          bucket = {};
+          pendingArchFields.set(prefix, bucket);
+        }
+        bucket[field] = value;
+        offset = next;
+      } else {
+        offset = await skipValue(valueType, valueAt, 0);
+      }
+    }
+  }
+
+  if (summary.architecture) {
+    const matched = pendingArchFields.get(summary.architecture);
+    if (matched) {
+      Object.assign(summary, matched);
     }
   }
 
@@ -668,41 +735,8 @@ export const readGGUFHeaderForMTP = async (
     throw new Error('gguf header counts out of range');
   }
 
-  const readNumber = async (
-    type: number,
-    at: number,
-  ): Promise<[number, number]> => {
-    switch (type) {
-      case GGUFType.UINT8:
-        return [(await reader.slice(at, 1))[0], at + 1];
-      case GGUFType.INT8:
-        return [((await reader.slice(at, 1))[0] << 24) >> 24, at + 1];
-      case GGUFType.BOOL:
-        return [(await reader.slice(at, 1))[0] ? 1 : 0, at + 1];
-      case GGUFType.UINT16:
-      case GGUFType.INT16: {
-        const raw = await reader.u32(at);
-        const val = raw & 0xffff;
-        return [type === GGUFType.INT16 ? (val << 16) >> 16 : val, at + 2];
-      }
-      case GGUFType.UINT32:
-        return [await reader.u32(at), at + 4];
-      case GGUFType.INT32: {
-        const raw = await reader.u32(at);
-        return [raw | 0, at + 4];
-      }
-      case GGUFType.FLOAT32:
-        return [await reader.f32(at), at + 4];
-      case GGUFType.UINT64:
-        return [await reader.u64(at), at + 8];
-      case GGUFType.INT64:
-        return [await reader.i64(at), at + 8];
-      case GGUFType.FLOAT64:
-        return [await reader.f64(at), at + 8];
-      default:
-        throw new Error(`gguf value type ${type} is not numeric`);
-    }
-  };
+  const readNumber = (type: number, at: number) =>
+    readGGUFNumber(reader, type, at);
 
   const skipValue = async (
     type: number,

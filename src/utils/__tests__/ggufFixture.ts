@@ -22,6 +22,8 @@ export const enum FixtureType {
 }
 
 type KVValue =
+  | {type: FixtureType.UINT16; value: number}
+  | {type: FixtureType.INT16; value: number}
   | {type: FixtureType.UINT32; value: number}
   | {type: FixtureType.INT32; value: number}
   | {type: FixtureType.UINT64; value: number}
@@ -57,6 +59,9 @@ export class GGUFFixture {
 
   build(): Uint8Array {
     const parts: number[] = [];
+    const pushU16 = (v: number) => {
+      parts.push(v & 0xff, (v >>> 8) & 0xff);
+    };
     const pushU32 = (v: number) => {
       parts.push(
         v & 0xff,
@@ -88,6 +93,10 @@ export class GGUFFixture {
     };
     const pushValue = (value: KVValue) => {
       switch (value.type) {
+        case FixtureType.UINT16:
+        case FixtureType.INT16:
+          pushU16(value.value & 0xffff);
+          break;
         case FixtureType.UINT32:
         case FixtureType.INT32:
           pushU32(value.value >>> 0);
