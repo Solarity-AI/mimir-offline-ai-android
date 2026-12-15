@@ -32,8 +32,20 @@ export type DenyReason =
   | 'quant-unsupported'
   | 'flash-attn-unsupported';
 
-/** Why a backend was quarantined. The separate-process probe adds more later. */
-export type QuarantineReason = 'init-error';
+/**
+ * Why a backend was quarantined. The separate-process probe adds more later.
+ *
+ * - `init-error`: llama.rn threw its typed init error and a lower backend
+ *   loaded.
+ * - `native-crash`: the app process died during a load on it (see
+ *   `sentinel.ts`).
+ */
+export type QuarantineReason = 'init-error' | 'native-crash';
+
+export const QUARANTINE_REASONS: readonly QuarantineReason[] = [
+  'init-error',
+  'native-crash',
+];
 
 /** What the phone reports about its backends, read only when a plan needs it. */
 export interface CapabilityReport {
@@ -69,6 +81,8 @@ export interface QuarantineEntry {
 /** The load settings a rung changes; everything else stays the user's. */
 export interface BackendParams {
   devices?: string[];
+  /** Read for the load sentinel only; a rung never changes it. */
+  n_ctx?: number;
   n_gpu_layers?: number;
   flash_attn_type?: 'auto' | 'on' | 'off';
 }

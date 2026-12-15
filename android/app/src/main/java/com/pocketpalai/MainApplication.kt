@@ -15,6 +15,7 @@ import com.facebook.soloader.SoLoader
 import com.pocketpal.KeepAwakePackage
 import com.pocketpal.HardwareInfoPackage
 import com.pocketpal.NavigationBarPackage
+import com.pocketpal.crash.ProcessExitPackage
 import com.pocketpal.download.DownloadPackage
 import com.pocketpal.speech.SpeechPlaybackPackage
 
@@ -31,6 +32,7 @@ class MainApplication : Application(), ReactApplication {
               add(DownloadPackage())
               add(NavigationBarPackage())
               add(SpeechPlaybackPackage())
+              add(ProcessExitPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

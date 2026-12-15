@@ -8,6 +8,13 @@ import {
   probeCapabilities,
 } from '../broker';
 import {KeyValueStorage, Quarantine} from '../quarantine';
+import {
+  EXIT_REASON,
+  ExitRecord,
+  LoadSentinel,
+  parseSentinel,
+  SentinelFile,
+} from '../sentinel';
 import {BackendParams} from '../types';
 
 class MemoryStorage implements KeyValueStorage {
@@ -319,5 +326,196 @@ describe('probeCapabilities', () => {
       openclDevice: 'GPUOpenCL',
       gpu: {isSupported: false, reason: 'simulator'},
     });
+  });
+});
+
+describe('initWithFallback with the load sentinel', () => {
+  /** One file on a fake disk that outlives a process. */
+  class MemoryFile implements SentinelFile {
+    text: string | null = null;
+    read = async () => this.text;
+    write = async (text: string) => {
+      this.text = text;
+    };
+    remove = async () => {
+      this.text = null;
+    };
+  }
+
+  let storage: MemoryStorage;
+  let file: MemoryFile;
+  let history: ExitRecord[] | null;
+  let warn: jest.SpyInstance;
+  let log: jest.SpyInstance;
+
+  /** Deps of one app process: same storage and disk, fresh caches. */
+  const launch = (over: Partial<BrokerDeps> = {}) => {
+    const quarantine = new Quarantine({storage, now: () => 5000});
+    const sentinel = new LoadSentinel({
+      platform: () => 'android',
+      file,
+      exitHistory: async () => history,
+      quarantine,
+      appVersion: () => '1.0.0',
+      now: () => 5000,
+    });
+    const deps: BrokerDeps = {
+      platform: () => 'android',
+      discoverDevices: jest
+        .fn()
+        .mockResolvedValue([
+          device('HTP0', 'accel'),
+          device('GPUOpenCL', 'gpu'),
+        ]),
+      checkGpu: jest.fn().mockResolvedValue({isSupported: true}),
+      fingerprint: jest.fn().mockResolvedValue('build-1'),
+      quarantine,
+      now: () => 5000,
+      sentinel,
+      ...over,
+    };
+    return {deps, sentinel};
+  };
+
+  const hexagon: Params = {
+    devices: ['HTP0'],
+    n_gpu_layers: 37,
+    flash_attn_type: 'off',
+    n_ctx: 4096,
+  };
+
+  const run = (init: jest.Mock, deps: BrokerDeps, params: Params = hexagon) =>
+    initWithFallback({params, model: MODEL, init, deps});
+
+  /** An init that kills the process: what is on disk at that moment stays. */
+  const crashOn = (disk: {text?: string | null}) =>
+    jest.fn(() => {
+      disk.text = file.text;
+      return new Promise<never>(() => {});
+    });
+
+  beforeEach(() => {
+    storage = new MemoryStorage();
+    file = new MemoryFile();
+    history = null;
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    log = jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    log.mockRestore();
+  });
+
+  it('arms each attempt with that rung and keeps it until the first token', async () => {
+    const {deps, sentinel} = launch();
+    const seen: Array<string | null> = [];
+    const init = jest.fn(async () => {
+      seen.push(file.text);
+      if (seen.length === 1) {
+        throw new Error(LOAD_ERROR);
+      }
+      return 'ctx';
+    });
+    const result = await run(init, deps);
+    expect(result.backend).toBe('opencl');
+    expect(seen.map(text => parseSentinel(text!))).toEqual([
+      expect.objectContaining({
+        backend: 'hexagon',
+        nGpuLayers: 37,
+        ctx: 4096,
+        modelSha256: 'sha-of-model',
+        fingerprint: 'build-1',
+        appVersion: '1.0.0',
+        phase: 'loading',
+      }),
+      expect.objectContaining({backend: 'opencl', phase: 'loading'}),
+    ]);
+    // Loaded, waiting for the first token.
+    expect(parseSentinel(file.text!)).toMatchObject({
+      backend: 'opencl',
+      phase: 'loaded',
+    });
+    await sentinel.disarm();
+    expect(file.text).toBeNull();
+  });
+
+  it('clears the sentinel when every rung fails cleanly', async () => {
+    const {deps} = launch();
+    const init = jest.fn().mockRejectedValue(new Error(LOAD_ERROR));
+    await expect(run(init, deps)).rejects.toThrow(LOAD_ERROR);
+    expect(init).toHaveBeenCalledTimes(3);
+    expect(file.text).toBeNull();
+  });
+
+  it('arms an Android CPU selection too, with nothing to fall back to', async () => {
+    const {deps} = launch();
+    const init = jest.fn().mockResolvedValue('ctx');
+    await run(init, deps, {...hexagon, devices: ['CPU'], n_gpu_layers: 0});
+    expect(parseSentinel(file.text!)).toMatchObject({
+      backend: 'cpu',
+      phase: 'loaded',
+    });
+    expect(deps.discoverDevices).not.toHaveBeenCalled();
+  });
+
+  it('skips the selection that crashed the last process, then says why', async () => {
+    const disk: {text?: string | null} = {};
+    run(crashOn(disk), launch().deps); // never settles: the process died
+    await new Promise(setImmediate);
+    expect(parseSentinel(disk.text!)?.backend).toBe('hexagon');
+
+    file.text = disk.text!;
+    history = [
+      {reason: EXIT_REASON.CRASH_NATIVE, importance: 100, timestamp: 5001},
+    ];
+    const next = launch();
+    const init = jest.fn().mockResolvedValue('ctx');
+    const result = await run(init, next.deps);
+    expect(result.backend).toBe('opencl');
+    expect(init.mock.calls.map(c => c[0].devices)).toEqual([['GPUOpenCL']]);
+    expect(await next.sentinel.recover()).toEqual({
+      backend: 'hexagon',
+      modelSha256: 'sha-of-model',
+      cause: 'native-crash',
+    });
+  });
+
+  // #8 left this open: a native crash on the OpenCL fallback recorded nothing.
+  it('quarantines an OpenCL fallback that crashed the process', async () => {
+    const disk: {text?: string | null} = {};
+    const crashing = crashOn(disk);
+    const init = jest.fn(async (params: Params) => {
+      if (params.devices?.[0] === 'HTP0') {
+        throw new Error(LOAD_ERROR);
+      }
+      return crashing();
+    });
+    run(init, launch().deps);
+    await new Promise(setImmediate);
+    expect(parseSentinel(disk.text!)).toMatchObject({
+      backend: 'opencl',
+      phase: 'loading',
+    });
+
+    // Next start: Hexagon fails cleanly again, OpenCL is skipped, CPU loads.
+    file.text = disk.text!;
+    const next = launch();
+    const retry = jest
+      .fn()
+      .mockRejectedValueOnce(new Error(LOAD_ERROR))
+      .mockResolvedValueOnce('ctx');
+    const result = await run(retry, next.deps);
+    expect(result.backend).toBe('cpu');
+    expect(retry.mock.calls.map(c => c[0].devices)).toEqual([
+      ['HTP0'],
+      ['CPU'],
+    ]);
+    expect(
+      (await next.deps.quarantine.list()).map(e => [e.backend, e.reason]),
+    ).toEqual([
+      ['opencl', 'native-crash'],
+      ['hexagon', 'init-error'],
+    ]);
   });
 });

@@ -14,7 +14,23 @@ import {RemoteModelRequestWithdrawnError} from '../utils/errors';
 import {isModelNotLoaded} from './llamaServer/routerWire';
 
 export class LocalCompletionEngine implements CompletionEngine {
-  constructor(private context: LlamaContext) {}
+  private producedOutput = false;
+
+  /**
+   * `onFirstOutput` runs once, on the first streamed token or the first
+   * finished completion (calls without a callback), whichever comes first.
+   */
+  constructor(
+    private context: LlamaContext,
+    private onFirstOutput?: () => void,
+  ) {}
+
+  private noteOutput() {
+    if (!this.producedOutput) {
+      this.producedOutput = true;
+      this.onFirstOutput?.();
+    }
+  }
 
   async completion(
     params: ApiCompletionParams,
@@ -24,6 +40,9 @@ export class LocalCompletionEngine implements CompletionEngine {
       params,
       callback
         ? data => {
+            if (data.token) {
+              this.noteOutput();
+            }
             callback({
               token: data.token,
               content: data.content,
@@ -34,6 +53,7 @@ export class LocalCompletionEngine implements CompletionEngine {
           }
         : undefined,
     );
+    this.noteOutput();
     return {
       text: result.text,
       content: result.content,

@@ -56,7 +56,7 @@ import {processHFSearchResults} from '../../utils/hf';
 import type {HuggingFaceModel, ModelFile} from '../../utils/types';
 import {l10n, t} from '../../locales';
 import {NetworkError} from '../../utils/errors';
-import {backendQuarantine} from '../../services/capability';
+import {backendQuarantine, loadSentinel} from '../../services/capability';
 // Mock deviceCapabilities
 jest.mock('../../utils/deviceCapabilities', () => ({
   ...jest.requireActual('../../utils/deviceCapabilities'),
@@ -393,6 +393,81 @@ describe('ModelStore', () => {
         n_gpu_layers: 0,
       });
       warning.mockRestore();
+    });
+
+    it('keeps the load sentinel until the first token, then clears it', async () => {
+      nativeInit.mockReset().mockResolvedValue({
+        release: jest.fn().mockResolvedValue(undefined),
+        isMultimodalEnabled: jest.fn().mockResolvedValue(false),
+        completion: jest.fn(async (_params: unknown, cb: any) => {
+          cb?.({token: 'Hi'});
+          return {text: 'Hi', content: 'Hi'};
+        }),
+      });
+
+      await modelStore.initContext(basicModel);
+
+      expect(loadSentinel.current).toMatchObject({
+        backend: 'hexagon',
+        nGpuLayers: 37,
+        phase: 'loaded',
+        modelSha256: `id:${basicModel.id}:${basicModel.size}`,
+      });
+      expect(RNFS.writeFile).toHaveBeenLastCalledWith(
+        expect.stringMatching(/\/engine\/load\.sentinel$/),
+        expect.stringContaining('"phase":"loaded"'),
+        'utf8',
+      );
+
+      await modelStore.engine!.completion({} as any, jest.fn());
+      expect(loadSentinel.current).toBeNull();
+    });
+
+    it('clears the load sentinel on a clean load failure and on unload', async () => {
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      nativeInit.mockRejectedValueOnce(new Error('Context limit reached'));
+      await expect(modelStore.initContext(basicModel)).rejects.toThrow();
+      expect(loadSentinel.current).toBeNull();
+
+      await modelStore.initContext(basicModel);
+      expect(loadSentinel.current).toMatchObject({phase: 'loaded'});
+      await modelStore.releaseContext();
+      expect(loadSentinel.current).toBeNull();
+      error.mockRestore();
+    });
+
+    it.each([
+      ['opencl', 'loadCrashedOnGpu'],
+      ['hexagon', 'loadCrashedOnNpu'],
+    ] as const)(
+      'shows a 1-line banner after a %s load crashed the last run',
+      async (backend, key) => {
+        const recover = jest.spyOn(loadSentinel, 'recover').mockResolvedValue({
+          backend,
+          modelSha256: 'sha',
+          cause: 'native-crash',
+        });
+        uiStore.clearChatWarning();
+
+        await modelStore.checkLastLoadCrash();
+
+        expect(uiStore.chatWarning).toMatchObject({
+          message: uiStore.l10n.chat[key],
+          severity: 'warning',
+        });
+        uiStore.clearChatWarning();
+        recover.mockRestore();
+      },
+    );
+
+    it('shows no banner when the last run did not crash a load', async () => {
+      const recover = jest
+        .spyOn(loadSentinel, 'recover')
+        .mockResolvedValue(null);
+      uiStore.clearChatWarning();
+      await modelStore.checkLastLoadCrash();
+      expect(uiStore.chatWarning).toBeNull();
+      recover.mockRestore();
     });
   });
 

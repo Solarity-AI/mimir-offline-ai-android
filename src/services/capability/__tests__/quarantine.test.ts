@@ -49,6 +49,13 @@ describe('Quarantine', () => {
     ).toEqual(new Set(['hexagon']));
   });
 
+  it('reads a native-crash entry back on the next app start', async () => {
+    await make().record(entry({backend: 'opencl', reason: 'native-crash'}));
+    expect(await make().list()).toEqual([
+      entry({backend: 'opencl', reason: 'native-crash'}),
+    ]);
+  });
+
   it('scopes entries to the same fingerprint and model', async () => {
     const q = make();
     await q.record(entry(), entry({backend: 'opencl', modelSha256: 'b'}));

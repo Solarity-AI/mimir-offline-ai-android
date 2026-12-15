@@ -5,6 +5,7 @@ import type {GpuCapabilities} from '../../utils/deviceCapabilities';
 
 import {backendForDevices, buildLadder, rungsBelow} from './ladder';
 import type {Quarantine} from './quarantine';
+import type {LoadAttempt} from './sentinel';
 import {
   BackendId,
   BackendParams,
@@ -24,6 +25,19 @@ export interface BrokerDeps {
   fingerprint: () => Promise<string>;
   quarantine: Quarantine;
   now: () => number;
+  /**
+   * The load sentinel (see `sentinel.ts`). Optional so a caller without one
+   * keeps the plain ladder; the app always passes it.
+   */
+  sentinel?: LoadGuard;
+}
+
+/** The part of `LoadSentinel` the broker drives. */
+export interface LoadGuard {
+  recover(): Promise<unknown>;
+  arm(attempt: LoadAttempt): Promise<void>;
+  markLoaded(): Promise<void>;
+  disarm(): Promise<void>;
 }
 
 export interface BrokerModel {
@@ -99,12 +113,46 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
   const {params, model, init, deps} = args;
   const preferred = backendForDevices(params.devices);
 
-  // iOS (Metal) and an Android CPU selection have nothing to fall back to.
-  if (deps.platform() !== 'android' || preferred === 'cpu') {
+  // iOS (Metal) has no ladder, no sentinel and nothing to fall back to.
+  if (deps.platform() !== 'android') {
     return {ctx: await init(params), params, backend: preferred};
   }
 
+  const guard = deps.sentinel;
+  if (!guard && preferred === 'cpu') {
+    return {ctx: await init(params), params, backend: preferred};
+  }
+
+  // A crash the last process left behind becomes a quarantine entry first.
+  await guard?.recover();
   const fingerprint = await safeFingerprint(deps);
+
+  // Every attempt is wrapped in the sentinel, so a native crash on a fallback
+  // rung is blamed on that rung, not on the selection.
+  const attemptInit = async (backend: BackendId, attempt: P): Promise<C> => {
+    await guard?.arm({
+      modelSha256: model.key,
+      backend,
+      nGpuLayers: attempt.n_gpu_layers ?? 0,
+      ctx: attempt.n_ctx ?? 0,
+      fingerprint,
+    });
+    let ctx: C;
+    try {
+      ctx = await init(attempt);
+    } catch (error) {
+      await guard?.disarm(); // a clean load failure
+      throw error;
+    }
+    await guard?.markLoaded();
+    return ctx;
+  };
+
+  // Android CPU has nothing to fall back to.
+  if (preferred === 'cpu') {
+    return {ctx: await attemptInit('cpu', params), params, backend: preferred};
+  }
+
   const quarantined = await deps.quarantine.backendsFor(fingerprint, model.key);
 
   let plan: BackendPlan | null = null;
@@ -138,7 +186,7 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
     const rung = queue[i];
     const attempt = {...params, ...rung.overrides} as P;
     try {
-      const ctx = await init(attempt);
+      const ctx = await attemptInit(rung.backend, attempt);
       await deps.quarantine.record(...failed);
       if (rung.backend !== preferred) {
         console.warn(
