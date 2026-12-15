@@ -13,7 +13,6 @@ import {MessageType} from '../../../utils/types';
 import {ChatView} from '../ChatView';
 import {act, fireEvent, render} from '../../../../jest/test-utils';
 import {ChatEmptyPlaceholder} from '../../ChatEmptyPlaceholder';
-import {ContentReportSheet} from '../../ContentReportSheet';
 import {Menu} from '../../Menu';
 import {NEW_CHAT_DRAFT_KEY, chatSessionStore, modelStore} from '../../../store';
 import {registerDefaultTalents} from '../../../services/talents';
@@ -602,32 +601,22 @@ describe('chat', () => {
       [
         'a copyable assistant row (Copy is in its footer)',
         {...textMessage, author: assistant, metadata: {copyable: true}},
-        [labels.regenerate, labels.regenerateWith, labels.reportContent],
+        [labels.regenerate, labels.regenerateWith],
       ],
       [
         'an assistant row without copyable',
         {...textMessage, author: assistant},
-        [
-          labels.copy,
-          labels.regenerate,
-          labels.regenerateWith,
-          labels.reportContent,
-        ],
+        [labels.copy, labels.regenerate, labels.regenerateWith],
       ],
       [
         'a system row',
         {...textMessage, author: assistant, metadata: {system: true}},
-        [
-          labels.copy,
-          labels.regenerate,
-          labels.regenerateWith,
-          labels.reportContent,
-        ],
+        [labels.copy, labels.regenerate, labels.regenerateWith],
       ],
       [
         'a copyable user row (it has no footer Copy)',
         {...textMessage, metadata: {copyable: true}},
-        [labels.copy, labels.edit, labels.reportContent],
+        [labels.copy, labels.edit],
       ],
       [
         'a copyable assistant turn',
@@ -639,7 +628,7 @@ describe('chat', () => {
           steps: [{content: 'answer'}],
           metadata: {copyable: true},
         },
-        [labels.regenerate, labels.regenerateWith, labels.reportContent],
+        [labels.regenerate, labels.regenerateWith],
       ],
     ])('lists the items for %s', (_row, message, expected) => {
       const {shown} = openMenuFor(message as MessageType.Any);
@@ -655,23 +644,6 @@ describe('chat', () => {
         node = node.parent!;
       }
       expect(node.props.accessibilityState.disabled).toBe(true);
-    });
-
-    it('opens the report sheet from Report and closes the menu', () => {
-      const utils = openMenuFor({
-        ...textMessage,
-        author: assistant,
-      });
-      const {items, UNSAFE_getByType} = utils;
-      expect(UNSAFE_getByType(ContentReportSheet).props.isVisible).toBe(false);
-
-      const report = items.find(
-        (n: any) => n.props.children === labels.reportContent,
-      );
-      fireEvent.press(report!);
-
-      expect(UNSAFE_getByType(ContentReportSheet).props.isVisible).toBe(true);
-      expect(messageMenu(utils).props.visible).toBe(false);
     });
 
     const messageMenu = (utils: {UNSAFE_getAllByType: any}) => {
@@ -702,11 +674,7 @@ describe('chat', () => {
         metadata: {copyable: true},
       });
 
-      for (const label of [
-        labels.regenerate,
-        labels.regenerateWith,
-        labels.reportContent,
-      ]) {
+      for (const label of [labels.regenerate, labels.regenerateWith]) {
         expect(isItemDisabled(items, label)).toBe(false);
       }
     });
@@ -751,17 +719,13 @@ describe('chat', () => {
       expect(messageMenu(utils).props.visible).toBe(false);
     });
 
-    it('opens the menu at {10, 20} with Copy, Edit, Report on a long-press of a user row', () => {
+    it('opens the menu at {10, 20} with Copy, Edit on a long-press of a user row', () => {
       const utils = openMenuFor(textMessage);
 
       const menu = messageMenu(utils);
       expect(menu.props.visible).toBe(true);
       expect(menu.props.anchor).toEqual({x: 10, y: 20});
-      expect(utils.shown).toEqual([
-        labels.copy,
-        labels.edit,
-        labels.reportContent,
-      ]);
+      expect(utils.shown).toEqual([labels.copy, labels.edit]);
     });
 
     it.each([
