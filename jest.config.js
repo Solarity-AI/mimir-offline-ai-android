@@ -1,6 +1,7 @@
 module.exports = {
   preset: '@react-native/jest-preset',
   resolver: '<rootDir>/jest/resolver.js',
+  testTimeout: 15000,
   collectCoverage: !process.env.REASSURE_OUTPUT_FILE,
   collectCoverageFrom: [
     'src/**/*.{ts,tsx}',

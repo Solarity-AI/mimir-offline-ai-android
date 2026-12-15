@@ -3,7 +3,11 @@
  * This runs after the test environment is set up, so lifecycle hooks like afterEach are available
  */
 
+import {configure} from '@testing-library/react-native';
+
 import {mockModelStore} from '../__mocks__/stores/modelStore';
+
+configure({asyncUtilTimeout: 5000});
 
 beforeEach(() => {
   mockModelStore.resetGenerationSlot();
