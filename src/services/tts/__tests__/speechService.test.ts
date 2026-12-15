@@ -21,7 +21,7 @@ const mockRemove = jest.fn();
 const mockAddListener = NativeEventEmitter.prototype.addListener as jest.Mock;
 
 const COPY = {
-  title: 'PocketPal is speaking',
+  title: 'Mimir is speaking',
   stopLabel: 'Stop',
   channelName: 'Speech',
 };

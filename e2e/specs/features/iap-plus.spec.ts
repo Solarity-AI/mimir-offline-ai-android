@@ -1,5 +1,5 @@
 /**
- * PocketPal Plus: buy from the sidebar entry, pending, cancel, error,
+ * Mimir Plus: buy from the sidebar entry, pending, cancel, error,
  * restore after reinstall, refund, unavailable billing, closing back to
  * where the user was, and a locked feature that opens after purchase,
  * against the e2e FakeStore. Plus is store-only, so PalsHub (the host mock)
@@ -72,7 +72,7 @@ const voiceCommand = async (command: string): Promise<void> => {
   await driver.pause(400);
 };
 
-describe('PocketPal Plus', () => {
+describe('Mimir Plus', () => {
   const chatPage = new ChatPage();
   const drawerPage = new DrawerPage();
   const modelsPage = new ModelsPage();

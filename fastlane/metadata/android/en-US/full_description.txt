@@ -1,12 +1,12 @@
 Your AI. No one else's.
 
-PocketPal runs large language models directly on your phone. No servers. No internet. No data leaves your device. Ever.
+Mimir runs large language models directly on your phone. No servers. No internet. No data leaves your device. Ever.
 
 This is AI you own — not AI you rent.
 
 WHAT YOUR PHONE NEEDS
 
-Modern phones are powerful enough to run real AI. PocketPal uses that power.
+Modern phones are powerful enough to run real AI. Mimir uses that power.
 
 You'll need 6GB+ RAM for smaller models, 8GB+ for the good stuff. Flagship and recent mid-range phones from the last 2-3 years run models well. Older or budget devices won't cut it — this is real inference, not a cloud wrapper.
 
@@ -34,8 +34,10 @@ People who stopped trusting the cloud with their conversations. People who want 
 
 If you're looking for the "best" AI at any cost and don't care about privacy — use ChatGPT. It's great at what it does.
 
-If you want AI that's yours, PocketPal is how you get it.
+If you want AI that's yours, Mimir is how you get it.
 
 OPEN SOURCE
 
 Every line of code is public on GitHub. Our privacy claims aren't marketing — they're verifiable. If you don't trust us, read the source. That's the point.
+
+Mimir is built on the open-source PocketPal AI app by Asghar Ghorbani, released under the MIT License.

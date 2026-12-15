@@ -21,8 +21,8 @@ const CANVAS_VIEWBOX = '-28 -28 168 168';
 const CANVAS_OFFSET = 28;
 const CANVAS_SIZE = 168;
 
-const BACKGROUND_LIGHT = '#FFFFFF';
-const BACKGROUND_DARK = '#181715';
+const BACKGROUND_LIGHT = '#0A1A2E';
+const BACKGROUND_DARK = '#050D18';
 const TINT_BACKGROUND = '#000000';
 const TINT_FOREGROUND = '#FFFFFF';
 
@@ -594,7 +594,7 @@ function buildRasterOutputs(trees) {
 
 function buildPreviews(trees) {
   const {Resvg} = require('@resvg/resvg-js');
-  const guides = `<g fill="none" stroke="#FF00FF" stroke-width="0.4"><rect width="112" height="112"/><circle cx="56" cy="56" r="${SAFE_RADIUS}"/></g>`;
+  const guides = `<g fill="none" stroke="#00E5FF" stroke-width="0.4"><rect width="112" height="112"/><circle cx="56" cy="56" r="${SAFE_RADIUS}"/></g>`;
   const fullCanvas = {viewBox: CANVAS_VIEWBOX, overlay: guides};
   const svgs = {
     'canvas-foreground-light.png': [
