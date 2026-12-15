@@ -11,7 +11,7 @@ describe('RecommendedModelsCard ("Runs well on this phone")', () => {
     modelStore.models = [];
   });
 
-  it('shows 3 curated models with their sizes on 12 GB devices (11.65 GB reported)', () => {
+  it('shows 3 curated uncensored defaults with sizes and RAM needs on 12 GB devices', () => {
     const {getByTestId, getByText} = render(
       <RecommendedModelsCard deviceMemoryBytes={11_650_000_000} />,
     );
@@ -24,7 +24,10 @@ describe('RecommendedModelsCard ("Runs well on this phone")', () => {
       expect(
         getByTestId(`recommended-model-row-${entry.hfFilename}`),
       ).toBeDefined();
-      expect(getByText(entry.displayName)).toBeDefined();
+      expect(
+        getByText(`${entry.tierLabel} · ${entry.displayName}`),
+      ).toBeDefined();
+      expect(getByText(entry.summary)).toBeDefined();
     }
 
     fireEvent.press(

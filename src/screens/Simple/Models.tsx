@@ -16,9 +16,14 @@ import {
   type ParamListBase,
 } from '@react-navigation/native';
 import type {DrawerNavigationProp} from '@react-navigation/drawer';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {modelStore} from '../../store';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {ROUTES} from '../../utils/navigationConstants';
+import {
+  DEFAULT_RECOMMENDED_TIER,
+  type RecommendedModelTier,
+} from '../../utils/recommendedModels';
 import type {Model} from '../../utils/types';
 import {IconAction, MimirMark} from './Controls';
 import {
@@ -32,14 +37,18 @@ import {
 } from './Layout';
 import {
   activate,
+  defaultRecommended,
   download,
   fitFor,
   fitLabel,
-  gemma,
-  isGemma,
+  isRecommended,
   labelFor,
+  matchesRecommended,
   onPhone,
+  ramLabel,
+  recommendedModels,
   sizeLabel,
+  type RecommendedDownloadItem,
 } from './library';
 import {ModelSearch} from './ModelSearch';
 import {useSimpleColors} from './theme';
@@ -63,69 +72,264 @@ const Failure = observer(() => {
   );
 });
 
-const Recommended = observer(({start}: {start: boolean}) => {
-  const c = useSimpleColors();
-  const memory = useMemory();
-  const [starting, setStarting] = useState(false);
-  const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
-  const {hfModel, modelFile} = gemma;
-  const fit = evaluatePreDownloadFit(modelFile, hfModel, {
+const fitOfRecommended = (
+  item: RecommendedDownloadItem,
+  memory: number | undefined,
+) =>
+  evaluatePreDownloadFit(item.modelFile, item.hfModel, {
     deviceMemoryBytes: memory,
     contextInitParams: modelStore.contextInitParams,
     includeVisionProjector: false,
   });
-  const job = modelStore.activeDownloads.find(d => isGemma(d.model));
-  const begin = async () => {
-    if (starting || job) {
-      return;
-    }
-    setStarting(true);
-    try {
-      await download(hfModel, modelFile);
-      if (!start) {
-        nav.navigate(ROUTES.CHAT);
+
+const RecommendedPicker = observer(
+  ({compact, wide}: {compact: boolean; wide: boolean}) => {
+    const c = useSimpleColors();
+    const memory = useMemory();
+    const [selectedTier, setSelectedTier] = useState<RecommendedModelTier>(
+      DEFAULT_RECOMMENDED_TIER,
+    );
+    const [starting, setStarting] = useState(false);
+
+    const selectedItem =
+      recommendedModels.find(item => item.entry.tier === selectedTier) ??
+      defaultRecommended;
+    const selectedFit = fitOfRecommended(selectedItem, memory);
+    const activeJob = modelStore.activeDownloads.find(d =>
+      isRecommended(d.model),
+    );
+    const activeItem = activeJob
+      ? recommendedModels.find(item =>
+          matchesRecommended(activeJob.model, item),
+        )
+      : undefined;
+
+    const begin = async () => {
+      if (starting || activeJob) {
+        return;
       }
-    } finally {
-      setStarting(false);
-    }
-  };
-  return (
-    <View style={[styles.panel, {backgroundColor: c.surface}]}>
-      <Text style={[styles.body, {color: c.text}]}>Gemma 3 1B</Text>
-      <Text style={[styles.meta, {color: c.muted}]}>
-        {sizeLabel(fit.weightsBytes)} ·{' '}
-        <Text style={[local.verdict, {color: c.accent}]}>
-          {fitLabel(fit.kind)}
-        </Text>
-      </Text>
-      {job ? (
-        <Progress label="Downloading" value={job.progress} />
-      ) : (
-        <Action
-          primary
-          label={starting ? 'Starting download…' : 'Download and start'}
-          testID="download-and-start"
-          disabled={
-            starting ||
-            !fit.canOneTapDownload ||
-            modelStore.modelFolder.busy ||
-            modelStore.isGenerationBusy
-          }
-          onPress={begin}
-        />
-      )}
-    </View>
-  );
-});
+      setStarting(true);
+      try {
+        await download(selectedItem.hfModel, selectedItem.modelFile);
+      } finally {
+        setStarting(false);
+      }
+    };
+
+    return (
+      <View style={[local.pickerGroup, compact && local.pickerGroupCompact]}>
+        <View
+          style={[
+            local.optionList,
+            compact && local.optionListCompact,
+            wide && local.optionRowWide,
+          ]}>
+          {recommendedModels.map(item => {
+            const fit = fitOfRecommended(item, memory);
+            const selected = item.entry.tier === selectedItem.entry.tier;
+            return (
+              <Pressable
+                key={item.entry.id}
+                testID={`recommended-option-${item.entry.tier}`}
+                accessibilityRole="radio"
+                accessibilityState={{
+                  selected,
+                  disabled: Boolean(activeJob) || starting,
+                }}
+                disabled={Boolean(activeJob) || starting}
+                onPress={() => setSelectedTier(item.entry.tier)}
+                style={({pressed}) => [
+                  styles.panel,
+                  local.optionCard,
+                  compact && local.optionCardCompact,
+                  wide && local.optionCardWide,
+                  {
+                    backgroundColor: c.surface,
+                    borderColor: selected ? c.accent : c.raised,
+                  },
+                  pressed && styles.pressed,
+                ]}>
+                <View style={local.optionHeader}>
+                  <Text
+                    style={[
+                      styles.body,
+                      local.optionTitle,
+                      compact && local.optionTitleCompact,
+                      {color: c.text},
+                    ]}>
+                    {item.entry.tierLabel} · {item.entry.displayName}
+                  </Text>
+                  <View
+                    style={[
+                      local.radioOuter,
+                      {borderColor: selected ? c.accent : c.muted},
+                    ]}>
+                    {selected && (
+                      <View
+                        style={[local.radioInner, {backgroundColor: c.accent}]}
+                      />
+                    )}
+                  </View>
+                </View>
+                <Text style={[styles.meta, {color: c.muted}]}>
+                  {sizeLabel(fit.weightsBytes)} ·{' '}
+                  {ramLabel(item.entry.minRamGb)} ·{' '}
+                  <Text style={[local.verdict, {color: c.accent}]}>
+                    {fitLabel(fit.kind)}
+                  </Text>
+                </Text>
+                <Text style={[styles.meta, {color: c.muted}]}>
+                  {item.entry.summary}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {!selectedFit.canOneTapDownload && !activeJob && (
+          <Text style={[styles.meta, {color: c.muted}]}>
+            {selectedFit.reason}
+          </Text>
+        )}
+        {activeJob ? (
+          <View style={[styles.panel, {backgroundColor: c.surface}]}>
+            <Progress
+              label={`Downloading ${activeItem?.entry.displayName ?? labelFor(activeJob.model)}`}
+              value={activeJob.progress}
+            />
+          </View>
+        ) : (
+          <View style={wide ? local.ctaWide : local.ctaPhone}>
+            <Action
+              primary
+              label={starting ? 'Starting download…' : 'Download and start'}
+              testID="download-and-start"
+              disabled={
+                starting ||
+                !selectedFit.canOneTapDownload ||
+                modelStore.modelFolder.busy ||
+                modelStore.isGenerationBusy
+              }
+              onPress={begin}
+            />
+          </View>
+        )}
+      </View>
+    );
+  },
+);
+
+const RecommendedCard = observer(
+  ({
+    item,
+    memory,
+    hasLocalModels,
+    wide,
+  }: {
+    item: RecommendedDownloadItem;
+    memory?: number;
+    hasLocalModels: boolean;
+    wide: boolean;
+  }) => {
+    const c = useSimpleColors();
+    const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
+    const [starting, setStarting] = useState(false);
+    const fit = fitOfRecommended(item, memory);
+    const job = modelStore.activeDownloads.find(d =>
+      matchesRecommended(d.model, item),
+    );
+    const isDefault = item.entry.tier === DEFAULT_RECOMMENDED_TIER;
+    const emphasized = isDefault && !hasLocalModels;
+
+    const begin = async () => {
+      if (starting || job) {
+        return;
+      }
+      setStarting(true);
+      try {
+        await download(item.hfModel, item.modelFile);
+        if (!hasLocalModels) {
+          nav.navigate(ROUTES.CHAT);
+        }
+      } finally {
+        setStarting(false);
+      }
+    };
+
+    const action = job ? (
+      <Progress label="Downloading" value={job.progress} />
+    ) : (
+      <Action
+        primary={emphasized}
+        label={starting ? 'Starting download…' : 'Download'}
+        testID={`recommended-download-${item.entry.tier}`}
+        disabled={
+          starting ||
+          !fit.canOneTapDownload ||
+          modelStore.modelFolder.busy ||
+          modelStore.isGenerationBusy
+        }
+        onPress={begin}
+      />
+    );
+
+    return (
+      <View
+        testID={`recommended-card-${item.entry.tier}`}
+        style={[
+          styles.panel,
+          local.optionCard,
+          wide && !job && local.cardRowWide,
+          {
+            backgroundColor: c.surface,
+            borderColor: emphasized ? c.accent : c.raised,
+          },
+        ]}>
+        <View style={wide && !job ? local.cardTextWide : local.cardText}>
+          <View style={local.cardTitleRow}>
+            <Text style={[styles.body, local.optionTitle, {color: c.text}]}>
+              {item.entry.tierLabel} · {item.entry.displayName}
+            </Text>
+            {emphasized && (
+              <View
+                style={[
+                  local.defaultBadge,
+                  {backgroundColor: c.raised, borderColor: c.accent},
+                ]}>
+                <Text style={[local.defaultBadgeText, {color: c.accent}]}>
+                  Default
+                </Text>
+              </View>
+            )}
+          </View>
+          <Text style={[styles.meta, {color: c.muted}]}>
+            {sizeLabel(fit.weightsBytes)} · {ramLabel(item.entry.minRamGb)} ·{' '}
+            <Text style={[local.verdict, {color: c.accent}]}>
+              {fitLabel(fit.kind)}
+            </Text>
+          </Text>
+          <Text style={[styles.meta, {color: c.muted}]}>
+            {item.entry.summary}
+          </Text>
+        </View>
+        <View style={wide && !job ? local.cardActionWide : undefined}>
+          {action}
+        </View>
+      </View>
+    );
+  },
+);
 
 export const StartModel = observer(() => {
   const c = useSimpleColors();
   const focused = useIsFocused();
-  const {width} = useWindowDimensions();
+  const edges = useSafeAreaInsets();
+  const {width, height} = useWindowDimensions();
+  const compact = height < 820;
+  const wide = width >= 900;
   const models = onPhone();
   const preferred =
     models.find(m => m.id === modelStore.lastUsedModelId) ??
-    models.find(isGemma) ??
+    models.find(isRecommended) ??
     models[0];
   const waiting =
     modelStore.libraryReady === false || modelStore.modelFolder.busy;
@@ -151,9 +355,20 @@ export const StartModel = observer(() => {
   }, [preferred, focused, waiting, loading, busy, error, crashed]);
   const job = modelStore.activeDownloads[0];
   return (
-    <ScrollView contentContainerStyle={local.setup} testID="model-start">
-      <View style={local.startColumn}>
-        <MimirMark size={64} />
+    <ScrollView
+      contentContainerStyle={[
+        local.setup,
+        compact && local.setupCompact,
+        {paddingBottom: Math.max(compact ? 14 : 20, edges.bottom + 12)},
+      ]}
+      testID="model-start">
+      <View
+        style={[
+          local.startColumn,
+          compact && local.startColumnCompact,
+          wide && local.startColumnWide,
+        ]}>
+        <MimirMark size={compact ? 44 : 64} />
         <Text
           accessibilityRole="header"
           style={[styles.heading, {color: c.text}]}>
@@ -165,7 +380,7 @@ export const StartModel = observer(() => {
                 ? labelFor(preferred)
                 : 'Welcome to Mimir'}
         </Text>
-        <View style={local.stretch}>
+        <View style={[local.stretch, compact && local.stretchCompact]}>
           {waiting ? (
             <MoveProgress />
           ) : loading ? (
@@ -176,16 +391,16 @@ export const StartModel = observer(() => {
               label="Start chat"
               onPress={() => activate(preferred)}
             />
-          ) : job && !isGemma(job.model) ? (
+          ) : job && !isRecommended(job.model) ? (
             <Progress label={labelFor(job.model)} value={job.progress} />
           ) : (
             <>
               <Text style={[styles.meta, local.intro, {color: c.muted}]}>
                 {width >= 900
-                  ? 'Download a model to chat offline on this device.'
-                  : 'Download a model to chat offline on this phone.'}
+                  ? 'Pick an uncensored model to chat offline on this device.'
+                  : 'Pick an uncensored model to chat offline on this phone.'}
               </Text>
-              <Recommended start />
+              <RecommendedPicker compact={compact} wide={wide} />
             </>
           )}
           <Failure />
@@ -268,6 +483,9 @@ export const SimpleModels = observer(() => {
   const memory = useMemory();
   const {width} = useWindowDimensions();
   const models = onPhone();
+  const remainingRecommended = recommendedModels.filter(
+    item => !models.some(m => matchesRecommended(m, item)),
+  );
   return (
     <Page title="Models">
       <View style={local.group}>
@@ -284,7 +502,7 @@ export const SimpleModels = observer(() => {
         ))}
         <Failure />
       </View>
-      {!models.some(isGemma) && (
+      {remainingRecommended.length > 0 && (
         <View style={local.group}>
           <Text
             accessibilityRole="header"
@@ -293,7 +511,15 @@ export const SimpleModels = observer(() => {
               ? 'Recommended for this device'
               : 'Recommended for this phone'}
           </Text>
-          <Recommended start={false} />
+          {remainingRecommended.map(item => (
+            <RecommendedCard
+              key={item.entry.id}
+              item={item}
+              memory={memory}
+              hasLocalModels={models.length > 0}
+              wide={width >= 900}
+            />
+          ))}
         </View>
       )}
       <ModelSearch memory={memory} />
@@ -307,11 +533,65 @@ const local = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 16,
   },
+  setupCompact: {paddingTop: 8},
   startColumn: {gap: 14, width: '100%', maxWidth: 460, alignItems: 'center'},
+  startColumnCompact: {gap: 8},
+  startColumnWide: {maxWidth: 980},
   stretch: {width: '100%', gap: 14},
-  intro: {textAlign: 'center', paddingHorizontal: 16},
+  stretchCompact: {gap: 8},
+  intro: {textAlign: 'center', paddingHorizontal: 12},
   group: {gap: 10},
+  pickerGroup: {gap: 14},
+  pickerGroupCompact: {gap: 8},
+  optionList: {gap: 12},
+  optionListCompact: {gap: 8},
+  optionRowWide: {flexDirection: 'row', alignItems: 'stretch', gap: 14},
+  optionCard: {borderWidth: 1.5},
+  optionCardCompact: {gap: 3, paddingVertical: 9, paddingHorizontal: 14},
+  optionCardWide: {flex: 1, justifyContent: 'space-between'},
+  optionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  optionTitle: {flex: 1},
+  optionTitleCompact: {fontSize: 16, lineHeight: 22},
+  ctaPhone: {marginTop: 6},
+  ctaWide: {width: '100%', maxWidth: 320, alignSelf: 'center', marginTop: 4},
+  cardRowWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  cardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  defaultBadge: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  defaultBadgeText: {fontSize: 12, lineHeight: 16, fontWeight: '600'},
+  cardText: {gap: 3},
+  cardTextWide: {flex: 1, gap: 4},
+  cardActionWide: {minWidth: 140},
+  radioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioInner: {width: 10, height: 10, borderRadius: 5},
   verdict: {fontWeight: '600'},
 });

@@ -6,9 +6,10 @@ import {createModel} from '../../../../jest/fixtures/models';
 import {modelStore} from '../../../store';
 import {ModelOrigin} from '../../../utils/types';
 import {EXTENDED_UI} from '../../../config/features';
+import * as memoryService from '../../../services/memory';
 import {SimpleModels, StartModel} from '../Models';
 import {SimpleSettings} from '../Settings';
-import {gemma} from '../library';
+import {defaultRecommended, recommendedModels} from '../library';
 
 const options = {
   withSafeArea: true,
@@ -17,17 +18,24 @@ const options = {
 };
 const previousOS = Platform.OS;
 const previousVersion = Platform.Version;
-const gemmaModel = createModel({
-  id: gemma.hfModel.id + '/' + gemma.modelFile.rfilename,
-  name: 'Gemma 3',
+
+const [smallItem, mediumItem, largeItem] = recommendedModels;
+
+const smallModel = createModel({
+  id: smallItem.entry.id,
+  name: smallItem.entry.displayName,
   isDownloaded: true,
-  size: 806058240,
-  filename: gemma.modelFile.rfilename,
+  size: smallItem.entry.sizeBytes,
+  filename: smallItem.modelFile.rfilename,
   origin: ModelOrigin.HF,
 });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.spyOn(memoryService, 'readTotalMemory').mockResolvedValue({
+    state: 'read',
+    bytes: 11_650_000_000,
+  });
   Object.defineProperty(Platform, 'OS', {value: 'android', configurable: true});
   Object.defineProperty(Platform, 'Version', {value: 37, configurable: true});
   runInAction(() => {
@@ -52,38 +60,76 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it('pins 1 verified Gemma and opens it when the transfer finishes', async () => {
+it('shows 3 uncensored defaults with Small preselected and opens Small on finish', async () => {
   expect(EXTENDED_UI).toBe(false);
   const view = render(<StartModel />, options);
-  expect(view.getByText('Gemma 3 1B')).toBeTruthy();
+
+  await waitFor(() =>
+    expect(view.getByText(/1\.13 GB · Needs 3 GB RAM · Fits/)).toBeTruthy(),
+  );
+  expect(view.getByText('Small · LFM3 1.7B Uncensored')).toBeTruthy();
+  expect(view.getByText('Medium · Qwen3.5 4B Uncensored')).toBeTruthy();
+  expect(view.getByText('Large · Ornith 1.5 9B Uncensored')).toBeTruthy();
+  expect(view.getByText(smallItem.entry.summary)).toBeTruthy();
+  expect(view.getByText(mediumItem.entry.summary)).toBeTruthy();
+  expect(view.getByText(largeItem.entry.summary)).toBeTruthy();
+  expect(
+    view.getByTestId('recommended-option-small').props.accessibilityState
+      .selected,
+  ).toBe(true);
+
   fireEvent.press(view.getByText('Download and start'));
   expect(modelStore.downloadHFModel).toHaveBeenCalledWith(
-    expect.objectContaining({id: 'lmstudio-community/gemma-3-1b-it-GGUF'}),
+    expect.objectContaining({id: defaultRecommended.entry.hfRepo}),
     expect.objectContaining({
-      rfilename: 'gemma-3-1b-it-Q4_K_M.gguf',
-      size: 806058240,
+      rfilename: defaultRecommended.entry.hfFilename,
+      size: defaultRecommended.entry.sizeBytes,
       lfs: expect.objectContaining({
-        oid: '8d78d9d059a7605c401c105e169e0b08e9f0edc603ceb842f1c4bbb834296d17',
+        oid: defaultRecommended.entry.sha256,
       }),
     }),
     {enableVision: false},
   );
   act(() =>
     runInAction(() => {
-      modelStore.models = [gemmaModel];
+      modelStore.models = [smallModel];
     }),
   );
   await waitFor(() => expect(modelStore.selectModel).toHaveBeenCalledTimes(1));
   expect(view.queryByText('Download and start')).toBeNull();
 });
 
+it('lets the user switch the selected default to Medium or Large before downloading', async () => {
+  const view = render(<StartModel />, options);
+  await waitFor(() =>
+    expect(view.getByText(/7\.36 GB · Needs 12 GB RAM · Fits/)).toBeTruthy(),
+  );
+
+  fireEvent.press(view.getByTestId('recommended-option-large'));
+  expect(
+    view.getByTestId('recommended-option-large').props.accessibilityState
+      .selected,
+  ).toBe(true);
+  fireEvent.press(view.getByTestId('download-and-start'));
+
+  expect(modelStore.downloadHFModel).toHaveBeenCalledWith(
+    expect.objectContaining({id: largeItem.entry.hfRepo}),
+    expect.objectContaining({
+      rfilename: largeItem.entry.hfFilename,
+      size: largeItem.entry.sizeBytes,
+      lfs: expect.objectContaining({oid: largeItem.entry.sha256}),
+    }),
+    {enableVision: false},
+  );
+});
+
 it('waits for byte-verified migration before opening a previous download', async () => {
   runInAction(() => {
-    modelStore.models = [gemmaModel];
+    modelStore.models = [smallModel];
     modelStore.modelFolder.busy = true;
     modelStore.modelFolder.progress = {
       phase: 'migrate',
-      name: gemmaModel.filename,
+      name: smallModel.filename,
       index: 0,
       total: 1,
       bytes: 300,
@@ -104,7 +150,7 @@ it('waits for byte-verified migration before opening a previous download', async
 
 it('does not retry a crashing model automatically', () => {
   runInAction(() => {
-    modelStore.models = [gemmaModel];
+    modelStore.models = [smallModel];
     modelStore.lastLoadCrash = true;
   });
   const view = render(<StartModel />, options);
@@ -113,11 +159,11 @@ it('does not retry a crashing model automatically', () => {
   expect(modelStore.selectModel).toHaveBeenCalledTimes(1);
 });
 
-it('shows local chat models only, confirms deletion and opens the folder', () => {
+it('shows local chat models, remaining recommended tiers, search and folder', async () => {
   const confirm = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   runInAction(() => {
     modelStore.models = [
-      gemmaModel,
+      smallModel,
       createModel({
         id: 'cloud',
         name: 'Hidden server',
@@ -127,10 +173,27 @@ it('shows local chat models only, confirms deletion and opens the folder', () =>
     ];
   });
   const view = render(<SimpleModels />, options);
+  await waitFor(() =>
+    expect(view.getByTestId('recommended-download-medium')).toBeTruthy(),
+  );
   expect(view.queryByText('Hidden server')).toBeNull();
-  expect(view.getAllByText('Gemma 3 1B')).toHaveLength(1);
+  expect(view.getAllByText(smallItem.entry.displayName)).toHaveLength(1);
+  expect(view.queryByTestId('recommended-card-small')).toBeNull();
+  expect(view.getByTestId('recommended-card-medium')).toBeTruthy();
+  expect(view.getByTestId('recommended-card-large')).toBeTruthy();
   expect(view.getByLabelText('Search Hugging Face')).toBeTruthy();
-  fireEvent.press(view.getByLabelText('Delete Gemma 3 1B'));
+
+  fireEvent.press(view.getByTestId('recommended-download-medium'));
+  expect(modelStore.downloadHFModel).toHaveBeenCalledWith(
+    expect.objectContaining({id: mediumItem.entry.hfRepo}),
+    expect.objectContaining({
+      rfilename: mediumItem.entry.hfFilename,
+      lfs: expect.objectContaining({oid: mediumItem.entry.sha256}),
+    }),
+    {enableVision: false},
+  );
+
+  fireEvent.press(view.getByLabelText(`Delete ${smallItem.entry.displayName}`));
   expect(modelStore.deleteModel).not.toHaveBeenCalled();
   confirm.mock.calls[0][2]
     ?.find(item => item.style === 'destructive')
