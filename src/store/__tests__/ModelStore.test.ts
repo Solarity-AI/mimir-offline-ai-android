@@ -56,6 +56,7 @@ import {processHFSearchResults} from '../../utils/hf';
 import type {HuggingFaceModel, ModelFile} from '../../utils/types';
 import {l10n, t} from '../../locales';
 import {NetworkError} from '../../utils/errors';
+import {backendQuarantine} from '../../services/capability';
 // Mock deviceCapabilities
 jest.mock('../../utils/deviceCapabilities', () => ({
   ...jest.requireActual('../../utils/deviceCapabilities'),
@@ -160,7 +161,8 @@ describe('ModelStore', () => {
     let originalOS: typeof Platform.OS;
     let originalSettings: typeof modelStore.contextInitParams;
 
-    beforeEach(() => {
+    beforeEach(async () => {
+      await backendQuarantine.clear();
       originalOS = Platform.OS;
       originalSettings = {...modelStore.contextInitParams};
       Platform.OS = 'android';
@@ -187,7 +189,8 @@ describe('ModelStore', () => {
       });
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+      await backendQuarantine.clear();
       Platform.OS = originalOS;
       runInAction(() => {
         modelStore.contextInitParams = originalSettings;
@@ -341,6 +344,55 @@ describe('ModelStore', () => {
       expect(nativeInit).toHaveBeenCalledTimes(1);
       expect(modelStore.modelLoadError).not.toBeNull();
       expect(modelStore.contextInitParams.devices).toEqual(['HTP*']);
+    });
+
+    it('falls back to CPU on a typed init error and skips Hexagon next time', async () => {
+      const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      runInAction(() => {
+        modelStore.contextInitParams = {
+          ...modelStore.contextInitParams,
+          flash_attn_type: 'off',
+        };
+      });
+      const saved = JSON.parse(JSON.stringify(modelStore.contextInitParams));
+      nativeInit.mockRejectedValueOnce(new Error('Failed to load model'));
+
+      const ctx = await modelStore.initContext(basicModel);
+
+      expect(ctx).toBeTruthy();
+      expect(nativeInit).toHaveBeenCalledTimes(2);
+      expect(nativeInit.mock.calls[0][0]).toMatchObject({
+        devices: ['HTP2'],
+        n_gpu_layers: 37,
+      });
+      // OpenCL is denied here (no GPU device, GPU check unsupported).
+      expect(nativeInit.mock.calls[1][0]).toMatchObject({
+        devices: ['CPU'],
+        n_gpu_layers: 0,
+        cache_type_k: CacheType.Q8_0,
+      });
+      expect(modelStore.modelLoadError).toBeNull();
+      expect(modelStore.activeContextSettings).toMatchObject({
+        devices: ['CPU'],
+        n_gpu_layers: 0,
+      });
+      expect(modelStore.contextInitParams).toEqual(saved);
+      expect(await backendQuarantine.list()).toEqual([
+        expect.objectContaining({
+          backend: 'hexagon',
+          nGpuLayers: 37,
+          reason: 'init-error',
+        }),
+      ]);
+
+      await modelStore.releaseContext();
+      await modelStore.initContext(basicModel);
+      expect(nativeInit).toHaveBeenCalledTimes(3);
+      expect(nativeInit.mock.calls[2][0]).toMatchObject({
+        devices: ['CPU'],
+        n_gpu_layers: 0,
+      });
+      warning.mockRestore();
     });
   });
 

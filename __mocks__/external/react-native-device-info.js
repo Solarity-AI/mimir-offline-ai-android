@@ -14,6 +14,7 @@ export default {
   getBrand: jest.fn(() => 'Apple'),
   getDevice: jest.fn(() => 'iPhone 12'),
   getDeviceId: jest.fn(() => 'test-device-id'),
+  getFingerprint: jest.fn(() => Promise.resolve('test/build/fingerprint')),
   supportedAbis: jest.fn(() => ['arm64', 'arm64-v8a']),
 
   // Not all methods are mocked, add any other methods from react-native-device-info that you use in your code
