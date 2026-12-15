@@ -7,6 +7,7 @@ import {
   readGGUFHeaderForMTP,
   readLocalGGUFEmbeddingTensors,
   readLocalGGUFTensorNames,
+  readRemoteGGUFHeaderSummary,
 } from '../ggufHeader';
 import {
   FixtureType,
@@ -195,6 +196,150 @@ describe('readGGUFHeaderForMTP', () => {
     } finally {
       globalThis.TextDecoder = nativeTextDecoder;
     }
+  });
+
+  it('reads UINT16 and INT16 nextn_predict_layers at EOF without reading 4 bytes', async () => {
+    for (const type of [FixtureType.UINT16, FixtureType.INT16] as const) {
+      const fixture = new GGUFFixture().kv('qwen35.nextn_predict_layers', {
+        type,
+        value: 2,
+      });
+      await expect(read(fixture)).resolves.toEqual({
+        nextnPredictLayers: 2,
+        hasNextnTensor: false,
+      });
+    }
+  });
+
+  it('rejects HTTP 200 on a follow-up chunk instead of corrupting the buffer', async () => {
+    const fixture = new GGUFFixture()
+      .kv('general.architecture', {type: FixtureType.STRING, value: 'qwen35'})
+      .kv('qwen35.nextn_predict_layers', {type: FixtureType.UINT32, value: 1});
+    const bytes = fixture.build();
+    let calls = 0;
+    const fetchImpl = jest.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        const first = bytes.slice(0, 32);
+        return {
+          ok: true,
+          status: 206,
+          arrayBuffer: async () =>
+            first.buffer.slice(
+              first.byteOffset,
+              first.byteOffset + first.byteLength,
+            ),
+        };
+      }
+      // Misbehaving server ignores Range on chunk 2 and returns the full file with 200.
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () =>
+          bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength,
+          ),
+      };
+    });
+
+    await expect(
+      readGGUFHeaderForMTP(URL, {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        chunkSize: 32,
+      }),
+    ).rejects.toThrow(/range request not honored/i);
+  });
+
+  it('marks EOF on a first HTTP 200 response and rejects over-budget Content-Length', async () => {
+    const truncated = new GGUFFixture()
+      .kv('qwen35.nextn_predict_layers', {type: FixtureType.UINT32, value: 1})
+      .build()
+      .slice(0, 32);
+    const full200Fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: {get: () => String(truncated.byteLength)},
+      arrayBuffer: async () =>
+        truncated.buffer.slice(
+          truncated.byteOffset,
+          truncated.byteOffset + truncated.byteLength,
+        ),
+    }));
+
+    await expect(
+      readGGUFHeaderForMTP(URL, {
+        fetchImpl: full200Fetch as unknown as typeof fetch,
+        chunkSize: 32,
+      }),
+    ).rejects.toThrow(/truncated/);
+    expect(full200Fetch).toHaveBeenCalledTimes(1);
+
+    const hugeArrayBuffer = jest.fn();
+    const huge200Fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: {get: () => String(128 * 1024 * 1024)},
+      arrayBuffer: hugeArrayBuffer,
+    }));
+
+    await expect(
+      readGGUFHeaderForMTP(URL, {
+        fetchImpl: huge200Fetch as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/byte budget/);
+    expect(hugeArrayBuffer).not.toHaveBeenCalled();
+  });
+
+  it('handles invalid or truncated UTF-8 key bytes without throwing RangeError', async () => {
+    const fixture = new GGUFFixture()
+      .kv('placeholder_key_abcd', {type: FixtureType.UINT32, value: 0})
+      .kv('qwen35.nextn_predict_layers', {type: FixtureType.UINT32, value: 2});
+    const bytes = fixture.build();
+    const marker = new TextEncoder().encode('abcd');
+    let idx = -1;
+    for (let i = 0; i <= bytes.length - marker.length; i++) {
+      if (marker.every((b, j) => bytes[i + j] === b)) {
+        idx = i;
+        break;
+      }
+    }
+    expect(idx).toBeGreaterThan(0);
+    // Replace 'abcd' at end of key with invalid 4-byte sequence > U+10FFFF
+    // (`0xf7 0xbf 0xbf 0xbf` decodes to 0x1fffff and throws RangeError unguarded).
+    bytes.set([0xf7, 0xbf, 0xbf, 0xbf], idx);
+
+    await expect(
+      readGGUFHeaderForMTP(URL, {
+        fetchImpl: rangeFetchFor(bytes) as unknown as typeof fetch,
+      }),
+    ).resolves.toEqual({nextnPredictLayers: 2, hasNextnTensor: false});
+  });
+});
+
+describe('readRemoteGGUFHeaderSummary', () => {
+  it('captures architecture-prefixed layout KVs declared before general.architecture', async () => {
+    const fixture = new GGUFFixture()
+      .kv('llama.block_count', {type: FixtureType.UINT32, value: 32})
+      .kv('llama.embedding_length', {type: FixtureType.UINT32, value: 4096})
+      .kv('llama.attention.head_count', {type: FixtureType.UINT32, value: 32})
+      .kv('llama.attention.head_count_kv', {type: FixtureType.UINT32, value: 8})
+      .kv('llama.context_length', {type: FixtureType.UINT32, value: 8192})
+      .kv('other.block_count', {type: FixtureType.UINT32, value: 99})
+      .kv('general.architecture', {type: FixtureType.STRING, value: 'llama'});
+
+    const summary = await readRemoteGGUFHeaderSummary(URL, {
+      fetchImpl: rangeFetchFor(fixture.build()) as unknown as typeof fetch,
+    });
+
+    expect(summary).toMatchObject({
+      architecture: 'llama',
+      blockCount: 32,
+      embeddingLength: 4096,
+      headCount: 32,
+      headCountKv: 8,
+      contextLength: 8192,
+    });
   });
 });
 
