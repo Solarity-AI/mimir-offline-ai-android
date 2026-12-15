@@ -247,6 +247,26 @@ describe('createRequestReader', () => {
     const first = reader.push(bytes('GET / HTTP/1.1\r\n\r\n'));
     expect(reader.push(bytes('GET /other HTTP/1.1\r\n\r\n'))).toBe(first);
   });
+
+  it('does not collide with Object.prototype keys in header names', () => {
+    const result = feed(
+      'GET /v1/models HTTP/1.1\r\nConstructor: custom\r\n__proto__: nope\r\n\r\n',
+    );
+    expect(result.kind).toBe('request');
+    if (result.kind === 'request') {
+      expect(result.request.headers.constructor).toBe('custom');
+      expect(result.request.headers['__proto__']).toBe('nope');
+      expect(Object.getPrototypeOf(result.request.headers)).toBeNull();
+    }
+  });
+
+  it.each([
+    'GET toString HTTP/1.1\r\n\r\n',
+    'GET constructor HTTP/1.1\r\n\r\n',
+    'GET / HTTP/1.1\r\n   : blank-name\r\n\r\n',
+  ])('answers 400 for non-origin-form target or blank header name %#', raw => {
+    expect(feed(raw)).toEqual({kind: 'error', status: 400});
+  });
 });
 
 describe('decodeUtf8', () => {

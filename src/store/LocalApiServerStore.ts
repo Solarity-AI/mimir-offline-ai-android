@@ -339,11 +339,14 @@ class LocalApiServerStore {
     if (epoch !== this.epoch) {
       return;
     }
+    const listener = this.listener;
     runInAction(() => {
       this.status = 'failed';
       this.lastError = error;
       this.listener = undefined;
     });
+    listener?.close();
+    [...this.openConnections].forEach(connection => connection.destroy());
   }
 
   private acceptConnection(
