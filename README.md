@@ -1,6 +1,6 @@
 <p align="center"><a href="https://solarityai.com"><img src="docs/assets/solarity-ai-logo.png" alt="Solarity AI" height="44"></a></p>
 
-# PocketPal Hardened for Android
+# Mimir: private offline AI on Android
 
 A hardened fork of [PocketPal AI](https://github.com/a-ghorbani/pocketpal-ai) by Asghar Ghorbani: offline LLM chat on your Android phone, tuned to fall back instead of crash.
 
