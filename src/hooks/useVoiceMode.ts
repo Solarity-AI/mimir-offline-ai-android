@@ -47,7 +47,7 @@ import {
   voiceEntitlement,
   voiceModeStore,
 } from '../store';
-import type {VoiceError, VoicePhase} from '../store';
+import type {VoiceError, VoiceTransitionEvent} from '../store';
 import {acquireKeepAwake} from '../utils/keepAwake';
 import {ModelOrigin} from '../utils/types';
 import {startVoiceTrace, vtrace} from '../utils/voiceTrace';
@@ -291,7 +291,7 @@ class VoiceModeController {
     });
     ttsStore.stop('voice_enter').catch(() => {});
     this.releaseAwake = acquireKeepAwake();
-    this.setPhase('starting', 'enter');
+    this.transition('enter', 'enter');
     voiceModeStore.setPresentation('full');
     try {
       await withStartTimeout(this.engine.prepare(tier));
@@ -306,7 +306,7 @@ class VoiceModeController {
     if (session !== this.session) {
       return;
     }
-    this.setPhase('listening', 'ready');
+    this.transition('ready', 'ready');
     this.startCapture(session);
   }
 
@@ -329,7 +329,7 @@ class VoiceModeController {
     this.session++;
     this.micRetried = false;
     this.pausedByInterruption = false;
-    this.setPhase('closed', reason);
+    this.transition('exit', reason);
     this.stopCapture();
     const turn = this.turn;
     this.turn = null;
@@ -459,9 +459,15 @@ class VoiceModeController {
     this.startCapture(this.session);
   }
 
-  private setPhase(phase: VoicePhase, reason: string): void {
-    vtrace('phase', {to: phase, from: voiceModeStore.phase, r: reason});
-    voiceModeStore.setPhase(phase);
+  private transition(event: VoiceTransitionEvent, reason: string): boolean {
+    const from = voiceModeStore.phase;
+    const moved = voiceModeStore.transition(event);
+    if (moved) {
+      vtrace('phase', {to: voiceModeStore.phase, from, ev: event, r: reason});
+    } else {
+      vtrace('phase.ignored', {from, ev: event, r: reason});
+    }
+    return moved;
   }
 
   private isListening(session: number): boolean {
@@ -585,12 +591,13 @@ class VoiceModeController {
     vtrace('utt.end', {by, voicedMs: this.endpointer.voicedMs});
     const utterance = this.endpointer.take();
     this.stopCapture();
-    this.setPhase('transcribing', by);
+    this.transition('utterance_ended', by);
     const current = () => session === this.session;
     const turn = this.engine.runTurn(utterance, this.turnPort, {
-      transcribed: () => current() && this.setPhase('thinking', 'transcribed'),
+      transcribed: () =>
+        current() && this.transition('transcribed', 'transcribed'),
       speechStarted: () =>
-        current() && this.setPhase('speaking', 'speech_started'),
+        current() && this.transition('speech_started', 'speech_started'),
     });
     this.turn = turn;
     turn.done
@@ -601,7 +608,7 @@ class VoiceModeController {
           return;
         }
         this.turn = null;
-        this.setPhase('listening', outcome);
+        this.transition('turn_done', outcome);
         const error = FAILURES[outcome];
         if (error) {
           voiceModeStore.setLastError(error);

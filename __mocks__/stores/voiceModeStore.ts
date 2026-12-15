@@ -13,6 +13,33 @@ type VoicePhase =
   | 'transcribing'
   | 'thinking'
   | 'speaking';
+type VoiceTransitionEvent =
+  | 'enter'
+  | 'ready'
+  | 'utterance_ended'
+  | 'transcribed'
+  | 'speech_started'
+  | 'turn_done'
+  | 'exit';
+const VOICE_PHASE_TRANSITIONS: Record<
+  VoicePhase,
+  Partial<Record<VoiceTransitionEvent, VoicePhase>>
+> = {
+  closed: {enter: 'starting', exit: 'closed'},
+  starting: {ready: 'listening', exit: 'closed'},
+  listening: {utterance_ended: 'transcribing', exit: 'closed'},
+  transcribing: {
+    transcribed: 'thinking',
+    turn_done: 'listening',
+    exit: 'closed',
+  },
+  thinking: {
+    speech_started: 'speaking',
+    turn_done: 'listening',
+    exit: 'closed',
+  },
+  speaking: {turn_done: 'listening', exit: 'closed'},
+};
 type VoiceEntitlementSource = {
   isUnlocked(): boolean;
   openPaywall(opts: {onUnlocked: () => void}): void;
@@ -27,6 +54,7 @@ class MockVoiceModeStore {
   unlockOverride: boolean | null = null;
   userVoiceModeOverride: boolean | null = null;
 
+  transition: jest.Mock;
   setPhase: jest.Mock;
   setMicMuted: jest.Mock;
   setLastError: jest.Mock;
@@ -36,6 +64,7 @@ class MockVoiceModeStore {
 
   constructor() {
     makeAutoObservable(this, {
+      transition: false,
       setPhase: false,
       setMicMuted: false,
       setLastError: false,
@@ -47,6 +76,14 @@ class MockVoiceModeStore {
       runInAction(() => {
         this.userVoiceModeOverride = enabled;
       });
+    });
+    this.transition = jest.fn((event: VoiceTransitionEvent) => {
+      const next = VOICE_PHASE_TRANSITIONS[this.phase][event];
+      if (!next) {
+        return false;
+      }
+      this.setPhase(next);
+      return true;
     });
     this.setPhase = jest.fn((phase: VoicePhase) => {
       runInAction(() => {
