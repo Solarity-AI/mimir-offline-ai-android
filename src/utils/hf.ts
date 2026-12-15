@@ -35,7 +35,8 @@ export function parseSplitGGUFFilename(
     !Number.isFinite(shard) ||
     !Number.isFinite(total) ||
     total < 2 ||
-    shard < 1
+    shard < 1 ||
+    shard > total
   ) {
     return null;
   }
