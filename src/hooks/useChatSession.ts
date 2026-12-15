@@ -708,6 +708,18 @@ async function applyEventToStore(
         word: finalResult.stopped_word,
         interrupted: finalResult.interrupted,
       });
+      // Device measurement hook (#119): counts only, never message text.
+      console.log('[CompletionDone]', {
+        chars: finalResult.content?.length ?? 0,
+        reasoning_chars: finalResult.reasoning_content?.length ?? 0,
+        tokens: finalResult.tokens_predicted,
+        tokens_per_second: finalResult.timings?.predicted_per_second,
+        eos: finalResult.stopped_eos,
+        limit: finalResult.stopped_limit,
+        word: finalResult.stopped_word,
+        interrupted: finalResult.interrupted,
+        stopped: ctx.stopped,
+      });
       const snapshot = deriveSnapshotFromResult(
         finalResult,
         modelStore.activeModel?.origin === ModelOrigin.REMOTE,
