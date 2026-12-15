@@ -10,7 +10,12 @@ jest.mock('../ModelStore', () => ({
 }));
 
 import {
+  VOICE_PHASE_TRANSITIONS,
   VoiceModeStore,
+  VoicePhase,
+  VoiceTransitionEvent,
+  canTransitionVoicePhase,
+  nextVoicePhase,
   voiceEntitlement,
   voiceModeStore,
 } from '../VoiceModeStore';
@@ -181,5 +186,102 @@ describe('VoiceModeStore', () => {
     expect(store.lastError).toBe('transcribe_failed');
     store.setPhase('transcribing');
     expect(store.lastError).toBeNull();
+  });
+
+  describe('explicit phase state machine (#34)', () => {
+    const ALL_PHASES: VoicePhase[] = [
+      'closed',
+      'starting',
+      'listening',
+      'transcribing',
+      'thinking',
+      'speaking',
+    ];
+    const ALL_EVENTS: VoiceTransitionEvent[] = [
+      'enter',
+      'ready',
+      'utterance_ended',
+      'transcribed',
+      'speech_started',
+      'turn_done',
+      'exit',
+    ];
+
+    const VALID_EDGES: Array<[VoicePhase, VoiceTransitionEvent, VoicePhase]> = [
+      ['closed', 'enter', 'starting'],
+      ['closed', 'exit', 'closed'],
+      ['starting', 'ready', 'listening'],
+      ['starting', 'exit', 'closed'],
+      ['listening', 'utterance_ended', 'transcribing'],
+      ['listening', 'exit', 'closed'],
+      ['transcribing', 'transcribed', 'thinking'],
+      ['transcribing', 'turn_done', 'listening'],
+      ['transcribing', 'exit', 'closed'],
+      ['thinking', 'speech_started', 'speaking'],
+      ['thinking', 'turn_done', 'listening'],
+      ['thinking', 'exit', 'closed'],
+      ['speaking', 'turn_done', 'listening'],
+      ['speaking', 'exit', 'closed'],
+    ];
+
+    it.each(VALID_EDGES)(
+      'allows %s --(%s)--> %s and updates store state',
+      (from, event, expected) => {
+        const store = new VoiceModeStore();
+        store.setPhase(from);
+        expect(nextVoicePhase(from, event)).toBe(expected);
+        expect(canTransitionVoicePhase(from, expected)).toBe(true);
+        expect(store.transition(event)).toBe(true);
+        expect(store.phase).toBe(expected);
+      },
+    );
+
+    const INVALID_EDGES: Array<[VoicePhase, VoiceTransitionEvent]> = [];
+    for (const phase of ALL_PHASES) {
+      for (const event of ALL_EVENTS) {
+        if (!VOICE_PHASE_TRANSITIONS[phase][event]) {
+          INVALID_EDGES.push([phase, event]);
+        }
+      }
+    }
+
+    it.each(INVALID_EDGES)(
+      'rejects invalid transition %s --(%s)--> without changing phase',
+      (from, event) => {
+        const store = new VoiceModeStore();
+        store.setPhase(from);
+        store.setLastError('reply_failed');
+        expect(nextVoicePhase(from, event)).toBeNull();
+        expect(store.transition(event)).toBe(false);
+        expect(store.phase).toBe(from);
+        expect(store.lastError).toBe('reply_failed');
+      },
+    );
+
+    it('rejects impossible direct jumps in canTransitionVoicePhase', () => {
+      expect(canTransitionVoicePhase('closed', 'speaking')).toBe(false);
+      expect(canTransitionVoicePhase('starting', 'thinking')).toBe(false);
+      expect(canTransitionVoicePhase('listening', 'speaking')).toBe(false);
+      expect(canTransitionVoicePhase('speaking', 'transcribing')).toBe(false);
+    });
+
+    it('drives a full voice turn cycle and clean exit via transition()', () => {
+      const store = new VoiceModeStore();
+      expect(store.phase).toBe('closed');
+      expect(store.transition('enter')).toBe(true);
+      expect(store.phase).toBe('starting');
+      expect(store.transition('ready')).toBe(true);
+      expect(store.phase).toBe('listening');
+      expect(store.transition('utterance_ended')).toBe(true);
+      expect(store.phase).toBe('transcribing');
+      expect(store.transition('transcribed')).toBe(true);
+      expect(store.phase).toBe('thinking');
+      expect(store.transition('speech_started')).toBe(true);
+      expect(store.phase).toBe('speaking');
+      expect(store.transition('turn_done')).toBe(true);
+      expect(store.phase).toBe('listening');
+      expect(store.transition('exit')).toBe(true);
+      expect(store.phase).toBe('closed');
+    });
   });
 });
