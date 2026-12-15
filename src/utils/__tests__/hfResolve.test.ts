@@ -149,6 +149,24 @@ describe('resolveHFModelForDownload — strict mode (no fallback)', () => {
       'hf_token_123',
     );
   });
+
+  it('preserves split GGUF metadata on the resolved modelFile', async () => {
+    const part1 = 'Q4_K_M/BigModel-Q4_K_M-00001-of-00002.gguf';
+    const part2 = 'Q4_K_M/BigModel-Q4_K_M-00002-of-00002.gguf';
+    mockFetchModelInfo.mockResolvedValue(modelInfoResponse);
+    mockFetchModelFilesDetails.mockResolvedValue([
+      {path: part1, size: 1000, oid: 'o1'},
+      {path: part2, size: 2000, oid: 'o2'},
+    ]);
+
+    const {modelFile} = await resolveHFModelForDownload(REPO, part1);
+
+    expect(modelFile.size).toBe(3000);
+    expect(modelFile.displayName).toBe('Q4_K_M/BigModel-Q4_K_M.gguf');
+    expect(modelFile.splitCount).toBe(2);
+    expect(modelFile.isCompleteSplit).toBe(true);
+    expect(modelFile.splitParts).toHaveLength(2);
+  });
 });
 
 describe('resolveHFModelForDownload — tolerant mode (fallback)', () => {

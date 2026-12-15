@@ -159,6 +159,14 @@ export const resolveHFModelForDownload = async (
     url: matched?.url || fallback?.downloadUrl,
     oid: matched?.oid,
     lfs: matched?.lfs,
+    ...(matched?.displayName ? {displayName: matched.displayName} : {}),
+    ...(matched?.splitParts ? {splitParts: matched.splitParts} : {}),
+    ...(matched?.splitCount !== undefined
+      ? {splitCount: matched.splitCount}
+      : {}),
+    ...(matched?.isCompleteSplit !== undefined
+      ? {isCompleteSplit: matched.isCompleteSplit}
+      : {}),
   };
 
   return {hfModel, modelFile};

@@ -157,6 +157,13 @@ export class DownloadManager {
     onDownloadFailed: [{downloadId: string; error: string; progress?: number}];
   }> | null = null;
   private cancelledModelIds = new Set<string>();
+  private startingModelIds = new Set<string>();
+  private startingAndroidCount = 0;
+  private pendingAndroidEvents = new Map<
+    string,
+    | {type: 'complete'; filePath: string}
+    | {type: 'failed'; error: string; progress?: number}
+  >();
 
   constructor() {
     console.log(`${TAG}: Initializing DownloadManager`);
@@ -203,8 +210,12 @@ export class DownloadManager {
         const speedMBps = (speedBps / (1024 * 1024)).toFixed(2);
 
         // Calculate ETA
-        const remainingBytes = event.totalBytes - event.bytesWritten;
-        const etaSeconds = speedBps > 0 ? remainingBytes / speedBps : 0;
+        const hasTotal = event.totalBytes > 0;
+        const remainingBytes = hasTotal
+          ? Math.max(0, event.totalBytes - event.bytesWritten)
+          : 0;
+        const etaSeconds =
+          hasTotal && speedBps > 0 ? remainingBytes / speedBps : 0;
         const etaMinutes = Math.ceil(etaSeconds / 60);
         const l10nData = uiStore.l10n;
         const etaText =
@@ -245,25 +256,12 @@ export class DownloadManager {
         );
 
         if (job) {
-          // Set final state before removing
-          runInAction(() => {
-            job.state.isDownloading = false;
-            job.state.progress = {
-              bytesDownloaded: job.state.progress?.bytesTotal || 0,
-              bytesTotal: job.state.progress?.bytesTotal || 0,
-              progress: 100,
-              speed: '0 B/s',
-              eta: '0 sec',
-              rawSpeed: 0,
-              rawEta: 0,
-            };
+          this.handleAndroidComplete(job);
+        } else if (this.startingAndroidCount > 0) {
+          this.pendingAndroidEvents.set(event.downloadId, {
+            type: 'complete',
+            filePath: event.filePath,
           });
-          // Ensure callback is called before removing the job
-          this.callbacks.onComplete?.(job.model.id);
-          runInAction(() => {
-            this.downloadJobs.delete(job.model.id);
-          });
-          console.log(`${TAG}: Removed completed job: ${job.model.id}`);
         } else {
           console.warn(
             `${TAG}: Completion event received for non-existent job: ${event.downloadId}`,
@@ -282,17 +280,13 @@ export class DownloadManager {
         );
 
         if (job) {
-          const error = androidDownloadError(event.error);
-          runInAction(() => {
-            job.state.error = error;
-            job.state.isDownloading = false;
+          this.handleAndroidFailed(job, event);
+        } else if (this.startingAndroidCount > 0) {
+          this.pendingAndroidEvents.set(event.downloadId, {
+            type: 'failed',
+            error: event.error,
+            progress: event.progress,
           });
-          // Ensure callback is called before removing the job
-          this.callbacks.onError?.(job.model.id, error, event.progress ?? 0);
-          runInAction(() => {
-            this.downloadJobs.delete(job.model.id);
-          });
-          console.log(`${TAG}: Removed failed job: ${job.model.id}`);
         } else {
           console.warn(
             `${TAG}: Failure event received for non-existent job: ${event.downloadId}`,
@@ -302,6 +296,45 @@ export class DownloadManager {
     } else {
       console.error(`${TAG}: DownloadModule is not available`);
     }
+  }
+
+  private handleAndroidComplete(job: DownloadJob) {
+    // Set final state before removing
+    runInAction(() => {
+      job.state.isDownloading = false;
+      job.state.progress = {
+        bytesDownloaded: job.state.progress?.bytesTotal || 0,
+        bytesTotal: job.state.progress?.bytesTotal || 0,
+        progress: 100,
+        speed: '0 B/s',
+        eta: '0 sec',
+        rawSpeed: 0,
+        rawEta: 0,
+      };
+    });
+    // Ensure callback is called before removing the job
+    this.callbacks.onComplete?.(job.model.id);
+    runInAction(() => {
+      this.downloadJobs.delete(job.model.id);
+    });
+    console.log(`${TAG}: Removed completed job: ${job.model.id}`);
+  }
+
+  private handleAndroidFailed(
+    job: DownloadJob,
+    event: {downloadId: string; error: string; progress?: number},
+  ) {
+    const error = androidDownloadError(event.error);
+    runInAction(() => {
+      job.state.error = error;
+      job.state.isDownloading = false;
+    });
+    // Ensure callback is called before removing the job
+    this.callbacks.onError?.(job.model.id, error, event.progress ?? 0);
+    runInAction(() => {
+      this.downloadJobs.delete(job.model.id);
+    });
+    console.log(`${TAG}: Removed failed job: ${job.model.id}`);
   }
 
   private calculateEta(
@@ -336,8 +369,7 @@ export class DownloadManager {
   }
 
   isDownloading(modelId: string): boolean {
-    const isDownloading = this.downloadJobs.has(modelId);
-    return isDownloading;
+    return this.downloadJobs.has(modelId) || this.startingModelIds.has(modelId);
   }
 
   /** Reactive read of the in-flight download jobs. UI surfaces depend on this. */
@@ -375,49 +407,54 @@ export class DownloadManager {
       throw new Error('Model has no download URL');
     }
 
-    // The stored URL keeps huggingface.co; the request goes to the configured
-    // base (a mirror when one is set). The HF auth token never leaves
-    // huggingface.co, so a mirror request carries none.
-    const requestUrl = hfRequestUrl(model.downloadUrl);
-    const effectiveAuthToken = hfTokenFor(requestUrl, authToken);
-
-    const isEnoughSpace = await hasEnoughSpace(model);
-    if (!isEnoughSpace) {
-      console.error(`${TAG}: Not enough storage space for model:`, {
-        modelId: model.id,
-        size: model.size,
-      });
-      throw new Error('Not enough storage space to download the model');
-    }
-
-    const dirPath = destinationPath.substring(
-      0,
-      destinationPath.lastIndexOf('/'),
-    );
+    this.startingModelIds.add(model.id);
     try {
-      console.log(`${TAG}: Creating directory:`, dirPath);
-      await RNFS.mkdir(dirPath);
-    } catch (err) {
-      console.error(`${TAG}: Failed to create directory:`, err);
-      throw err;
-    }
+      // The stored URL keeps huggingface.co; the request goes to the configured
+      // base (a mirror when one is set). The HF auth token never leaves
+      // huggingface.co, so a mirror request carries none.
+      const requestUrl = hfRequestUrl(model.downloadUrl);
+      const effectiveAuthToken = hfTokenFor(requestUrl, authToken);
 
-    await excludeModelsFromBackup();
+      const isEnoughSpace = await hasEnoughSpace(model);
+      if (!isEnoughSpace) {
+        console.error(`${TAG}: Not enough storage space for model:`, {
+          modelId: model.id,
+          size: model.size,
+        });
+        throw new Error('Not enough storage space to download the model');
+      }
 
-    if (Platform.OS === 'ios') {
-      await this.startIOSDownload(
-        model,
-        requestUrl,
-        destinationPath,
-        effectiveAuthToken,
+      const dirPath = destinationPath.substring(
+        0,
+        destinationPath.lastIndexOf('/'),
       );
-    } else {
-      await this.startAndroidDownload(
-        model,
-        requestUrl,
-        destinationPath,
-        effectiveAuthToken,
-      );
+      try {
+        console.log(`${TAG}: Creating directory:`, dirPath);
+        await RNFS.mkdir(dirPath);
+      } catch (err) {
+        console.error(`${TAG}: Failed to create directory:`, err);
+        throw err;
+      }
+
+      await excludeModelsFromBackup();
+
+      if (Platform.OS === 'ios') {
+        await this.startIOSDownload(
+          model,
+          requestUrl,
+          destinationPath,
+          effectiveAuthToken,
+        );
+      } else {
+        await this.startAndroidDownload(
+          model,
+          requestUrl,
+          destinationPath,
+          effectiveAuthToken,
+        );
+      }
+    } finally {
+      this.startingModelIds.delete(model.id);
     }
   }
 
@@ -443,6 +480,7 @@ export class DownloadManager {
       runInAction(() => {
         this.downloadJobs.set(model.id, downloadJob);
       });
+      this.startingModelIds.delete(model.id);
       this.callbacks.onStart?.(model.id);
 
       let notTheModel = false;
@@ -497,19 +535,29 @@ export class DownloadManager {
           const speedBps = bytesDiff / timeDiff;
           const speedMBps = (speedBps / (1024 * 1024)).toFixed(2);
 
-          const remainingBytes = res.contentLength - res.bytesWritten;
-          const etaSeconds = speedBps > 0 ? remainingBytes / speedBps : 0;
+          const hasTotal = res.contentLength > 0;
+          const remainingBytes = hasTotal
+            ? Math.max(0, res.contentLength - res.bytesWritten)
+            : 0;
+          const etaSeconds =
+            hasTotal && speedBps > 0 ? remainingBytes / speedBps : 0;
           const etaMinutes = Math.ceil(etaSeconds / 60);
           const l10nData = uiStore.l10n;
           const etaText =
             etaSeconds >= 60
               ? `${etaMinutes} ${l10nData.common.minutes}`
               : `${Math.ceil(etaSeconds)} ${l10nData.common.seconds}`;
+          const progressPercent = hasTotal
+            ? Math.min(
+                100,
+                Math.max(0, (res.bytesWritten / res.contentLength) * 100),
+              )
+            : 0;
 
           const progress: DownloadProgress = {
             bytesDownloaded: res.bytesWritten,
             bytesTotal: res.contentLength,
-            progress: (res.bytesWritten / res.contentLength) * 100,
+            progress: progressPercent,
             speed: `${formatBytes(res.bytesWritten)} (${speedMBps} MB/s)`,
             eta: etaText,
             rawSpeed: speedBps,
@@ -640,18 +688,41 @@ export class DownloadManager {
         ...(sha256 ? {sha256} : {}),
       };
       await ensureNotificationPermission();
-      const response: DownloadResponse =
-        await NativeDownloadModule.startDownload(requestUrl, config);
+      this.startingAndroidCount++;
+      let response: DownloadResponse;
+      try {
+        response = await NativeDownloadModule.startDownload(requestUrl, config);
 
-      // Store the download ID
-      downloadJob.downloadId = response.downloadId;
-      console.log(`${TAG}: Download started with ID: ${response.downloadId}`);
+        // Store the download ID
+        downloadJob.downloadId = response.downloadId;
+        console.log(`${TAG}: Download started with ID: ${response.downloadId}`);
 
-      // Add job to map after getting download ID
-      runInAction(() => {
-        this.downloadJobs.set(model.id, downloadJob);
-      });
-      this.callbacks.onStart?.(model.id);
+        // Add job to map after getting download ID
+        runInAction(() => {
+          this.downloadJobs.set(model.id, downloadJob);
+        });
+        this.startingModelIds.delete(model.id);
+        this.callbacks.onStart?.(model.id);
+
+        const earlyEvent = this.pendingAndroidEvents.get(response.downloadId);
+        if (earlyEvent) {
+          this.pendingAndroidEvents.delete(response.downloadId);
+          if (earlyEvent.type === 'complete') {
+            this.handleAndroidComplete(downloadJob);
+          } else {
+            this.handleAndroidFailed(downloadJob, {
+              downloadId: response.downloadId,
+              error: earlyEvent.error,
+              progress: earlyEvent.progress,
+            });
+          }
+        }
+      } finally {
+        this.startingAndroidCount = Math.max(0, this.startingAndroidCount - 1);
+        if (this.startingAndroidCount === 0) {
+          this.pendingAndroidEvents.clear();
+        }
+      }
     } catch (error) {
       console.error(`${TAG}: Failed to start Android download:`, {
         modelId: model.id,
@@ -759,6 +830,9 @@ export class DownloadManager {
     }
     this.downloadJobs.clear();
     this.cancelledModelIds.clear();
+    this.startingModelIds.clear();
+    this.startingAndroidCount = 0;
+    this.pendingAndroidEvents.clear();
     console.log(`${TAG}: Download jobs cleared`);
   }
 

@@ -12,6 +12,7 @@ import {
   groupSplitGGUFFiles,
   mergeFileDetailsIntoSiblings,
   normalizeModelSiblings,
+  parseSplitGGUFFilename,
 } from '../hf';
 import {getAddonFiles, getLLMFiles} from '../multimodalHelpers';
 import {evaluatePreDownloadFit, sortModelFilesByFit} from '../preDownloadFit';
@@ -363,5 +364,19 @@ describe('Split-model grouping + unsloth/Qwen4-35B-A3B-GGUF pre-download fit', (
     });
     expect(directCheck.kind).toBe('will_not_fit');
     expect(directCheck.canOneTapDownload).toBe(false);
+  });
+
+  it('rejects split GGUF filenames where shard exceeds total', () => {
+    expect(
+      parseSplitGGUFFilename('Model-Q4_K_M-00003-of-00002.gguf'),
+    ).toBeNull();
+    const grouped = groupSplitGGUFFiles([
+      {rfilename: 'Model-Q4_K_M-00001-of-00002.gguf', size: 100},
+      {rfilename: 'Model-Q4_K_M-00003-of-00002.gguf', size: 100},
+    ]);
+    const part1 = grouped.find(
+      f => f.rfilename === 'Model-Q4_K_M-00001-of-00002.gguf',
+    );
+    expect(part1?.isCompleteSplit).toBe(false);
   });
 });

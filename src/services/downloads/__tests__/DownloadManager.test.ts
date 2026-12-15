@@ -1192,4 +1192,142 @@ describe('DownloadManager', () => {
       );
     });
   });
+
+  describe('concurrency, early native events, and unknown content length', () => {
+    it('prevents duplicate native downloads on concurrent startDownload calls for the same model', async () => {
+      let releaseStart!: (value: {downloadId: string}) => void;
+      NativeModules.DownloadModule.startDownload.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            releaseStart = resolve;
+          }),
+      );
+
+      const first = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.gguf',
+      );
+      const second = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.gguf',
+      );
+
+      await new Promise(resolve => setImmediate(resolve));
+      expect(NativeModules.DownloadModule.startDownload).toHaveBeenCalledTimes(
+        1,
+      );
+      releaseStart({downloadId: 'dl-dedupe'});
+      await Promise.all([first, second]);
+
+      expect(NativeModules.DownloadModule.startDownload).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
+    it('replays an Android failure event emitted before startDownload resolves', async () => {
+      const callbacks = {
+        onStart: jest.fn(),
+        onComplete: jest.fn(),
+        onError: jest.fn(),
+      };
+      downloadManager.setCallbacks(callbacks);
+
+      const failedListener = mockEventEmitter.addListener.mock.calls.find(
+        ([name]: [string]) => name === 'onDownloadFailed',
+      )[1];
+
+      NativeModules.DownloadModule.startDownload.mockImplementation(
+        async () => {
+          failedListener({
+            downloadId: 'dl-fast-fail',
+            error: 'Client error: 404',
+            progress: 0,
+          });
+          return {downloadId: 'dl-fast-fail'};
+        },
+      );
+
+      await downloadManager.startDownload(basicModel, '/path/to/model.gguf');
+
+      expect(callbacks.onStart).toHaveBeenCalledWith(basicModel.id);
+      expect(callbacks.onError).toHaveBeenCalledWith(
+        basicModel.id,
+        expect.objectContaining({message: 'Client error: 404'}),
+        0,
+      );
+      expect(downloadManager.isDownloading(basicModel.id)).toBe(false);
+    });
+
+    it('replays an Android completion event emitted before startDownload resolves', async () => {
+      const callbacks = {
+        onStart: jest.fn(),
+        onComplete: jest.fn(),
+        onError: jest.fn(),
+      };
+      downloadManager.setCallbacks(callbacks);
+
+      const completeListener = mockEventEmitter.addListener.mock.calls.find(
+        ([name]: [string]) => name === 'onDownloadComplete',
+      )[1];
+
+      NativeModules.DownloadModule.startDownload.mockImplementation(
+        async () => {
+          completeListener({
+            downloadId: 'dl-fast-done',
+            filePath: '/path/to/model.gguf',
+          });
+          return {downloadId: 'dl-fast-done'};
+        },
+      );
+
+      await downloadManager.startDownload(basicModel, '/path/to/model.gguf');
+
+      expect(callbacks.onStart).toHaveBeenCalledWith(basicModel.id);
+      expect(callbacks.onComplete).toHaveBeenCalledWith(basicModel.id);
+      expect(downloadManager.isDownloading(basicModel.id)).toBe(false);
+    });
+
+    it('keeps iOS progress finite and ETA non-negative when contentLength is 0', async () => {
+      (Platform as any).OS = 'ios';
+      const iosManager = new DownloadManager();
+      const onProgress = jest.fn();
+      iosManager.setCallbacks({onProgress});
+
+      let progressCb: ((res: any) => void) | undefined;
+      let finishDownload!: (res: {
+        statusCode: number;
+        bytesWritten: number;
+      }) => void;
+      (RNFS.downloadFile as jest.Mock).mockImplementation((opts: any) => {
+        progressCb = opts.progress;
+        return {
+          jobId: 77,
+          promise: new Promise(resolve => {
+            finishDownload = resolve;
+          }),
+        };
+      });
+      (RNFS.read as jest.Mock).mockResolvedValue('R0dVRg==');
+
+      const pending = iosManager.startDownload(
+        {...basicModel, size: 4096},
+        '/path/to/model.gguf',
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      progressCb?.({jobId: 77, bytesWritten: 2048, contentLength: 0});
+      finishDownload({statusCode: 200, bytesWritten: 4096});
+      await pending;
+
+      expect(onProgress).toHaveBeenCalledWith(
+        basicModel.id,
+        expect.objectContaining({
+          progress: 0,
+          rawEta: 0,
+        }),
+      );
+      const lastProgress = onProgress.mock.calls[0][1];
+      expect(Number.isFinite(lastProgress.progress)).toBe(true);
+      expect(lastProgress.rawEta).toBeGreaterThanOrEqual(0);
+    });
+  });
 });
