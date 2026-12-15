@@ -802,4 +802,20 @@ describe('LocalApiServerStore lifecycle', () => {
     expect(store.lanAddress).toBeUndefined();
     expect(store.baseUrl).toBe('http://127.0.0.1:8080/v1');
   });
+
+  it('destroys open connections when a running listener fails unexpectedly', async () => {
+    const server = await startRunning();
+    const openSocket = server.connect();
+    try {
+      openSocket.receive('GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1');
+
+      server.emitError(new Error('listener died'));
+      await flush();
+
+      expect(store.status).toBe('failed');
+      expect(openSocket.destroyed).toBe(true);
+    } finally {
+      store.setEnabled(false);
+    }
+  });
 });

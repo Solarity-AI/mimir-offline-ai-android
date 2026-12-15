@@ -388,6 +388,35 @@ describe('handleConnection', () => {
     expect(next.output).toMatch(/^HTTP\/1\.1 200 /);
   });
 
+  it.each([
+    ['partial head', 'GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1'],
+    [
+      'partial body',
+      'POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 50\r\n\r\n{"hi":',
+    ],
+  ])(
+    'frees the slot at once when a client half-closes after sending a %s',
+    async (_label, partialRequest) => {
+      jest.useFakeTimers();
+      const ctx = makeContext();
+      const abandoned = Array.from({length: MAX_OPEN_CONNECTIONS}, () => {
+        const socket = connect(ctx);
+        socket.receive(partialRequest);
+        socket.emit('end');
+        return socket;
+      });
+
+      expect(abandoned.every(socket => socket.destroyed)).toBe(true);
+      expect(ctx.openConnections.size).toBe(0);
+
+      const next = connect(ctx);
+      next.receive(MODELS);
+      await flush();
+      expect(next.destroyed).toBe(false);
+      expect(next.output).toMatch(/^HTTP\/1\.1 200 /);
+    },
+  );
+
   it('closes the connection when a write hits a closed socket', async () => {
     const held = heldChat();
     const ctx = makeContext();
@@ -1254,6 +1283,14 @@ describe('routing', () => {
     ctx.getServedModelId = () => undefined;
     const {json} = await send(MODELS, ctx);
     expect(json).toEqual({object: 'list', data: []});
+  });
+
+  it('rejects Object.prototype property names as paths without leaking Allow headers', async () => {
+    const {status, text} = await send(
+      raw({method: 'GET', path: 'toString', body: ''}),
+    );
+    expect(status).toBe(400);
+    expect(text).not.toContain('native code');
   });
 });
 

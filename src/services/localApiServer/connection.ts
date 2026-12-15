@@ -44,10 +44,10 @@ export interface ConnectionContext {
   release(): void;
 }
 
-const ROUTES: Record<string, string> = {
-  '/v1/models': 'GET',
-  '/v1/chat/completions': 'POST',
-};
+const ROUTES: ReadonlyMap<string, string> = new Map([
+  ['/v1/models', 'GET'],
+  ['/v1/chat/completions', 'POST'],
+]);
 
 const PREFLIGHT_HEADERS = {
   'Access-Control-Allow-Methods': 'GET, POST',
@@ -143,7 +143,7 @@ async function route(
     });
     return;
   }
-  const allowedMethod = ROUTES[request.path];
+  const allowedMethod = ROUTES.get(request.path);
   if (!allowedMethod) {
     writeError(channel, 404, invalidRequest('Not found', 'not_found'));
     return;
@@ -210,7 +210,6 @@ export function handleConnection(
   let closeListener: (() => void) | undefined;
   let closed = false;
   let settled = false;
-  let receivedAny = false;
   let endRequested = false;
   let pendingWrites = 0;
   let crossOrigin = false;
@@ -289,12 +288,11 @@ export function handleConnection(
   socket.on('close', onClosed);
   socket.on('error', onClosed);
   socket.on('end', () => {
-    if (!receivedAny) {
+    if (!settled) {
       connection.destroy();
     }
   });
   socket.on('data', data => {
-    receivedAny = true;
     if (settled || closed) {
       return;
     }

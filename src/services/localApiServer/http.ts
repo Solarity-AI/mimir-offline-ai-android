@@ -48,15 +48,23 @@ function parseHead(bytes: Buffer): RequestHead | undefined {
     return undefined;
   }
   const [method, target] = requestParts;
-  const headers: Record<string, string> = {};
+  if (!method || !target.startsWith('/')) {
+    return undefined;
+  }
+  const headers: Record<string, string> = Object.create(null);
   for (const line of headerLines) {
     const colon = line.indexOf(':');
     if (colon <= 0) {
       return undefined;
     }
     const name = line.slice(0, colon).trim().toLowerCase();
+    if (!name) {
+      return undefined;
+    }
     const value = line.slice(colon + 1).trim();
-    headers[name] = name in headers ? `${headers[name]}, ${value}` : value;
+    headers[name] = Object.prototype.hasOwnProperty.call(headers, name)
+      ? `${headers[name]}, ${value}`
+      : value;
   }
   return {method, path: target.split('?')[0], headers};
 }
