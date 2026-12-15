@@ -19,7 +19,9 @@ import {
 } from './types';
 import {CompletionParams} from './completionTypes';
 import {migrateCompletionSettings} from './completionSettingsVersions';
-import {palStore} from '../store';
+import {palStore, modelStore, chatSessionStore} from '../store';
+import {runInAction} from 'mobx';
+import {isBackupBundle, parseBackupBundle} from './backupBundle';
 import {getAbsoluteThumbnailPath, isRemoteThumbnailUrl} from './imageUtils';
 import {isAllowedChatImageUri} from './chatImageUri';
 import type {Pal, ParameterDefinition} from '../types/pal';
@@ -203,6 +205,10 @@ export const importChatSessions = async (): Promise<number> => {
     // Read and parse the file
     const data = await readJsonFile(fileUri);
 
+    if (isBackupBundle(data)) {
+      return await importBackupBundleData(data);
+    }
+
     // Validate the data
     const validatedData = validateImportedData(data);
 
@@ -348,6 +354,75 @@ const importSingleSession = async (
     console.error('Error importing single session:', error);
     throw error;
   }
+};
+
+/**
+ * Imports a Mimir backup bundle (sessions + model settings), merging by id so
+ * existing sessions and models are updated without duplicates.
+ */
+export const importBackupBundleData = async (raw: unknown): Promise<number> => {
+  const bundle = parseBackupBundle(raw);
+  let importedCount = 0;
+
+  for (const session of bundle.sessions) {
+    const existing = await chatSessionRepository.getSessionById(session.id);
+    if (!existing) {
+      await importSingleSession(session);
+      importedCount++;
+      continue;
+    }
+    const existingMsgIds = new Set(existing.messages.map(msg => msg.id));
+    let addedMessages = 0;
+    for (const msg of session.messages) {
+      if (!existingMsgIds.has(msg.id)) {
+        await chatSessionRepository.addMessageToSession(
+          session.id,
+          toMessage(msg),
+        );
+        addedMessages++;
+      }
+    }
+    if (addedMessages > 0) {
+      importedCount++;
+    }
+  }
+
+  for (const entry of bundle.modelSettings) {
+    const target = modelStore.models.find(m => m.id === entry.id);
+    if (target) {
+      runInAction(() => {
+        if (entry.chatTemplate) {
+          target.chatTemplate = {...entry.chatTemplate};
+        }
+        if (entry.stopWords) {
+          target.stopWords = [...entry.stopWords];
+        }
+        if (entry.completionSettings) {
+          target.completionSettings = {
+            ...target.completionSettings,
+            ...entry.completionSettings,
+          };
+        }
+      });
+    }
+  }
+
+  if (bundle.contextInitParams) {
+    runInAction(() => {
+      modelStore.contextInitParams = {
+        ...modelStore.contextInitParams,
+        ...bundle.contextInitParams,
+      };
+    });
+  }
+
+  if (bundle.newChatCompletionSettings) {
+    await chatSessionStore.setNewChatCompletionSettings(
+      bundle.newChatCompletionSettings,
+    );
+  }
+
+  return importedCount;
 };
 
 /**
