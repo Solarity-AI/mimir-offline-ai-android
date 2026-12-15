@@ -127,6 +127,12 @@ export class CascadeVoiceEngine implements VoiceEngine {
         return 'empty';
       }
       on.transcribed(text);
+      if (aborted) {
+        if (interrupting) {
+          await interrupting;
+        }
+        return 'interrupted';
+      }
       const stopWatching = when(
         () => {
           const startedId = ttsStore.voiceSpeechStarted;
@@ -134,20 +140,23 @@ export class CascadeVoiceEngine implements VoiceEngine {
         },
         () => on.speechStarted(),
       );
-      sending = port.send(text, id => {
-        turnId = id;
-      });
       let sendFailed = false;
       try {
-        await sending;
-      } catch (err) {
-        console.warn('[voiceMode] reply failed:', err);
-        sendFailed = true;
+        try {
+          sending = port.send(text, id => {
+            turnId = id;
+          });
+          await sending;
+        } catch (err) {
+          console.warn('[voiceMode] reply failed:', err);
+          sendFailed = true;
+        }
+        vtrace('turn.sent', {turnId, failed: sendFailed});
+        await when(() => ttsStore.playbackState.mode === 'idle');
+        vtrace('turn.idle');
+      } finally {
+        stopWatching();
       }
-      vtrace('turn.sent', {turnId, failed: sendFailed});
-      await when(() => ttsStore.playbackState.mode === 'idle');
-      vtrace('turn.idle');
-      stopWatching();
 
       if (interrupting) {
         await interrupting;

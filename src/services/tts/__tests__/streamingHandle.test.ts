@@ -65,4 +65,48 @@ describe('createEngineStreamingHandle', () => {
 
     expect(__getCreatedStreams()).toHaveLength(0);
   });
+
+  it('suppresses unhandled rejection when acquire fails after cancel while finalize still rejects', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let rejectLoad!: (err: Error) => void;
+      const failingEngine = {
+        id: 'kokoro',
+        loadInto: jest.fn(
+          () =>
+            new Promise<void>((_resolve, reject) => {
+              rejectLoad = reject;
+            }),
+        ),
+      } as unknown as Engine;
+
+      const cancelledHandle = createEngineStreamingHandle(
+        failingEngine,
+        'voice-1',
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      await cancelledHandle.cancel();
+      rejectLoad(new Error('load failed'));
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(unhandled).toHaveLength(0);
+
+      // Finalize on an active handle still rejects with the acquire error.
+      const activeEngine = {
+        id: 'kokoro',
+        loadInto: jest.fn().mockRejectedValue(new Error('boom')),
+      } as unknown as Engine;
+      const activeHandle = createEngineStreamingHandle(activeEngine, 'voice-1');
+      await expect(activeHandle.finalize()).rejects.toThrow('boom');
+    } finally {
+      process.removeListener('unhandledRejection', onUnhandled);
+      warnSpy.mockRestore();
+    }
+  });
 });

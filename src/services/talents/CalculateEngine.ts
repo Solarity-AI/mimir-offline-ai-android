@@ -27,7 +27,12 @@ export class CalculateEngine implements TalentEngine {
     try {
       const result = this.parser.evaluate(expression);
       const precision =
-        typeof args.precision === 'number' ? args.precision : 10;
+        typeof args.precision === 'number' &&
+        Number.isInteger(args.precision) &&
+        args.precision >= 1 &&
+        args.precision <= 100
+          ? args.precision
+          : 10;
       const formatted =
         typeof result === 'number'
           ? parseFloat(result.toPrecision(precision)).toString()

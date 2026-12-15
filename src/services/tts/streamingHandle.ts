@@ -78,6 +78,9 @@ export function createEngineStreamingHandle(
       console.warn(`[${engine.id}] streaming acquire failed:`, err);
       throw err;
     });
+  // Prevent an unhandled rejection if the caller cancels or drops the handle;
+  // `await ready` in finalize() still observes the rejection.
+  ready.catch(() => {});
 
   return {
     appendText(chunk: string) {

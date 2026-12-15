@@ -169,7 +169,11 @@ async function executeOne(
 
   let parsedArgs: Record<string, unknown> = {};
   try {
-    parsedArgs = JSON.parse(call.function?.arguments || '{}');
+    const raw: unknown = JSON.parse(call.function?.arguments || '{}');
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('Arguments must be a JSON object');
+    }
+    parsedArgs = raw as Record<string, unknown>;
   } catch {
     const summary = `Error: invalid JSON arguments for ${fnName}`;
     const result: TalentResult = {

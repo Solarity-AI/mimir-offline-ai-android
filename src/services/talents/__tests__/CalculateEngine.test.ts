@@ -46,6 +46,17 @@ describe('CalculateEngine', () => {
     expect(result.summary).toBe('1 / 3 = 0.3333');
   });
 
+  it('falls back to default precision for out-of-range, non-integer, or NaN precision', async () => {
+    for (const precision of [0, -3, 101, 1.5, Number.NaN, Infinity]) {
+      const result = await engine.execute({
+        expression: '1 / 3',
+        precision,
+      });
+      expect(result.type).toBe('text');
+      expect(result.summary).toBe('1 / 3 = 0.3333333333');
+    }
+  });
+
   it('returns error for empty expression', async () => {
     const result = await engine.execute({expression: ''});
     expect(result.type).toBe('error');
