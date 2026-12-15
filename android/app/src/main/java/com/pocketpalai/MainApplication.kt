@@ -20,6 +20,7 @@ import com.pocketpal.capability.CapabilityProbeService
 import com.pocketpal.NavigationBarPackage
 import com.pocketpal.crash.ProcessExitPackage
 import com.pocketpal.download.DownloadPackage
+import com.pocketpal.modelfolder.ModelFolderPackage
 import com.pocketpal.speech.SpeechPlaybackPackage
 
 class MainApplication : Application(), ReactApplication {
@@ -34,6 +35,7 @@ class MainApplication : Application(), ReactApplication {
               add(HardwareInfoPackage())
               add(CapabilityBrokerPackage())
               add(DownloadPackage())
+              add(ModelFolderPackage())
               add(NavigationBarPackage())
               add(SpeechPlaybackPackage())
               add(ProcessExitPackage())

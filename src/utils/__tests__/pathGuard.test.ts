@@ -60,4 +60,24 @@ describe('isModelFilePath', () => {
   ])('rejects %j', path => {
     expect(isModelFilePath(path)).toBe(false);
   });
+
+  const visible = `${RNFS.DownloadDirectoryPath}/Mimir/models`;
+
+  it.each([
+    `${visible}/hf/a/r/x.gguf`,
+    `${visible}/preset/a/r/x.gguf`,
+    `${visible}/local/x.gguf`,
+  ])('accepts the visible folder path %j', path => {
+    expect(isModelFilePath(path)).toBe(true);
+  });
+
+  it.each([
+    `${visible}/hf/../../../x.db`,
+    `${visible}/`,
+    `${visible}`,
+    `${RNFS.DownloadDirectoryPath}/x.gguf`,
+    `${RNFS.DownloadDirectoryPath}/Mimir/x.gguf`,
+  ])('rejects %j outside the visible folder', path => {
+    expect(isModelFilePath(path)).toBe(false);
+  });
 });

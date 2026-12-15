@@ -64,9 +64,10 @@ class DownloadEngineTest {
         client: OkHttpClient = DownloadEngine.sharedClient,
         openPart: (File, Boolean) -> java.io.OutputStream = { file, append -> java.io.FileOutputStream(file, append) },
         hashAuthority: (HttpUrl) -> Boolean = { true },
+        onCommitted: (File) -> Unit = {},
     ) = DownloadEngine(
         dao, runs, client, now = { clock }, sleep = { clock += it }, openPart = openPart, freeSpace = { free },
-        hashAuthority = hashAuthority,
+        hashAuthority = hashAuthority, onCommitted = onCommitted,
     )
 
     /** An engine that treats the mock server as what it is: a host that is not huggingface.co. */
@@ -886,6 +887,30 @@ class DownloadEngineTest {
         run()
 
         assertCompleted()
+    }
+
+    @Test
+    fun committedFileIsReportedOnceForIndexing() {
+        val committed = mutableListOf<File>()
+        insert(sha256 = sha(content))
+        serve(honest())
+
+        run(engine(onCommitted = { committed += it }))
+
+        assertCompleted()
+        assertEquals(listOf(destination), committed)
+    }
+
+    @Test
+    fun rejectedFileIsNeverReportedForIndexing() {
+        val committed = mutableListOf<File>()
+        insert(sha256 = sha(content))
+        serve(honest(body = corrupted()))
+
+        run(engine(onCommitted = { committed += it }))
+
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+        assertTrue(committed.isEmpty())
     }
 
     @Test

@@ -46,6 +46,7 @@ export const hash = jest.fn();
 let documentDirectoryPath = '/path/to/documents';
 export const DocumentDirectoryPath = documentDirectoryPath;
 export const LibraryDirectoryPath = '/path/to/library';
+export const DownloadDirectoryPath = '/path/to/downloads';
 export const MainBundlePath = '/path/to/bundle';
 
 // Allow tests to override the path
@@ -84,6 +85,7 @@ const RNFS = {
   CachesDirectoryPath,
   TemporaryDirectoryPath,
   LibraryDirectoryPath,
+  DownloadDirectoryPath,
   MainBundlePath,
   copyFile,
   moveFile,

@@ -559,6 +559,37 @@
       "vision": "Vision",
       "mtp": "Speculative (MTP)",
       "mtpDraft": "Speculative draft"
+    },
+    "folder": {
+      "title": "Models folder",
+      "summary": "{{count}} models · {{size}}",
+      "location": "On your phone: {{path}}",
+      "hint": "You can see this folder in the Files app and on a PC over USB. Models stay here if you uninstall the app.",
+      "showFolder": "Show folder",
+      "rescan": "Rescan",
+      "checking": "Checking models…",
+      "migrating": "Moving {{name}} ({{index}} of {{total}})",
+      "importing": "Adding {{name}} ({{index}} of {{total}})",
+      "moved": "{{count}} models moved to this folder.",
+      "waiting": "{{count}} models move on the next start.",
+      "flaggedTitle": "Files not loaded",
+      "statuses": {
+        "unreadable": "Can't be read",
+        "not-model": "Not a GGUF model",
+        "size-mismatch": "Size differs from its .json file",
+        "hash-mismatch": "Checksum differs from its .json file",
+        "no-space": "Not enough free space",
+        "failed": "Copy failed",
+        "conflict": "Another file has this name",
+        "unknown": "Not loaded"
+      },
+      "grantTitle": "Allow folder access?",
+      "grantMessage": "To add models you copied from a PC, Mimir needs access to Download/Mimir/models once. Pick that folder on the next screen, then tap \"Use this folder\".",
+      "allow": "Allow",
+      "notNow": "Not now",
+      "openFailed": "Couldn't open the folder. Open the Files app and go to {{path}}.",
+      "share": "Share model file",
+      "shareUnavailable": "This model is not in the models folder yet. It moves there on the next start."
     }
   },
   "completionParams": {
@@ -1140,7 +1171,12 @@
         "total": "Total: ",
         "usage": "Usage: "
       },
-      "byteSizes": ["Bytes", "KB", "MB", "GB"]
+      "byteSizes": [
+        "Bytes",
+        "KB",
+        "MB",
+        "GB"
+      ]
     },
     "chatView": {
       "menuItems": {

@@ -16,6 +16,7 @@ import {ModelCard} from './ModelCard';
 import {createStyles} from './styles';
 import {HFModelSearch} from './HFModelSearch';
 import {ModelAccordion} from './ModelAccordion';
+import {ModelFolderCard} from './ModelFolderCard';
 import {
   DownloadErrorDialog,
   ErrorSnackbar,
@@ -31,6 +32,10 @@ import {Model, ModelOrigin} from '../../utils/types';
 import {isSafePathSegment} from '../../utils/pathGuard';
 import {excludeModelsFromBackup} from '../../utils/backupExclusion';
 import {ErrorState} from '../../utils/errors';
+import {
+  isModelFolderSupported,
+  modelFolderRoot,
+} from '../../services/modelFolder';
 
 export const ModelsScreen: React.FC = observer(() => {
   const l10n = useContext(L10nContext);
@@ -181,7 +186,10 @@ export const ModelsScreen: React.FC = observer(() => {
             ? pickedName
             : `file_${uuidv4()}`;
 
-          const permanentDir = `${RNFS.DocumentDirectoryPath}/models/local`;
+          // Android 11+: picked models go to the visible folder too.
+          const permanentDir = isModelFolderSupported()
+            ? `${modelFolderRoot()}/local`
+            : `${RNFS.DocumentDirectoryPath}/models/local`;
           let permanentPath = `${permanentDir}/${fileName}`;
           if (!(await RNFS.exists(permanentDir))) {
             await RNFS.mkdir(permanentDir);
@@ -387,6 +395,9 @@ export const ModelsScreen: React.FC = observer(() => {
         keyExtractor={item => item.type}
         extraData={activeModelId}
         renderItem={renderGroupHeader}
+        ListHeaderComponent={
+          isModelFolderSupported() ? <ModelFolderCard /> : undefined
+        }
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

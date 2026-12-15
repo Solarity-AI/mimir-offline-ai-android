@@ -63,7 +63,9 @@ import {
   ChevronSelectorExpandedVerticalIcon,
   DownloadIcon,
   EyeOffIcon,
+  ShareIcon,
 } from '../../../assets/icons';
+import {isModelFolderSupported} from '../../../services/modelFolder';
 
 type ChatScreenNavigationProp = DrawerNavigationProp<RootDrawerParamList>;
 
@@ -160,6 +162,16 @@ export const ModelCard: React.FC<ModelCardProps> = observer(
         setIntegrityError(null);
       }
     }, [isDownloaded, isRemoteModel, model]);
+
+    const handleShare = useCallback(async () => {
+      const shared = await modelStore.shareModelFile(model).catch(() => false);
+      if (!shared) {
+        Alert.alert(
+          l10n.models.folder.title,
+          l10n.models.folder.shareUnavailable,
+        );
+      }
+    }, [model, l10n]);
 
     const handleDelete = useCallback(() => {
       if (model.isDownloaded) {
@@ -553,6 +565,21 @@ export const ModelCard: React.FC<ModelCardProps> = observer(
                 stroke={theme.colors.onSurfaceVariant}
               />
             </TouchableOpacity>
+
+            {isModelFolderSupported() && !isRemoteModel && (
+              <TouchableOpacity
+                testID="share-model-button"
+                onPress={handleShare}
+                style={styles.iconButton}
+                accessibilityRole="button"
+                accessibilityLabel={l10n.models.folder.share}>
+                <ShareIcon
+                  width={16}
+                  height={16}
+                  stroke={theme.colors.onSurfaceVariant}
+                />
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               testID="delete-button"

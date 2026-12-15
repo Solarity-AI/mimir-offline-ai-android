@@ -77,6 +77,29 @@ jest.mock('react-native/Libraries/EventEmitter/NativeEventEmitter');
 // removes its Keyboard listener on unmount would throw.
 require('react-native').Keyboard.addListener = () => ({remove: () => {}});
 
+jest.mock('../src/specs/NativeModelFolder', () => ({
+  __esModule: true,
+  default: {
+    addListener: jest.fn(),
+    removeListeners: jest.fn(),
+    getInfo: jest.fn(() =>
+      Promise.resolve({
+        supported: false,
+        path: '/path/to/downloads/Mimir/models',
+        relativePath: 'Download/Mimir/models',
+        folderGranted: false,
+      }),
+    ),
+    migrateModels: jest.fn(() => Promise.resolve([])),
+    scanFolder: jest.fn(() => Promise.resolve([])),
+    pickFolder: jest.fn(() => Promise.resolve(false)),
+    importFromFolder: jest.fn(() => Promise.resolve([])),
+    indexFiles: jest.fn(() => Promise.resolve(true)),
+    openFolder: jest.fn(() => Promise.resolve(true)),
+    shareFile: jest.fn(() => Promise.resolve(true)),
+  },
+}));
+
 jest.mock('../src/specs/NativeNavigationBar', () => ({
   __esModule: true,
   default: {setNavigationBarDark: jest.fn()},
@@ -210,6 +233,7 @@ jest.mock('../src/services/memory', () => {
 
 jest.mock('../src/services/downloads', () => ({
   downloadManager: require('../__mocks__/services/downloads').downloadManager,
+  expectedModelSha256: jest.fn(() => undefined),
 }));
 
 jest.mock('uuid', () => ({
