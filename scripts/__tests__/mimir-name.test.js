@@ -41,6 +41,19 @@ describe('product name', () => {
     expect(JSON.parse(read('app.json')).displayName).toBe(SHORT_NAME);
   });
 
+  it('uses Mimir in Android build and test output', () => {
+    expect(read('android/settings.gradle')).toContain(
+      `rootProject.name = '${SHORT_NAME}'`,
+    );
+    expect(JSON.parse(read('package.json')).name).toBe(
+      'mimir-offline-ai-android',
+    );
+    const e2e = JSON.parse(read('e2e/package.json'));
+    expect(e2e.name).toBe('mimir-e2e');
+    expect(e2e.description).toContain(SHORT_NAME);
+    expect(e2e.description).not.toMatch(UPSTREAM_NAME);
+  });
+
   it('gives the store listing and releases the full name', () => {
     expect(read('fastlane/metadata/android/en-US/title.txt').trim()).toBe(
       FULL_NAME,
