@@ -154,6 +154,58 @@ describe('ModelStore visible models folder', () => {
     });
   });
 
+  it('reports byte progress, keeps an interrupted file and finishes only once on retry', async () => {
+    const source = `${RNFS.DocumentDirectoryPath}/models/hf/org/repo/model-q4_k_m.gguf`;
+    const destination = `${modelFolderRoot()}/hf/org/repo/model-q4_k_m.gguf`;
+    const files = new Set([source]);
+    (RNFS.exists as jest.Mock).mockImplementation(async path =>
+      files.has(path),
+    );
+    (RNFS.stat as jest.Mock).mockResolvedValue({size: 1024});
+    runInAction(() => {
+      modelStore.models = [makeHfModel()];
+    });
+    (NativeModelFolder.migrateModels as jest.Mock)
+      .mockImplementationOnce(async () => {
+        const emit = (
+          NativeEventEmitter.prototype.addListener as jest.Mock
+        ).mock.calls.find(([name]) => name === 'onModelFolderProgress')[1];
+        emit({
+          phase: 'migrate',
+          index: 0,
+          total: 1,
+          name: 'model-q4_k_m.gguf',
+          bytes: 512,
+          totalBytes: 1024,
+        });
+        expect(modelStore.modelFolder.progress).toMatchObject({
+          bytes: 512,
+          totalBytes: 1024,
+        });
+        throw new Error('interrupted');
+      })
+      .mockImplementationOnce(async () => {
+        files.add(destination);
+        files.delete(source);
+        return [{source, destination, status: 'moved'}];
+      });
+    await expect(modelStore.migrateModelsToVisibleFolder()).rejects.toThrow(
+      'interrupted',
+    );
+    expect(modelStore.modelFolder.busy).toBe(false);
+    expect(modelStore.modelFolder.progress).toBeUndefined();
+    expect(await modelStore.getModelFullPath(modelStore.models[0])).toBe(
+      source,
+    );
+    await modelStore.migrateModelsToVisibleFolder();
+    await modelStore.migrateModelsToVisibleFolder();
+    expect(await modelStore.getModelFullPath(modelStore.models[0])).toBe(
+      destination,
+    );
+    expect(NativeModelFolder.migrateModels).toHaveBeenCalledTimes(2);
+    expect(files).toEqual(new Set([destination]));
+  });
+
   it('rescans the visible folder, flags broken files and prevents checkFileExists from admitting them', async () => {
     const goodPath = `${modelFolderRoot()}/local/good.gguf`;
     const badPath = `${modelFolderRoot()}/local/broken.gguf`;

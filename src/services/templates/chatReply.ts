@@ -1,0 +1,72 @@
+import {splitReasoning, type ReasoningTags} from './reasoningSplit';
+
+const tagPairs: ReasoningTags[] = [
+  'think',
+  'thinking',
+  'thought',
+  'analysis',
+].map(name => ({open: `<${name}>`, close: `</${name}>`}));
+
+export const EMPTY_REPLY =
+  'The model returned no answer. Try asking a shorter question.';
+
+interface ChatReply {
+  text?: string;
+  content?: string;
+  reasoningContent?: string;
+  partial?: boolean;
+  /** Delimiters from a loaded template when the native parser has no fields. */
+  tags?: ReasoningTags;
+  forcedOpen?: boolean;
+}
+
+/**
+ * Native fields are cumulative. Some parsers supply only raw text, or emit
+ * the start tag in the prompt and only the closing tag in the reply.
+ * The empty-state copy belongs to the view and never enters the next prompt.
+ */
+export function readChatReply({
+  text = '',
+  content = '',
+  reasoningContent = '',
+  partial = false,
+  tags: templateTags,
+  forcedOpen = false,
+}: ChatReply): {reasoning: string; content: string} {
+  let reasoning = partial ? reasoningContent : reasoningContent.trim();
+  const parsed = content.trimStart();
+  const raw = text.trimStart();
+  const candidate = parsed || raw;
+  let answer = parsed || (reasoning ? '' : raw);
+  const tags =
+    templateTags && (forcedOpen || candidate.startsWith(templateTags.open))
+      ? templateTags
+      : tagPairs.find(
+          ({open, close}) =>
+            candidate.startsWith(open) ||
+            (candidate.includes(close) && !candidate.includes(open)),
+        );
+  if (tags) {
+    const split = splitReasoning(candidate, tags, {
+      forcedOpen: !candidate.startsWith(tags.open),
+    });
+    reasoning = reasoning || split.reasoning;
+    answer = split.content;
+  } else if (partial && tagPairs.some(({open}) => open.startsWith(candidate))) {
+    answer = '';
+  }
+  return {
+    reasoning,
+    content: partial ? answer : answer.trim() || EMPTY_REPLY,
+  };
+}
+
+/** A thinking delimiter changes channel. It must never end generation. */
+export function replyStops(stops?: string[], start?: string, end?: string) {
+  const delimiters = new Set([
+    start,
+    end,
+    ...tagPairs.flatMap(({open, close}) => [open, close]),
+  ]);
+  return stops?.filter(stop => stop && !delimiters.has(stop.trim()));
+}

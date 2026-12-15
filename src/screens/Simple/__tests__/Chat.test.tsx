@@ -1,0 +1,138 @@
+import React from 'react';
+import {Text} from 'react-native';
+import {observable, runInAction} from 'mobx';
+import {createDrawerNavigator} from '@react-navigation/drawer';
+
+import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
+import {modelsList} from '../../../../jest/fixtures/models';
+import {asrStore, chatSessionStore, modelStore} from '../../../store';
+import {ModelOrigin} from '../../../utils/types';
+import {SimpleChat} from '../Chat';
+
+const mockSend = jest.fn().mockResolvedValue(undefined);
+const mockStartMic = jest.fn();
+jest.mock('../../../hooks/useChatSession', () => ({
+  useChatSession: () => ({
+    handleSendPress: mockSend,
+    handleStopPress: jest.fn(),
+  }),
+}));
+jest.mock('../../../hooks/useVoiceCapture', () => ({
+  useVoiceCapture: () => ({
+    start: mockStartMic,
+    cancel: jest.fn(),
+    stop: jest.fn(),
+  }),
+}));
+
+const Drawer = createDrawerNavigator();
+const Models = () => <Text>Choose a downloaded model</Text>;
+const testModel = {...modelsList[0], name: 'Local model', isDownloaded: true};
+
+function renderChat() {
+  return render(
+    <Drawer.Navigator screenOptions={{headerShown: false}}>
+      <Drawer.Screen name="Chat" component={SimpleChat} />
+      <Drawer.Screen name="Models" component={Models} />
+    </Drawer.Navigator>,
+    {withSafeArea: true, withNavigation: true, withBottomSheetProvider: true},
+  );
+}
+
+beforeEach(() => {
+  runInAction(() => {
+    modelStore.models = [testModel];
+    modelStore.activeModelId = testModel.id;
+    modelStore.engine = {completion: jest.fn(), stopCompletion: jest.fn()};
+    asrStore.userASROverride = true;
+    asrStore.selectedTier = 'base';
+    asrStore.downloadStates.base = 'ready';
+    asrStore.captureState = 'idle';
+  });
+});
+
+it('offers setup, with no send control, when no local engine is ready', () => {
+  runInAction(() => {
+    modelStore.engine = undefined;
+  });
+  const view = renderChat();
+  expect(view.getByTestId('model-start')).toBeTruthy();
+  expect(view.queryByTestId('chat-input')).toBeNull();
+});
+
+it('does not send chat to a saved remote model', () => {
+  runInAction(() => {
+    modelStore.models = [{...testModel, origin: ModelOrigin.REMOTE}];
+  });
+  const view = renderChat();
+  expect(view.getByTestId('model-start')).toBeTruthy();
+  expect(view.queryByTestId('send-button')).toBeNull();
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+it('sends any of the 3 examples directly to the offline model', async () => {
+  const view = renderChat();
+  for (const prompt of [
+    'Explain how tides work',
+    'Help me plan a day trip',
+    'Write a 3-line poem',
+  ]) {
+    await act(async () => {
+      fireEvent.press(view.getByText(prompt));
+    });
+    expect(mockSend).toHaveBeenCalledWith(
+      {text: prompt, type: 'text'},
+      {localChatOnly: true},
+    );
+  }
+});
+
+it('opens local models by tapping the model name and starts a new conversation', async () => {
+  const view = renderChat();
+  fireEvent.press(view.getByLabelText('New chat'));
+  expect(chatSessionStore.resetActiveSession).toHaveBeenCalledTimes(1);
+  fireEvent.press(view.getByLabelText('Switch model, Local model'));
+  await waitFor(() =>
+    expect(view.getByText('Choose a downloaded model')).toBeTruthy(),
+  );
+});
+
+it('starts microphone capture in the composer when dictation is ready', () => {
+  const view = renderChat();
+  fireEvent.press(view.getByTestId('mic-button'));
+  expect(mockStartMic).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a typed draft with its own chat and sends its trimmed text once', async () => {
+  const drafts = observable.map<string, string>();
+  const readDraft = jest.mocked(chatSessionStore.getDraft);
+  const saveDraft = jest.mocked(chatSessionStore.saveDraft);
+  readDraft.mockImplementation(id => drafts.get(id) ?? '');
+  saveDraft.mockImplementation((id, text) => {
+    runInAction(() => {
+      drafts.set(id, text);
+    });
+  });
+  try {
+    const view = renderChat();
+    fireEvent.changeText(
+      view.getByLabelText('Message input'),
+      'What causes tides? ',
+    );
+    expect(view.getByLabelText('Message input').props.value).toBe(
+      'What causes tides? ',
+    );
+    await act(async () => {
+      fireEvent.press(view.getByLabelText('Send message'));
+    });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend).toHaveBeenCalledWith(
+      {text: 'What causes tides?', type: 'text'},
+      {localChatOnly: true},
+    );
+    expect(view.getByLabelText('Message input').props.value).toBe('');
+  } finally {
+    readDraft.mockReset().mockReturnValue('');
+    saveDraft.mockReset();
+  }
+});

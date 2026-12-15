@@ -33,6 +33,16 @@ it('renders correctly', () => {
   expect(result.queryByTestId('hydration-splash')).toBeNull();
 });
 
+it('opens directly in local chat with no onboarding or extra drawer destinations', () => {
+  const app = render(<App />);
+  expect(app.getByTestId('simple-chat')).toBeTruthy();
+  expect(app.getByLabelText('New chat')).toBeTruthy();
+  expect(app.getByLabelText('Open chat history')).toBeTruthy();
+  expect(app.queryByText('Pals')).toBeNull();
+  expect(app.queryByText('Benchmark')).toBeNull();
+  expect(app.queryByText('Advanced')).toBeNull();
+});
+
 it('renders hydration splash while UIStore is not hydrated', () => {
   __setHydrated(false);
   const result = render(<App />);

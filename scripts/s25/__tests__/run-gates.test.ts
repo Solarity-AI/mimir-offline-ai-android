@@ -200,6 +200,23 @@ describe('run-gates.sh full run', () => {
     expect(env).not.toMatch(/10\.0\.0\.2/);
   }, 300_000);
 
+  it('hashes visible downloads without handing shared paths to mutation gates', () => {
+    const out = path.join(
+      os.tmpdir(),
+      `s25-shared-${process.pid}-${Date.now()}`,
+    );
+    tmpDirs.push(out);
+    const result = run(['--gates', 'models', '--out', out], {
+      env: {FAKE_ADB_VISIBLE: '1'},
+    });
+    expect(result.out).toContain('Overall: PASS');
+    expect(result.code).toBe(0);
+    expect(result.calls).toContain('find /sdcard/Download/Mimir/models/hf');
+    expect(result.calls).not.toMatch(
+      /(?:rm |truncate |cp |dd ).*Download\/Mimir/,
+    );
+  }, 120_000);
+
   it('fails the run when the app crashed natively during the cycles', () => {
     const out = path.join(
       os.tmpdir(),

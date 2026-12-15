@@ -4,6 +4,9 @@ import {AccessibilityInfo} from 'react-native';
 import {toJS} from 'mobx';
 import type {JinjaFormattedChatResult} from 'llama.rn';
 
+import {EXTENDED_UI} from '../config/features';
+import {defaultCompletionParams} from '../utils/completionSettingsVersions';
+import {localChatEngine} from '../services/templates/localChat';
 import {randId} from '../utils';
 import {L10nContext} from '../utils';
 import {
@@ -62,6 +65,7 @@ import {
 } from '../services/talents';
 import type {ToolDefinition} from '../services/talents/types';
 import {
+  replyStops,
   thinkingBudgetForContext,
   withThinkingBudget,
 } from '../services/templates';
@@ -154,7 +158,11 @@ const compactForSend = async ({
       counter,
       summarize: createEngineSummarizer(deps.engine, {
         signal: deps.signal,
-        stop: toJS(model.stopWords),
+        stop: replyStops(
+          toJS(model.stopWords),
+          model.thinkingStartTag,
+          model.thinkingEndTag,
+        ),
         jinja,
       }),
       memory: deps.memory,
@@ -191,6 +199,7 @@ const prepareCompletion = async ({
   l10n,
   currentMessages,
   spoken,
+  localSettings,
   compaction,
 }: {
   imageUris: string[];
@@ -203,11 +212,20 @@ const prepareCompletion = async ({
   l10n: any;
   currentMessages: MessageType.Any[];
   spoken: boolean;
+  localSettings?: CompletionParams;
   compaction?: ContextCompactionDeps;
 }) => {
   const sessionCompletionSettings =
-    await chatSessionStore.getCurrentCompletionSettings();
-  const stopWords = toJS(modelStore.activeModel?.stopWords);
+    localSettings ?? (await chatSessionStore.getCurrentCompletionSettings());
+  const model = modelStore.activeModel;
+  const stopWords =
+    model?.origin === ModelOrigin.REMOTE
+      ? toJS(model.stopWords)
+      : replyStops(
+          toJS(model?.stopWords),
+          model?.thinkingStartTag,
+          model?.thinkingEndTag,
+        );
 
   // Check if we have images and if multimodal is enabled
   const hasImages = imageUris && imageUris.length > 0;
@@ -398,7 +416,14 @@ const prepareCompletion = async ({
     sessionId: chatSessionStore.activeSessionId!,
   };
 
-  return {cleanCompletionParams: budgetedParams, messageInfo};
+  const contextSize = modelStore.activeModelCaps.effectiveContextLength;
+  return {
+    cleanCompletionParams: budgetedParams,
+    messageInfo,
+    room: contextSize
+      ? Math.max(0, contextSize - (compacted?.promptTokens ?? 0))
+      : undefined,
+  };
 };
 
 // Per-run TTS streaming state. The runner emits content/reasoning
@@ -555,6 +580,7 @@ async function applyEventToStore(
     isMultimodalEnabled: boolean;
     tts: TtsRunState;
     stopped: boolean;
+    localChatOnly: boolean;
   },
 ): Promise<void> {
   switch (event.type) {
@@ -714,6 +740,9 @@ async function applyEventToStore(
           '[useChatSession] agent run hit maxTurns; surfacing last available content',
         );
       }
+      if (ctx.localChatOnly) {
+        return;
+      }
       // Fire TTS auto-speak after the final text is observable. Store
       // enforces auto-speak / voice / idempotency gating internally.
       // A stopped run ends on whatever step it reached, often a tool-call
@@ -780,6 +809,8 @@ export type UndoneSend = {
 };
 
 export type SendOptions = {
+  /** Never restore a Pal, tool, remote engine or speech in local chat. */
+  localChatOnly?: boolean;
   /** The message was spoken in voice mode: both rows are marked, and the
    * reply runs with thinking off. */
   spoken?: boolean;
@@ -922,18 +953,43 @@ export const useChatSession = (
     },
   ): Promise<UndoneSend | undefined> => {
     const engine = lease.engine;
+    const localChatOnly = !EXTENDED_UI || !!opts.localChatOnly;
+    if (
+      localChatOnly &&
+      (!modelStore.context ||
+        modelStore.activeRemoteBinding ||
+        modelStore.activeModel?.origin === ModelOrigin.REMOTE)
+    ) {
+      await addSystemMessage(l10n.chat.modelNotLoaded);
+      return;
+    }
     const contextId = modelStore.contextId;
     if (!contextId) {
       await addSystemMessage(l10n.chat.modelNotLoaded);
       return;
     }
 
-    const imageUris = message.imageUris;
+    const imageUris = localChatOnly ? undefined : message.imageUris;
     const hasImages = !!(imageUris && imageUris.length > 0);
 
-    const isMultimodalEnabled = modelStore.activeModelCaps.visionActive;
+    const isMultimodalEnabled =
+      !localChatOnly && modelStore.activeModelCaps.visionActive;
 
-    const currentMessages = toJS(chatSessionStore.currentSessionMessages);
+    const rows = toJS(chatSessionStore.currentSessionMessages);
+    // Keep old tool payloads and thinking in storage only. A new local
+    // question should not replay hidden features or their output.
+    const currentMessages = localChatOnly
+      ? rows.map(row =>
+          row.type === 'assistant_turn'
+            ? {
+                ...row,
+                steps: row.steps
+                  .filter(step => step.content?.trim())
+                  .map(step => ({content: step.content})),
+              }
+            : row,
+        )
+      : rows;
 
     const textMessage: MessageType.Text = {
       author: user,
@@ -947,7 +1003,7 @@ export const useChatSession = (
         conversationId: conversationIdRef.current,
         copyable: true,
         multimodal: hasImages,
-        ...(opts.spoken ? {spoken: true} : {}),
+        ...(!localChatOnly && opts.spoken ? {spoken: true} : {}),
       },
     };
     const wasUntitled =
@@ -965,16 +1021,32 @@ export const useChatSession = (
     const activeSession = chatSessionStore.sessions.find(
       s => s.id === chatSessionStore.activeSessionId,
     );
-    const pal = activeSession?.activePalId
-      ? palStore.pals.find(p => p.id === activeSession.activePalId)
-      : null;
+    const pal =
+      !localChatOnly && activeSession?.activePalId
+        ? palStore.pals.find(p => p.id === activeSession.activePalId)
+        : null;
 
-    const systemMessages = resolveSystemMessages({
-      pal,
-      model: modelStore.activeModel,
-    });
+    const systemMessages = localChatOnly
+      ? []
+      : resolveSystemMessages({
+          pal,
+          model: modelStore.activeModel,
+        });
 
-    const {cleanCompletionParams, messageInfo} = await prepareCompletion({
+    const savedLimit =
+      activeSession?.settingsSource === 'custom'
+        ? activeSession.completionSettings?.n_predict
+        : undefined;
+    const {cleanCompletionParams, messageInfo, room} = await prepareCompletion({
+      // Jinja with no template override selects the loaded GGUF's own
+      // template in llama.rn. Do not inherit an unrelated model's template.
+      localSettings: localChatOnly
+        ? {
+            ...defaultCompletionParams,
+            include_thinking_in_context: false,
+            n_predict: savedLimit && savedLimit > 0 ? savedLimit : -1,
+          }
+        : undefined,
       imageUris: imageUris || [],
       message,
       systemMessages,
@@ -984,7 +1056,7 @@ export const useChatSession = (
       isMultimodalEnabled,
       l10n,
       currentMessages,
-      spoken: !!opts.spoken,
+      spoken: !localChatOnly && !!opts.spoken,
       compaction: {
         memory: compactionMemoryRef.current,
         counter: tokenCounterFor(modelStore.context),
@@ -1015,7 +1087,7 @@ export const useChatSession = (
     const tools =
       (cleanCompletionParams.tools as ToolDefinition[] | undefined) ?? [];
     const tts: TtsRunState = {
-      enabled: ttsStore.streamsReplies,
+      enabled: !localChatOnly && ttsStore.streamsReplies,
       started: false,
       mayEcho: tools.length > 0,
       prevContent: '',
@@ -1032,7 +1104,24 @@ export const useChatSession = (
     // non-null assertion below throws TypeError on every server-mode
     // turn (caught + warned, but noisy).
     const localContext = modelStore.context;
-    if (localContext) {
+    let replyTemplate: JinjaFormattedChatResult | undefined;
+    if (localContext && localChatOnly) {
+      // Ask the same GGUF formatter as completion() which channel opens
+      // the reply. This is needed when a partial parse returns raw text only.
+      try {
+        replyTemplate = await localContext.getFormattedChat(
+          cleanCompletionParams.messages ?? [],
+          undefined,
+          {
+            jinja: true,
+            enable_thinking: cleanCompletionParams.enable_thinking,
+            reasoning_format: 'auto',
+          },
+        );
+      } catch {
+        // Let completion report an actual template error through the usual path.
+      }
+    } else if (localContext) {
       try {
         triggerMarkers = await triggerCacheRef.current.getMarkers(
           String(localContext.id),
@@ -1051,8 +1140,24 @@ export const useChatSession = (
 
     let undone: UndoneSend | undefined;
     try {
+      const activeModel = modelStore.activeModel;
+      const mayThink =
+        !!activeModel?.thinkingStartTag ||
+        resolveReasoningCapability(activeModel, serverStore.remoteReasoning)
+          .isReasoning !== 'no';
       const events = runAgent({
-        engine,
+        engine:
+          localContext &&
+          activeModel?.origin !== ModelOrigin.REMOTE &&
+          tools.length === 0
+            ? localChatEngine(engine, {
+                signal: lease.signal,
+                mayThink,
+                room,
+                template: replyTemplate,
+                tokenizer: localContext,
+              })
+            : engine,
         initialParams: cleanCompletionParams as ApiCompletionParams,
         allowedTalentNames: palTalents,
         talentLookup: name => talentRegistry.get(name),
@@ -1131,6 +1236,7 @@ export const useChatSession = (
           isMultimodalEnabled,
           tts,
           stopped: lease.signal.aborted,
+          localChatOnly,
         });
 
         if (performance.now() - lastYieldTs >= YIELD_INTERVAL_MS) {

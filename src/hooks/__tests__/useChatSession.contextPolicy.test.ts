@@ -38,6 +38,8 @@ const chatRows = (turns: number): MessageType.Any[] =>
     .flat()
     .reverse() as MessageType.Any[];
 
+jest.mock('../../config/features', () => ({EXTENDED_UI: true}));
+
 let rows: MessageType.Any[] = [];
 let calls: any[] = [];
 

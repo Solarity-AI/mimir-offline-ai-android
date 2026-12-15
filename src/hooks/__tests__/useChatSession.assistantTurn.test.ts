@@ -17,6 +17,8 @@ import {talentRegistry} from '../../services/talents';
 import type {MessageType} from '../../utils/types';
 import type {TalentEngine, TalentResult} from '../../services/talents/types';
 
+jest.mock('../../config/features', () => ({EXTENDED_UI: true}));
+
 const mockAssistant = {id: 'h3o3lc5xj'};
 
 beforeEach(() => {

@@ -211,7 +211,7 @@ class DownloadEngine(
         private fun request(offset: Long): Request =
             Request.Builder()
                 .url(row.url)
-                .header("User-Agent", "PocketPal/${BuildConfig.VERSION_NAME} (ai.pocketpal)")
+                .header("User-Agent", "Mimir/${BuildConfig.VERSION_NAME} (com.solarityai.mimir)")
                 .apply {
                     row.authToken?.let { header("Authorization", "Bearer $it") }
                     if (offset > 0) {

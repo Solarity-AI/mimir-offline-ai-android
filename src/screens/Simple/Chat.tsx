@@ -1,0 +1,423 @@
+import React, {useContext, useEffect, useRef, useState} from 'react';
+import {
+  Alert,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import {observer} from 'mobx-react';
+import {useNavigation, type ParamListBase} from '@react-navigation/native';
+import type {DrawerNavigationProp} from '@react-navigation/drawer';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {KeyboardAvoidingView} from 'react-native-keyboard-controller';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+
+import {MicButton} from '../../components/MicButton';
+import {VoiceRecordingBar} from '../../components/VoiceRecordingBar';
+import {useChatSession} from '../../hooks/useChatSession';
+import {useVoiceCapture} from '../../hooks/useVoiceCapture';
+import {
+  asrStore,
+  chatSessionStore,
+  modelStore,
+  NEW_CHAT_DRAFT_KEY,
+} from '../../store';
+import {L10nContext} from '../../utils';
+import {user, assistant} from '../../utils/chat';
+import {ROUTES} from '../../utils/navigationConstants';
+import {ModelOrigin} from '../../utils/types';
+import {openMicSettings} from '../../utils/asrMicPermission';
+
+import {MimirMark, IconAction} from './Controls';
+import {Conversation} from './Conversation';
+import {StartModel} from './Models';
+import {labelFor} from './library';
+import {useSimpleColors} from './theme';
+
+const examples = [
+  {icon: 'weather-night', text: 'Explain how tides work'},
+  {icon: 'map-outline', text: 'Help me plan a day trip'},
+  {icon: 'pencil-outline', text: 'Write a 3-line poem'},
+];
+
+function Welcome({
+  onSend,
+  busy,
+}: {
+  onSend: (text: string) => void;
+  busy: boolean;
+}) {
+  const c = useSimpleColors();
+  return (
+    <ScrollView
+      contentContainerStyle={styles.centered}
+      keyboardShouldPersistTaps="handled">
+      <View style={styles.welcome}>
+        <MimirMark size={64} />
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, {color: c.text}]}>
+          Welcome to Mimir
+        </Text>
+        <View
+          testID="suggested-prompts-row"
+          style={[styles.suggestions, {backgroundColor: c.surface}]}>
+          {examples.map(({icon, text}, index) => (
+            <Pressable
+              key={text}
+              testID={`suggested-prompt-chip-${index}`}
+              onPress={() => onSend(text)}
+              accessibilityRole="button"
+              disabled={busy}
+              style={({pressed}) => [
+                styles.example,
+                {
+                  borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                  borderColor: c.raised,
+                },
+                pressed && {backgroundColor: c.raised},
+              ]}>
+              <Icon name={icon} size={21} color={c.accent} />
+              <Text style={[styles.exampleText, {color: c.text}]}>{text}</Text>
+              <Icon name="arrow-top-right" size={16} color={c.muted} />
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+const Composer = observer(
+  ({
+    busy,
+    send,
+    stop,
+    draftKey,
+  }: {
+    busy: boolean;
+    send: (text: string) => void;
+    stop: () => void;
+    draftKey: string;
+  }) => {
+    const c = useSimpleColors();
+    const l10n = useContext(L10nContext);
+    const draft = chatSessionStore.getDraft(draftKey);
+    const update = (value: string) => {
+      chatSessionStore.saveDraft(draftKey, value);
+    };
+    const voice = useVoiceCapture({
+      onTranscript: text => {
+        const current = chatSessionStore.getDraft(draftKey);
+        update([current, text].filter(Boolean).join(' '));
+      },
+    });
+    const error = asrStore.lastError;
+    useEffect(() => {
+      if (!error) {
+        return;
+      }
+      const messages = {
+        permission_denied: l10n.voiceInput.errorPermissionDenied,
+        permission_blocked: l10n.voiceInput.errorPermissionBlocked,
+        transcribe_failed: l10n.voiceInput.errorTranscribeFailed,
+        not_installed: l10n.voiceInput.errorNotInstalled,
+        insufficient_memory: l10n.voiceInput.errorInsufficientMemory,
+        mic_unavailable: l10n.voiceInput.errorMicUnavailable,
+        transcript_partial: l10n.voiceInput.errorTranscriptPartial,
+      };
+      Alert.alert('Dictation', messages[error], [
+        {text: 'Close', onPress: () => asrStore.resetCapture()},
+        ...(error === 'permission_blocked'
+          ? [
+              {
+                text: 'Open settings',
+                onPress: () => {
+                  asrStore.resetCapture();
+                  openMicSettings();
+                },
+              },
+            ]
+          : []),
+      ]);
+    }, [error, l10n]);
+
+    if (
+      asrStore.captureState === 'recording' ||
+      asrStore.captureState === 'transcribing'
+    ) {
+      return <VoiceRecordingBar onCancel={voice.cancel} onStop={voice.stop} />;
+    }
+    const submit = () => {
+      if (busy || !draft.trim()) {
+        return;
+      }
+      send(draft.trim());
+      update('');
+    };
+
+    return (
+      <View
+        style={[
+          styles.composer,
+          {backgroundColor: c.surface, borderColor: c.raised},
+        ]}>
+        <TextInput
+          accessibilityLabel="Message input"
+          testID="chat-input"
+          multiline
+          placeholder="Message Mimir"
+          placeholderTextColor={c.muted}
+          underlineColorAndroid="transparent"
+          selectionColor={c.accent}
+          value={draft}
+          onChangeText={update}
+          style={[styles.input, {color: c.text}]}
+        />
+        {asrStore.asrAvailable ? (
+          <MicButton onStart={voice.start} style={styles.mic} />
+        ) : (
+          <IconAction
+            name="microphone-outline"
+            label="Dictate message"
+            onPress={() =>
+              Alert.alert(
+                'Offline dictation unavailable',
+                'Type your message, or use the microphone on your keyboard.',
+              )
+            }
+          />
+        )}
+        <IconAction
+          name={busy ? 'stop' : 'arrow-up'}
+          label={busy ? 'Stop response' : 'Send message'}
+          testID={busy ? 'stop-button' : 'send-button'}
+          disabled={!busy && !draft.trim()}
+          filled
+          onPress={busy ? stop : submit}
+        />
+      </View>
+    );
+  },
+);
+
+export const SimpleChat = observer(() => {
+  const navigation = useNavigation<DrawerNavigationProp<ParamListBase>>();
+  const insets = useSafeAreaInsets();
+  const c = useSimpleColors();
+  const current = useRef<{
+    createdAt: number;
+    id: string;
+    sessionId: string;
+  } | null>(null);
+  const {handleSendPress, handleStopPress} = useChatSession(
+    current,
+    user,
+    assistant,
+  );
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const active = modelStore.activeModel;
+  const ready = Boolean(
+    active &&
+      active.origin !== ModelOrigin.REMOTE &&
+      modelStore.engine &&
+      !modelStore.isContextLoading,
+  );
+  const busy =
+    sending || chatSessionStore.isGenerating || chatSessionStore.isStopping;
+  const messages = chatSessionStore.currentSessionMessages.slice();
+  const draftKey = chatSessionStore.activeSessionId ?? NEW_CHAT_DRAFT_KEY;
+
+  const send = async (text: string) => {
+    if (!ready || busy || sendingRef.current || !text.trim()) {
+      return;
+    }
+    sendingRef.current = true;
+    setSending(true);
+    Keyboard.dismiss();
+    const from = chatSessionStore.activeSessionId;
+    try {
+      await handleSendPress({type: 'text', text}, {localChatOnly: true});
+    } catch {
+      chatSessionStore.restoreUnsentText(from, text);
+      Alert.alert(
+        'Message could not be sent',
+        'Try sending your message again.',
+      );
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  };
+
+  const newChat = () => {
+    Keyboard.dismiss();
+    chatSessionStore.clearDraft(NEW_CHAT_DRAFT_KEY);
+    chatSessionStore.resetActiveSession();
+    // resetActiveSession preserves a previous Pal for the legacy interface.
+    chatSessionStore.setActivePal(undefined);
+  };
+
+  const modelName =
+    active && active.origin !== ModelOrigin.REMOTE ? labelFor(active) : 'Mimir';
+  return (
+    <KeyboardAvoidingView
+      testID="simple-chat"
+      behavior="padding"
+      style={[
+        styles.page,
+        {backgroundColor: c.canvas, paddingTop: insets.top},
+      ]}>
+      <View style={[styles.header, {borderColor: c.raised}]}>
+        <IconAction
+          name="menu"
+          label="Open chat history"
+          testID="menu-button"
+          onPress={() => {
+            Keyboard.dismiss();
+            navigation.openDrawer();
+          }}
+        />
+        <Pressable
+          onPress={() => navigation.navigate(ROUTES.MODELS)}
+          accessibilityRole="button"
+          accessibilityLabel={`Switch model, ${modelName}`}
+          testID="switch-model"
+          style={styles.modelAction}>
+          <Text style={[styles.modelName, {color: c.text}]} numberOfLines={1}>
+            {modelName}
+          </Text>
+          <Icon name="chevron-down" size={16} color={c.muted} />
+        </Pressable>
+        <IconAction
+          name="square-edit-outline"
+          label="New chat"
+          testID="new-chat"
+          disabled={busy}
+          onPress={newChat}
+        />
+      </View>
+      <View
+        style={[styles.column, {paddingBottom: Math.max(insets.bottom, 8)}]}>
+        {messages.length ? (
+          <Conversation key={draftKey} messages={messages} generating={busy} />
+        ) : ready ? (
+          <Welcome onSend={send} busy={busy} />
+        ) : null}
+        {ready ? (
+          <>
+            {chatSessionStore.lastCompletionResult?.contextFull && (
+              <Text style={[styles.hint, {color: c.muted}]}>
+                This chat has reached the model’s limit. Start a new chat to
+                continue.
+              </Text>
+            )}
+            <Composer
+              key={draftKey}
+              busy={busy}
+              send={send}
+              stop={handleStopPress}
+              draftKey={draftKey}
+            />
+          </>
+        ) : (
+          <View style={messages.length ? styles.reconnect : styles.setup}>
+            <StartModel />
+          </View>
+        )}
+      </View>
+    </KeyboardAvoidingView>
+  );
+});
+
+const styles = StyleSheet.create({
+  page: {flex: 1},
+  column: {width: '100%', maxWidth: 760, alignSelf: 'center', flex: 1},
+  header: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
+    paddingHorizontal: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  modelAction: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 4,
+  },
+  modelName: {fontSize: 17, fontWeight: '600', flexShrink: 1},
+  centered: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+  },
+  welcome: {
+    width: '100%',
+    maxWidth: 492,
+    alignSelf: 'center',
+    alignItems: 'center',
+  },
+  title: {
+    fontSize: 26,
+    lineHeight: 33,
+    fontWeight: '600',
+    letterSpacing: -0.6,
+    textAlign: 'center',
+    marginTop: 16,
+    marginBottom: 24,
+  },
+  suggestions: {
+    alignSelf: 'stretch',
+    borderRadius: 16,
+    overflow: 'hidden',
+    paddingHorizontal: 16,
+  },
+  example: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+  },
+  exampleText: {flex: 1, fontSize: 16, lineHeight: 23},
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    padding: 4,
+    borderRadius: 28,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginHorizontal: 12,
+    marginBottom: 4,
+  },
+  input: {
+    flex: 1,
+    minHeight: 48,
+    maxHeight: 142,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    fontSize: 17,
+    lineHeight: 23,
+  },
+  mic: {width: 48, height: 48},
+  setup: {flex: 1, justifyContent: 'center'},
+  reconnect: {maxHeight: '55%'},
+  hint: {
+    fontSize: 14,
+    lineHeight: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+});

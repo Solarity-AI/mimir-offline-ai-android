@@ -19,6 +19,8 @@ import {convertToChatMessages} from '../../utils/chat';
 import {RemoteModelRequestWithdrawnError} from '../../utils/errors';
 import type {AgentStep, MessageType} from '../../utils/types';
 
+jest.mock('../../config/features', () => ({EXTENDED_UI: true}));
+
 const mockAssistant = {id: 'assistant'};
 const user = textMessage.author;
 

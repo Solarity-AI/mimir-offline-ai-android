@@ -259,6 +259,11 @@ export function modelByKey(fx: S25Fixtures, key: string): S25Model {
 /** Models the `models` gate provisions: every model a selected gate loads.
  * The download gate's model is included too when its gate is not selected. */
 export function modelsForGates(fx: S25Fixtures, gates: GateId[]): S25Model[] {
+  // A standalone models gate checks the whole supplied fixture. Without
+  // another gate there is no role from which to infer a subset.
+  if (gates.length === 1 && gates[0] === 'models') {
+    return fx.models.slice();
+  }
   const keys: string[] = [];
   const add = (k: string) => {
     if (!keys.includes(k)) {
