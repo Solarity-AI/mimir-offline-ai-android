@@ -1,7 +1,5 @@
 import UIKit
 import Metal
-import RNFBAppCheck
-import FirebaseCore
 import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
@@ -18,12 +16,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     configureGgmlMetal()
-
-    // Initialize Firebase
-    // This is used exclusively for sending model benchmarks (with user consent) to Firebase.
-    // Firebase is used for App Check functionality, allowing unauthenticated users to submit their benchmark data securely.
-    RNFBAppCheckModule.sharedInstance() 
-    FirebaseApp.configure()
 
     let delegate = ReactNativeDelegate()
     let factory = RCTReactNativeFactory(delegate: delegate)
@@ -73,7 +65,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
       return true
     }
 
-    // Handle other URL schemes (e.g., Google Sign-In)
     return false
   }
 
