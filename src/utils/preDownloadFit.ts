@@ -15,6 +15,7 @@ import {Platform} from 'react-native';
 import {
   MemoryPlanInput,
   MemoryVerdict,
+  ANDROID_TYPICAL_AVAILABLE_SHARE,
   deviceWorkingSetReserveBytes,
   memoryBackendFor,
   planLoad,
@@ -72,6 +73,12 @@ export interface PreDownloadFitOptions {
   platformOS?: string;
   /** Whether to include the recommended vision projector size. */
   includeVisionProjector?: boolean;
+  /**
+   * Plan against the memory an Android phone typically has available with the
+   * owner's other apps open, not the whole RAM. Used for the recommended
+   * defaults, so a default is offered only when the live check would load it.
+   */
+  typicalAvailability?: boolean;
 }
 
 // Working-set headroom is shared with `planLoad` via `deviceWorkingSetBudgetBytes`.
@@ -257,6 +264,13 @@ export function evaluatePreDownloadFit(
     repack,
     mmprojBytes: mmprojBytes > 0 ? mmprojBytes : undefined,
     workingSetReserveBytes,
+    // Android keeps the owner's other apps in memory, so a load only ever sees
+    // part of the RAM as available. Plan against that typical share, as the
+    // live check does on the day, instead of the whole RAM.
+    availableBytes:
+      options.typicalAvailability && os === 'android'
+        ? Math.round(deviceMemoryBytes * ANDROID_TYPICAL_AVAILABLE_SHARE)
+        : undefined,
     budgetBytes: deviceMemoryBytes,
   };
 

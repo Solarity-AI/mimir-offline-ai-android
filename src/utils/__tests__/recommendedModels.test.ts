@@ -9,6 +9,8 @@ import {
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const S25_ULTRA_RAM_BYTES = 11_650_000_000;
+// MemTotal read on a Galaxy S25 Ultra (SM-S938U1): 11,379,720 kB.
+const GALAXY_S25_ULTRA_TOTAL_BYTES = 11_379_720 * 1024;
 
 describe('recommendedModels (Small, Medium, Large uncensored defaults)', () => {
   it('defines 3 ordered tiers with Small as default', () => {
@@ -34,8 +36,8 @@ describe('recommendedModels (Small, Medium, Large uncensored defaults)', () => {
     expect(small.sizeBytes).toBeLessThan(1.5e9);
     expect(medium.sizeBytes).toBeGreaterThan(3.0e9);
     expect(medium.sizeBytes).toBeLessThan(5.0e9);
-    expect(large.sizeBytes).toBeGreaterThan(6.5e9);
-    expect(large.sizeBytes).toBeLessThan(8.2e9);
+    expect(large.sizeBytes).toBeGreaterThan(medium.sizeBytes);
+    expect(large.sizeBytes).toBeLessThan(5.0e9);
 
     for (const entry of RECOMMENDED_DEFAULT_MODELS) {
       expect(entry.sha256).toMatch(SHA256_RE);
@@ -56,17 +58,42 @@ describe('recommendedModels (Small, Medium, Large uncensored defaults)', () => {
     }
   });
 
-  it('fits all 3 defaults on a 12 GB Android phone (11.65 GB reported)', () => {
-    for (const entry of RECOMMENDED_DEFAULT_MODELS) {
-      const {hfModel, modelFile} = toRecommendedDownloadPair(entry);
-      const fit = evaluatePreDownloadFit(modelFile, hfModel, {
-        deviceMemoryBytes: S25_ULTRA_RAM_BYTES,
-        platformOS: 'android',
-        includeVisionProjector: false,
-      });
-      expect(fit.canOneTapDownload).toBe(true);
-      expect(fit.kind).toBe('fits');
-    }
+  it('fits all 3 defaults on a 12 GB Android phone (11.38 GB and 11.65 GB reported)', () => {
+    for (const deviceMemoryBytes of [
+      GALAXY_S25_ULTRA_TOTAL_BYTES,
+      S25_ULTRA_RAM_BYTES,
+    ])
+      for (const entry of RECOMMENDED_DEFAULT_MODELS) {
+        const {hfModel, modelFile} = toRecommendedDownloadPair(entry);
+        const fit = evaluatePreDownloadFit(modelFile, hfModel, {
+          deviceMemoryBytes,
+          platformOS: 'android',
+          includeVisionProjector: false,
+          typicalAvailability: true,
+        });
+        expect(fit.canOneTapDownload).toBe(true);
+        expect(fit.kind).toBe('fits');
+      }
+  });
+
+  // #119: the 7.36 GB Large of v0.1.0-mvp.5 passed this check against the whole
+  // RAM, but the phone only ever had 3.4 GB to 5.8 GB available, so the load
+  // was refused or the app was killed. Plan against typical available memory.
+  it('never offers a 7.36 GB model as a default on an 11.38 GB phone', () => {
+    const [, , large] = RECOMMENDED_DEFAULT_MODELS;
+    const {hfModel, modelFile} = toRecommendedDownloadPair({
+      ...large,
+      hfFilename: 'Ornith-1.5-9B-uncensored.Q6_K.gguf',
+      sizeBytes: 7_359_259_808,
+    });
+    const fit = evaluatePreDownloadFit(modelFile, hfModel, {
+      deviceMemoryBytes: GALAXY_S25_ULTRA_TOTAL_BYTES,
+      platformOS: 'android',
+      includeVisionProjector: false,
+      typicalAvailability: true,
+    });
+    expect(fit.kind).toBe('will_not_fit');
+    expect(fit.canOneTapDownload).toBe(false);
   });
 
   it('keeps Small downloadable even on a 3 GB Android phone while rejecting Large', () => {

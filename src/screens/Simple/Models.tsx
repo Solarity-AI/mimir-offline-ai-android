@@ -80,6 +80,7 @@ const fitOfRecommended = (
     deviceMemoryBytes: memory,
     contextInitParams: modelStore.contextInitParams,
     includeVisionProjector: false,
+    typicalAvailability: true,
   });
 
 const RecommendedPicker = observer(

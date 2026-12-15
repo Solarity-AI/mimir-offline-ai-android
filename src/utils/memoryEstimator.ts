@@ -662,6 +662,15 @@ export function deviceWorkingSetReserveBytes(
  */
 export const BACKGROUND_EVICTABLE_SHARE = 0.2;
 
+/**
+ * Share of physical RAM an Android phone typically reports as available while
+ * the owner's other apps stay open. Measured on a 12 GB Galaxy S25 Ultra
+ * (11.38 GB total): 3.4 GB to 4.2 GB available, 30% to 37%. Before a download
+ * the fit check plans against this, so a default that `planLoad` would refuse
+ * on the day is never offered (#119).
+ */
+export const ANDROID_TYPICAL_AVAILABLE_SHARE = 0.35;
+
 export type MemoryBackend = 'cpu' | 'gpu' | 'npu';
 
 /**

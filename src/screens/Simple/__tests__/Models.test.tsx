@@ -102,7 +102,7 @@ it('shows 3 uncensored defaults with Small preselected and opens Small on finish
 it('lets the user switch the selected default to Medium or Large before downloading', async () => {
   const view = render(<StartModel />, options);
   await waitFor(() =>
-    expect(view.getByText(/7\.36 GB · Needs 12 GB RAM · Fits/)).toBeTruthy(),
+    expect(view.getByText(/4\.62 GB · Needs 12 GB RAM · Fits/)).toBeTruthy(),
   );
 
   fireEvent.press(view.getByTestId('recommended-option-large'));
