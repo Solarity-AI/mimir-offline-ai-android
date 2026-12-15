@@ -17,10 +17,15 @@ jest.mock('../chatCompletion', () => ({serveChatCompletion: jest.fn()}));
 
 const serveChat = serveChatCompletion as jest.Mock;
 
+const DEFAULT_API_KEY = 'default-secret';
+
 const raw = ({
   method = 'POST',
   path = '/v1/chat/completions',
-  headers = {host: '127.0.0.1:8080'},
+  headers = {
+    host: '127.0.0.1:8080',
+    authorization: `Bearer ${DEFAULT_API_KEY}`,
+  },
   body = '{"messages":[{"role":"user","content":"hi"}]}',
 }: {
   method?: string;
@@ -79,7 +84,10 @@ const flush = async () => {
 
 const contexts: ConnectionContext[] = [];
 
-const makeContext = (apiKey?: string, webAppsEnabled = false) => {
+const makeContext = (
+  apiKey: string | undefined = DEFAULT_API_KEY,
+  webAppsEnabled = false,
+) => {
   let admitted = 0;
   const ctx: ConnectionContext & {admitted(): number} = {
     openConnections: new Set<OpenConnection>(),
@@ -476,23 +484,38 @@ describe('routing', () => {
     );
   });
 
-  describe('without an API key', () => {
+  describe('without an API key configured', () => {
     it.each(['phone.local:8080', 'pocketpal.lan', undefined])(
-      'serves Host %s',
+      'rejects Host %s with 401 when no bearer token is configured',
       async host => {
-        const {status} = await send(
+        const {status, json} = await send(
           raw({
             method: 'GET',
             path: '/v1/models',
             body: '',
             headers: host ? {host} : {},
           }),
+          makeContext(undefined),
         );
-        expect(status).toBe(200);
+        expect(status).toBe(401);
+        expect(json.error).toEqual({
+          message: 'Missing or wrong API key',
+          type: 'authentication_error',
+          code: 'invalid_api_key',
+        });
       },
     );
 
-    it('answers OPTIONS by its route, with no CORS headers', async () => {
+    it('rejects OPTIONS without Origin with 401 when no bearer token is sent', async () => {
+      const {status, text} = await send(
+        raw({method: 'OPTIONS', headers: {host: '127.0.0.1:8080'}}),
+        makeContext('secret'),
+      );
+      expect(status).toBe(401);
+      expect(text).not.toContain('Access-Control-');
+    });
+
+    it('answers authorized OPTIONS by its route, with no CORS headers', async () => {
       const {status, text} = await send(raw({method: 'OPTIONS'}));
       expect(status).toBe(405);
       expect(text).toContain('Allow: POST\r\n');
@@ -564,8 +587,58 @@ describe('routing', () => {
     });
 
     it('guards /v1/models too', async () => {
-      const {status} = await send(MODELS, keyed());
+      const {status} = await send(
+        raw({
+          method: 'GET',
+          path: '/v1/models',
+          body: '',
+          headers: {host: 'localhost'},
+        }),
+        keyed(),
+      );
       expect(status).toBe(401);
+    });
+
+    it('rejects the old token and accepts the new token after rotation', async () => {
+      let currentKey = 'token-v1';
+      const ctx = makeContext();
+      ctx.getApiKey = () => currentKey;
+
+      const before = await send(
+        raw({
+          method: 'GET',
+          path: '/v1/models',
+          body: '',
+          headers: {host: 'localhost', authorization: 'Bearer token-v1'},
+        }),
+        ctx,
+      );
+      expect(before.status).toBe(200);
+
+      currentKey = 'token-v2';
+
+      const stale = await send(
+        raw({
+          method: 'GET',
+          path: '/v1/models',
+          body: '',
+          headers: {host: 'localhost', authorization: 'Bearer token-v1'},
+        }),
+        ctx,
+      );
+      expect(stale.status).toBe(401);
+      expect(stale.json.error.code).toBe('invalid_api_key');
+
+      const fresh = await send(
+        raw({
+          method: 'GET',
+          path: '/v1/models',
+          body: '',
+          headers: {host: 'localhost', authorization: 'Bearer token-v2'},
+        }),
+        ctx,
+      );
+      expect(fresh.status).toBe(200);
     });
 
     it('serves a key with an inner space', async () => {
@@ -699,14 +772,14 @@ describe('routing', () => {
       },
     );
 
-    describe('web apps on, no key', () => {
-      it('lists models, readable cross-origin', async () => {
+    describe('web apps on, no key configured', () => {
+      it('rejects unkeyed requests with readable 401 cross-origin', async () => {
         const {status, json, text} = await send(
           captured.NO_KEY_MODELS,
           makeContext(undefined, true),
         );
-        expect(status).toBe(200);
-        expect(json.data[0].id).toBe('org/model.gguf');
+        expect(status).toBe(401);
+        expect(json.error.code).toBe('invalid_api_key');
         expect(corsLines(text)).toEqual(['Access-Control-Allow-Origin: *']);
       });
 
@@ -715,12 +788,14 @@ describe('routing', () => {
         'NO_KEY_CHAT_ANY_BEARER',
         'NO_KEY_CHAT_TEXT_PLAIN',
         'SAME_ORIGIN_CHAT',
-      ] as const)('serves %s on a cross-origin channel', async name => {
-        await send(captured[name], makeContext(undefined, true));
-        expect(serveChat).toHaveBeenCalledTimes(1);
-        const [body, channel] = serveChat.mock.calls[0];
-        expect(body.messages).toEqual([{role: 'user', content: 'hi'}]);
-        expect(channel.crossOrigin).toBe(true);
+      ] as const)('rejects %s with 401 when no key is set', async name => {
+        const {status, text} = await send(
+          captured[name],
+          makeContext(undefined, true),
+        );
+        expect(status).toBe(401);
+        expect(corsLines(text)).toEqual(['Access-Control-Allow-Origin: *']);
+        expect(serveChat).not.toHaveBeenCalled();
       });
     });
   });
@@ -733,9 +808,9 @@ describe('routing', () => {
       number,
     ];
     const rows: Row[] = [
-      ['curl, no key', 'CURL_MODELS', undefined, 200],
+      ['curl, no key', 'CURL_MODELS', undefined, 401],
       ['curl, key set, no Bearer', 'CURL_MODELS', 'secret', 401],
-      ['a same-origin GET, no key', 'SAME_ORIGIN_MODELS', undefined, 200],
+      ['a same-origin GET, no key', 'SAME_ORIGIN_MODELS', undefined, 401],
     ];
 
     it.each(
@@ -756,12 +831,12 @@ describe('routing', () => {
     );
 
     it.each([
-      [undefined, 405, false],
+      [undefined, 401, false],
       ['secret', 401, false],
-      [undefined, 405, true],
+      [undefined, 401, true],
       ['secret', 401, true],
     ])(
-      'answers OPTIONS with Access-Control-Request-Method but no Origin by route (key %s)',
+      'answers unauthenticated OPTIONS with Access-Control-Request-Method but no Origin with 401 (key %s)',
       async (apiKey, expected, webAppsEnabled) => {
         const {status, text} = await send(
           raw({
@@ -879,7 +954,7 @@ describe('routing', () => {
         {authorization: 'Bearer secret'},
         403,
       ],
-      ['on, no key', true, undefined, {}, 405],
+      ['on, no key', true, undefined, {}, 401],
       ['on, key set, no Bearer', true, 'secret', {}, 401],
       [
         'on, key set, Bearer',
@@ -904,7 +979,7 @@ describe('routing', () => {
     it.each([
       ['off, no key', false, undefined, 403],
       ['off, key set', false, 'secret', 403],
-      ['on, no key', true, undefined, 200],
+      ['on, no key', true, undefined, 401],
       ['on, key set', true, 'secret', 401],
     ] as const)(
       'routes a GET that carries Access-Control-Request-Method as a request, not a preflight (web apps %s)',
@@ -980,7 +1055,7 @@ describe('routing', () => {
         ['on, key set, no Bearer', true, 'secret', undefined, 401],
         ['on, key set, wrong Bearer', true, 'secret', 'Bearer guess', 401],
         ['on, key set, right Bearer', true, 'secret', 'Bearer secret', 200],
-        ['on, no key', true, undefined, undefined, 200],
+        ['on, no key', true, undefined, undefined, 401],
       ] as const)(
         'answers it by the switch and the key alone (%s)',
         async (_label, webAppsEnabled, apiKey, authorization, expected) => {
@@ -1000,7 +1075,6 @@ describe('routing', () => {
       type State = [string, string | undefined, Record<string, string>];
       type Request = [string, string, string, string, number];
       const states: State[] = [
-        ['no key', undefined, {}],
         ['key set, right Bearer', 'secret', {authorization: 'Bearer secret'}],
       ];
       const requests: Request[] = [
@@ -1138,13 +1212,13 @@ describe('routing', () => {
     [
       'route before method',
       raw({method: 'PUT', path: '/nope'}),
-      undefined,
+      DEFAULT_API_KEY,
       'not_found',
     ],
     [
       'method before the body',
       raw({method: 'GET', body: '{oops'}),
-      undefined,
+      DEFAULT_API_KEY,
       'method_not_allowed',
     ],
   ])('checks %s', async (_name, request, key, expected) => {

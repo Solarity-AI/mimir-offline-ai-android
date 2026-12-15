@@ -253,18 +253,65 @@ export const LocalApiServerCard: React.FC = observer(() => {
                   {store.hasApiKey ? copy.apiKeySet : copy.apiKeyNotSet}
                 </Text>
               </View>
-              <Button
-                testID="local-api-server-key-button"
-                mode="outlined"
-                disabled={!editable}
-                onPress={() =>
-                  store.hasApiKey
-                    ? store.clearApiKey()
-                    : setKeySheetVisible(true)
-                }>
-                {store.hasApiKey ? copy.clearApiKey : copy.setApiKey}
-              </Button>
+              <View style={styles.keySheetActions}>
+                <Button
+                  testID="local-api-server-rotate-key-button"
+                  mode="outlined"
+                  compact
+                  onPress={() => {
+                    store.rotateApiKey();
+                  }}>
+                  {copy.rotateApiKey}
+                </Button>
+                <Button
+                  testID="local-api-server-key-button"
+                  mode="outlined"
+                  compact
+                  disabled={!editable}
+                  onPress={() =>
+                    store.hasApiKey
+                      ? store.clearApiKey()
+                      : setKeySheetVisible(true)
+                  }>
+                  {store.hasApiKey ? copy.clearApiKey : copy.setApiKey}
+                </Button>
+              </View>
             </View>
+
+            {store.revealedApiKey && (
+              <View
+                style={styles.textContainer}
+                testID="local-api-server-revealed-token-box">
+                <Text variant="labelSmall" style={styles.textDescription}>
+                  {copy.apiKeyShownOnce}
+                </Text>
+                <Text
+                  variant="bodyMedium"
+                  selectable
+                  testID="local-api-server-revealed-token"
+                  style={styles.textLabel}>
+                  {store.revealedApiKey}
+                </Text>
+                <View style={styles.keySheetActions}>
+                  <Button
+                    testID="local-api-server-copy-token-button"
+                    mode="outlined"
+                    compact
+                    onPress={() =>
+                      Clipboard.setString(store.revealedApiKey ?? '')
+                    }>
+                    {copy.copyApiKey}
+                  </Button>
+                  <Button
+                    testID="local-api-server-hide-token-button"
+                    mode="text"
+                    compact
+                    onPress={() => store.dismissRevealedApiKey()}>
+                    {copy.hideApiKey}
+                  </Button>
+                </View>
+              </View>
+            )}
           </View>
         </Card.Content>
       </Card>

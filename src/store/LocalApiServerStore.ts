@@ -9,6 +9,7 @@ import {LocalCompletionEngine} from '../api/completionEngines';
 import {
   ConnectionContext,
   ConnectionSocket,
+  generateLocalApiToken,
   handleConnection,
   MAX_ADMITTED_REQUESTS,
   OpenConnection,
@@ -81,6 +82,7 @@ class LocalApiServerStore {
   lanEnabled = false;
   webAppsEnabled = false;
   hasApiKey = false;
+  revealedApiKey: string | undefined = undefined;
   lanAddress: string | undefined = undefined;
 
   private apiKey: string | undefined = undefined;
@@ -184,8 +186,37 @@ class LocalApiServerStore {
     }
     runInAction(() => {
       this.hasApiKey = true;
+      this.revealedApiKey = undefined;
     });
     return true;
+  }
+
+  async rotateApiKey(): Promise<string | undefined> {
+    let nextKey: string;
+    try {
+      nextKey = generateLocalApiToken();
+      if (nextKey === this.apiKey) {
+        nextKey = generateLocalApiToken();
+      }
+      await Keychain.setGenericPassword('apiKey', nextKey, {
+        service: KEYCHAIN_SERVICE,
+      });
+    } catch {
+      console.warn('[LocalApiServerStore] could not rotate the API key');
+      return undefined;
+    }
+    runInAction(() => {
+      if (this.status === 'running' || this.status === 'starting') {
+        this.apiKey = nextKey;
+      }
+      this.hasApiKey = true;
+      this.revealedApiKey = nextKey;
+    });
+    return nextKey;
+  }
+
+  dismissRevealedApiKey(): void {
+    this.revealedApiKey = undefined;
   }
 
   async clearApiKey(): Promise<boolean> {
@@ -200,6 +231,7 @@ class LocalApiServerStore {
     }
     runInAction(() => {
       this.hasApiKey = false;
+      this.revealedApiKey = undefined;
     });
     return true;
   }
@@ -221,7 +253,26 @@ class LocalApiServerStore {
       this.fail(epoch, 'key_unavailable');
       return;
     }
-    const apiKey = keyRead.kind === 'found' ? keyRead.key : undefined;
+    let apiKey: string;
+    let newlyGenerated = false;
+    if (keyRead.kind === 'found') {
+      apiKey = keyRead.key;
+    } else {
+      try {
+        apiKey = generateLocalApiToken();
+        await Keychain.setGenericPassword('apiKey', apiKey, {
+          service: KEYCHAIN_SERVICE,
+        });
+        newlyGenerated = true;
+      } catch {
+        console.warn('[LocalApiServerStore] could not create an API key');
+        this.fail(epoch, 'key_unavailable');
+        return;
+      }
+      if (epoch !== this.epoch) {
+        return;
+      }
+    }
     const lanAddress = this.lanEnabled
       ? await this.readLanAddress()
       : undefined;
@@ -230,7 +281,10 @@ class LocalApiServerStore {
     }
     runInAction(() => {
       this.apiKey = apiKey;
-      this.hasApiKey = apiKey !== undefined;
+      this.hasApiKey = true;
+      if (newlyGenerated) {
+        this.revealedApiKey = apiKey;
+      }
       this.lanAddress = lanAddress;
       this.listen(epoch);
     });

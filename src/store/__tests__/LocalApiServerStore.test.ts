@@ -119,9 +119,10 @@ describe('LocalApiServerStore lifecycle', () => {
     };
   };
 
-  const startWithoutKey = async () => {
+  const startWithAutoKey = async () => {
     getPassword.mockResolvedValueOnce(false);
-    return startRunning();
+    const server = await startRunning();
+    return {server, key: store.revealedApiKey!};
   };
 
   beforeAll(() => {
@@ -327,35 +328,37 @@ describe('LocalApiServerStore lifecycle', () => {
   );
 
   it('serves browser requests by the web apps switch read at start', async () => {
-    const BROWSER_MODELS =
+    const browserModels = (key: string) =>
       'GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n' +
+      `Authorization: Bearer ${key}\r\n` +
       'Origin: https://app.example\r\n\r\n';
 
-    let server = await startWithoutKey();
-    let socket = server.connect();
-    socket.receive(BROWSER_MODELS);
+    let started = await startWithAutoKey();
+    let socket = started.server.connect();
+    socket.receive(browserModels(started.key));
     await flush();
     expect(socket.output).toMatch(/^HTTP\/1\.1 403 /);
     expect(socket.output).toContain('"code":"web_apps_off"');
 
     store.setEnabled(false);
     expect(store.setWebAppsEnabled(true)).toBe(true);
-    server = await startWithoutKey();
-    socket = server.connect();
-    socket.receive(BROWSER_MODELS);
+    started = await startWithAutoKey();
+    socket = started.server.connect();
+    socket.receive(browserModels(started.key));
     await flush();
     expect(socket.output).toMatch(/^HTTP\/1\.1 200 /);
     expect(socket.output).toContain('Access-Control-Allow-Origin: *\r\n');
   });
 
   it('keeps the web apps value its listener started with', async () => {
-    const server = await startWithoutKey();
+    const {server, key} = await startWithAutoKey();
     runInAction(() => {
       store.webAppsEnabled = true;
     });
     const socket = server.connect();
     socket.receive(
       'GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n' +
+        `Authorization: Bearer ${key}\r\n` +
         'Origin: https://app.example\r\n\r\n',
     );
     await flush();
@@ -549,9 +552,9 @@ describe('LocalApiServerStore lifecycle', () => {
 
   it('admits two new requests once two admitted ones have ended', async () => {
     const held = heldContext();
-    const server = await startWithoutKey();
+    const {server, key} = await startWithAutoKey();
     const body = '{"messages":[{"role":"user","content":"hi"}]}';
-    const post = `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+    const post = `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nAuthorization: Bearer ${key}\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
     const [left, served, busy] = [
       server.connect(),
       server.connect(),
@@ -630,21 +633,61 @@ describe('LocalApiServerStore lifecycle', () => {
     expect(store.servedModelId).toBeUndefined();
   });
 
-  it('reads the key again on every start', async () => {
-    getPassword.mockResolvedValueOnce({username: 'apiKey', password: 'k1'});
-    const first = await startRunning();
-    const guarded = first.connect();
-    guarded.receive(MODELS);
-    await flush();
-    expect(guarded.output).toMatch(/^HTTP\/1\.1 401 /);
+  it('generates and enforces a random bearer token when Keychain has none, and supports live rotation', async () => {
+    const {server, key: firstKey} = await startWithAutoKey();
+    expect(firstKey).toMatch(/^mimir_[0-9a-f]{48}$/);
+    expect(store.hasApiKey).toBe(true);
+    expect(store.revealedApiKey).toBe(firstKey);
 
-    store.setEnabled(false);
-    const second = await startWithoutKey();
-    const open = second.connect();
-    open.receive(MODELS);
+    const missing = server.connect();
+    missing.receive(MODELS);
     await flush();
-    expect(open.output).toMatch(/^HTTP\/1\.1 200 /);
-    expect(store.hasApiKey).toBe(false);
+    expect(missing.output).toMatch(/^HTTP\/1\.1 401 /);
+
+    const wrong = server.connect();
+    wrong.receive(
+      MODELS.replace('\r\n\r\n', '\r\nAuthorization: Bearer wrong\r\n\r\n'),
+    );
+    await flush();
+    expect(wrong.output).toMatch(/^HTTP\/1\.1 401 /);
+
+    const valid = server.connect();
+    valid.receive(
+      MODELS.replace(
+        '\r\n\r\n',
+        `\r\nAuthorization: Bearer ${firstKey}\r\n\r\n`,
+      ),
+    );
+    await flush();
+    expect(valid.output).toMatch(/^HTTP\/1\.1 200 /);
+
+    store.dismissRevealedApiKey();
+    expect(store.revealedApiKey).toBeUndefined();
+
+    const rotatedKey = await store.rotateApiKey();
+    expect(rotatedKey).toMatch(/^mimir_[0-9a-f]{48}$/);
+    expect(rotatedKey).not.toBe(firstKey);
+    expect(store.revealedApiKey).toBe(rotatedKey);
+
+    const stale = server.connect();
+    stale.receive(
+      MODELS.replace(
+        '\r\n\r\n',
+        `\r\nAuthorization: Bearer ${firstKey}\r\n\r\n`,
+      ),
+    );
+    await flush();
+    expect(stale.output).toMatch(/^HTTP\/1\.1 401 /);
+
+    const fresh = server.connect();
+    fresh.receive(
+      MODELS.replace(
+        '\r\n\r\n',
+        `\r\nAuthorization: Bearer ${rotatedKey}\r\n\r\n`,
+      ),
+    );
+    await flush();
+    expect(fresh.output).toMatch(/^HTTP\/1\.1 200 /);
   });
 
   it('fails without listening when the Keychain read fails', async () => {
@@ -662,7 +705,7 @@ describe('LocalApiServerStore lifecycle', () => {
     expect(store.hasApiKey).toBe(true);
   });
 
-  it('starts open after a failed read once the key is cleared', async () => {
+  it('auto-generates a new key on start after a failed read once cleared', async () => {
     getPassword.mockRejectedValueOnce(new Error('locked'));
     store.setEnabled(true);
     await flush();
@@ -670,9 +713,10 @@ describe('LocalApiServerStore lifecycle', () => {
 
     store.setEnabled(false);
     await expect(store.clearApiKey()).resolves.toBe(true);
-    await startWithoutKey();
+    const {key} = await startWithAutoKey();
     expect(store.status).toBe('running');
-    expect(store.hasApiKey).toBe(false);
+    expect(store.hasApiKey).toBe(true);
+    expect(key).toMatch(/^mimir_[0-9a-f]{48}$/);
   });
 
   it('reports a failed Keychain write or removal and keeps hasApiKey', async () => {

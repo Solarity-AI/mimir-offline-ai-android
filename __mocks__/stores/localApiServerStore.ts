@@ -16,6 +16,7 @@ class MockLocalApiServerStore {
   lanEnabled = false;
   webAppsEnabled = false;
   hasApiKey = false;
+  revealedApiKey: string | undefined = undefined;
   lanAddress: string | undefined = undefined;
   baseUrl: string | undefined = undefined;
   servedModelId: string | undefined = undefined;
@@ -49,12 +50,27 @@ class MockLocalApiServerStore {
   setApiKey = jest.fn(async () => {
     runInAction(() => {
       this.hasApiKey = true;
+      this.revealedApiKey = undefined;
     });
     return true;
+  });
+  rotateApiKey = jest.fn(async () => {
+    const token = 'mimir_rotated_test_token';
+    runInAction(() => {
+      this.hasApiKey = true;
+      this.revealedApiKey = token;
+    });
+    return token;
+  });
+  dismissRevealedApiKey = jest.fn(() => {
+    runInAction(() => {
+      this.revealedApiKey = undefined;
+    });
   });
   clearApiKey = jest.fn(async () => {
     runInAction(() => {
       this.hasApiKey = false;
+      this.revealedApiKey = undefined;
     });
     return true;
   });
@@ -68,6 +84,8 @@ class MockLocalApiServerStore {
       setLanEnabled: false,
       setWebAppsEnabled: false,
       setApiKey: false,
+      rotateApiKey: false,
+      dismissRevealedApiKey: false,
       clearApiKey: false,
       start: false,
       stop: false,

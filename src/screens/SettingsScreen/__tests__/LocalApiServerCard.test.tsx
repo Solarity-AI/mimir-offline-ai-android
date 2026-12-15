@@ -50,6 +50,7 @@ describe('LocalApiServerCard', () => {
       lanEnabled: false,
       webAppsEnabled: false,
       hasApiKey: false,
+      revealedApiKey: undefined,
       lanAddress: undefined,
       baseUrl: undefined,
       servedModelId: undefined,
@@ -148,11 +149,36 @@ describe('LocalApiServerCard', () => {
     expect(queryByText('Not on Wi-Fi, so no network URL is shown.')).toBeNull();
   });
 
-  it('says any app can use a server without a key', () => {
+  it('explains that a random bearer token is created when none is set', () => {
     const {getByText} = render(<LocalApiServerCard />);
     expect(
-      getByText('No key: any app that can reach the server can use it.'),
+      getByText(
+        'A random bearer token is created automatically when the server starts.',
+      ),
     ).toBeTruthy();
+  });
+
+  it('rotates, reveals once, copies and hides the bearer token', async () => {
+    const {getByTestId, queryByTestId} = render(<LocalApiServerCard />);
+    expect(queryByTestId('local-api-server-revealed-token-box')).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(getByTestId('local-api-server-rotate-key-button'));
+    });
+
+    expect(store.rotateApiKey).toHaveBeenCalledTimes(1);
+    expect(getByTestId('local-api-server-revealed-token').props.children).toBe(
+      'mimir_rotated_test_token',
+    );
+
+    fireEvent.press(getByTestId('local-api-server-copy-token-button'));
+    expect(Clipboard.setString).toHaveBeenCalledWith(
+      'mimir_rotated_test_token',
+    );
+
+    fireEvent.press(getByTestId('local-api-server-hide-token-button'));
+    expect(store.dismissRevealedApiKey).toHaveBeenCalledTimes(1);
+    expect(queryByTestId('local-api-server-revealed-token-box')).toBeNull();
   });
 
   it.each([
