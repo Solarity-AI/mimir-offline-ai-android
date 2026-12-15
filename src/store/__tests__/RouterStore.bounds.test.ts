@@ -61,12 +61,10 @@ const flush = async () => {
   }
 };
 
-/** Advance the clock one tick at a time, letting promises settle between. */
+/** Advance fake timers across the window, flushing microtasks after each timer. */
 const elapse = async (ms: number) => {
-  for (let left = ms; left > 0; left -= 1000) {
-    jest.advanceTimersByTime(Math.min(1000, left));
-    await flush();
-  }
+  await jest.advanceTimersByTimeAsync(ms);
+  await flush();
 };
 
 interface FakeStream {
@@ -368,6 +366,33 @@ describe('backgrounding', () => {
     await elapse(5000);
 
     expect(store.owns(record)).toBe(true);
+  });
+
+  it('advances long background and load windows without spinning setImmediate turns', async () => {
+    mockedFetch.mockImplementation(async () =>
+      list(rows({[ALPHA]: 'loading'})),
+    );
+    const waiting = store.ensureLoaded(serverId, ALPHA);
+    await flush();
+    streams[0].closed = true;
+    streams[0].handlers.onEnd();
+
+    const immediateSpy = jest.spyOn(global, 'setImmediate');
+    try {
+      runInAction(() => {
+        serverStore.appActive = false;
+      });
+      await elapse(ROUTER_LOAD_MAX_MS * 2);
+      runInAction(() => {
+        serverStore.appActive = true;
+      });
+      await elapse(ROUTER_LOAD_MAX_MS);
+
+      await expect(waiting).resolves.toBe('failed');
+      expect(immediateSpy.mock.calls.length).toBeLessThan(100);
+    } finally {
+      immediateSpy.mockRestore();
+    }
   });
 
   it('reopens a stream that ended on its own once the app returns', async () => {
