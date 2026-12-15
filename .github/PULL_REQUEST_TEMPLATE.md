@@ -1,21 +1,15 @@
-## Description
+## What
 
-Provide a brief description of the changes made and the issue(s) this resolves.
+What changed and why, in 1–3 sentences.
 
-Fixes # (issue number)
+Fixes #
 
-## Platform Affected
+## How it was tested
 
-- [ ] iOS
-- [ ] Android
+- Commands run and their counts (lint, typecheck, Jest, Gradle).
 
-## Evidence
+- Device: the Galaxy S25 gate report for `needs-device: s25` issues, or "device gate not run" with the reason.
 
-How you verified the change on a device, simulator or emulator. For visible UI changes, attach screenshots or a recording (here or in a PR comment). Write "N/A" with a reason for changes with no runtime effect (docs, CI, tests only).
+## Risk
 
-## Checklist
-
-- [ ] I have tested this change on:
-  - [ ] iOS Simulator/Device
-  - [ ] Android Emulator/Device
-- [ ] Lint, type check and unit tests pass locally.
+Low, medium or high, with 1 reason.
