@@ -117,9 +117,21 @@ export function createErrorState(
   let message = l10nObject.errors.unexpectedError;
   let recoverable = true;
   let errorService = service;
+  let errorMetadata = metadata;
+
+  const isExpiredText = (text: unknown): boolean =>
+    typeof text === 'string' && /\b(expired|revoked)\b/i.test(text);
 
   if (axios.isAxiosError(error)) {
     const statusCode = error.response?.status;
+    const responseBody = error.response?.data as
+      | {error?: string; message?: string}
+      | string
+      | undefined;
+    const responseText =
+      typeof responseBody === 'string'
+        ? responseBody
+        : (responseBody?.error ?? responseBody?.message ?? '');
 
     // Check URL to determine service if not explicitly provided
     if (!errorService) {
@@ -135,11 +147,18 @@ export function createErrorState(
 
     if (statusCode === 401) {
       code = 'authentication';
+      const tokenExpired =
+        isExpiredText(responseText) || isExpiredText(error.message);
+      if (tokenExpired) {
+        errorMetadata = {...errorMetadata, httpStatus: 401, tokenExpired: true};
+      }
       message =
         errorService === 'huggingface'
-          ? context === 'search'
-            ? l10nObject.errors.hfAuthenticationErrorSearch
-            : l10nObject.errors.hfAuthenticationError
+          ? tokenExpired && l10nObject.errors.hfExpiredTokenError
+            ? l10nObject.errors.hfExpiredTokenError
+            : context === 'search'
+              ? l10nObject.errors.hfAuthenticationErrorSearch
+              : l10nObject.errors.hfAuthenticationError
           : l10nObject.errors.authenticationError;
     } else if (statusCode === 403) {
       code = 'authorization';
@@ -186,9 +205,19 @@ export function createErrorState(
 
         if (statusCode === 401) {
           code = 'authentication';
+          const tokenExpired = isExpiredText(error.message);
+          if (tokenExpired) {
+            errorMetadata = {
+              ...errorMetadata,
+              httpStatus: 401,
+              tokenExpired: true,
+            };
+          }
           message =
             errorService === 'huggingface'
-              ? l10nObject.errors.hfAuthenticationError
+              ? tokenExpired && l10nObject.errors.hfExpiredTokenError
+                ? l10nObject.errors.hfExpiredTokenError
+                : l10nObject.errors.hfAuthenticationError
               : l10nObject.errors.authenticationError;
         } else if (statusCode === 403) {
           code = 'authorization';
@@ -206,6 +235,16 @@ export function createErrorState(
           // Other status codes (400, 404, etc.) - preserve the original message
           message = error.message;
         }
+      } else if (
+        errorService === 'huggingface' &&
+        isExpiredText(error.message) &&
+        /token/i.test(error.message)
+      ) {
+        code = 'authentication';
+        errorMetadata = {...errorMetadata, httpStatus: 401, tokenExpired: true};
+        message =
+          l10nObject.errors.hfExpiredTokenError ??
+          l10nObject.errors.hfAuthenticationError;
       } else if (
         error.message.includes('storage') ||
         error.message.includes('space')
@@ -243,7 +282,7 @@ export function createErrorState(
     context,
     recoverable,
     severity,
-    metadata,
+    metadata: errorMetadata,
   };
 }
 

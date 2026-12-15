@@ -20,6 +20,7 @@ import {ModelFolderCard} from './ModelFolderCard';
 import {
   DownloadErrorDialog,
   ErrorSnackbar,
+  HFTokenSheet,
   ModelSettingsSheet,
   RemoteModelSheet,
   ServerDetailsSheet,
@@ -44,6 +45,7 @@ export const ModelsScreen: React.FC = observer(() => {
   const [isCopyingModel, setIsCopyingModel] = useState(false);
   const [selectedModel, setSelectedModel] = useState<Model | undefined>();
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [hfTokenSheetVisible, setHfTokenSheetVisible] = useState(false);
 
   // Centralized error state tracking - derive directly from MobX stores
   const [activeError, setActiveError] = useState<ErrorState | null>(null);
@@ -383,6 +385,10 @@ export const ModelsScreen: React.FC = observer(() => {
           error={activeError}
           onDismiss={handleDismissError}
           onRetry={handleRetryAction}
+          onSettings={() => {
+            handleDismissError();
+            setHfTokenSheetVisible(true);
+          }}
         />
       )}
 
@@ -422,6 +428,10 @@ export const ModelsScreen: React.FC = observer(() => {
                 )
               : undefined
           }
+          onGoToSettings={() => {
+            modelStore.clearDownloadError();
+            setHfTokenSheetVisible(true);
+          }}
           onTryAgain={modelStore.retryDownload}
         />
       </Portal>
@@ -429,6 +439,10 @@ export const ModelsScreen: React.FC = observer(() => {
       <HFModelSearch
         visible={hfSearchVisible}
         onDismiss={() => setHFSearchVisible(false)}
+      />
+      <HFTokenSheet
+        isVisible={hfTokenSheetVisible}
+        onDismiss={() => setHfTokenSheetVisible(false)}
       />
       <Snackbar
         testID="copy-model-snackbar"

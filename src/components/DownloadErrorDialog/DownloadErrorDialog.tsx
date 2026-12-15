@@ -8,6 +8,7 @@ import {useTheme} from '../../hooks';
 import {L10nContext} from '../../utils';
 import {t} from '../../locales';
 import {ErrorState} from '../../utils/errors';
+import {classifyHfAccessError, HF_TOKENS_URL} from '../../utils/hfErrors';
 import {createStyles} from './styles';
 import {CheckCircleIcon} from '../../assets/icons';
 import {hfStore} from '../../store';
@@ -37,58 +38,28 @@ export const DownloadErrorDialog: React.FC<DownloadErrorDialogProps> = ({
   const l10n = React.useContext(L10nContext);
   const alerts = l10n.components.downloadErrorDialog;
 
-  // Check if this is the case where token exists but is disabled
-  const isTokenDisabledWhenAuthError =
-    error?.code === 'authentication' &&
-    hfStore.isTokenPresent &&
-    !hfStore.useHfToken;
+  const guidance = classifyHfAccessError(error, {
+    hasToken: hfStore.isTokenPresent,
+    tokenEnabled: hfStore.useHfToken,
+    model,
+    modelId: error?.metadata?.modelId,
+  });
 
-  const isTokenPresentWhenAuthError =
-    error?.code === 'authentication' &&
-    hfStore.isTokenPresent &&
-    hfStore.useHfToken;
-
+  const isTokenDisabledWhenAuthError = guidance.kind === 'tokenDisabled';
+  const isTokenPresentWhenAuthError = guidance.kind === 'expiredToken';
   const notEnoughSpace = error?.code === 'storage';
 
-  const getErrorType = ():
-    | 'unauthorized'
-    | 'forbidden'
-    | 'noToken'
-    | 'other' => {
-    if (!error) {
-      return 'other';
-    }
-
-    if (error.code === 'authentication') {
-      if (error.message?.includes('Token is missing')) {
-        return 'noToken';
-      }
-      return 'unauthorized';
-    } else if (error.code === 'authorization') {
-      return 'forbidden';
-    } else if (error.code === 'server') {
-      return 'forbidden';
-    }
-    return 'other';
-  };
-
-  const errorType = getErrorType();
+  const errorType = guidance.kind;
 
   const getDialogTitle = () => {
-    if (isTokenDisabledWhenAuthError) {
-      return alerts.tokenDisabledTitle;
-    }
-
-    if (isTokenPresentWhenAuthError) {
-      return alerts.unauthorizedTitle;
-    }
-
     switch (errorType) {
-      case 'unauthorized':
+      case 'tokenDisabled':
+        return alerts.tokenDisabledTitle;
+      case 'expiredToken':
         return alerts.unauthorizedTitle;
       case 'forbidden':
         return alerts.forbiddenTitle;
-      case 'noToken':
+      case 'missingToken':
         return alerts.getTokenTitle;
       default:
         return alerts.downloadFailedTitle;
@@ -96,20 +67,14 @@ export const DownloadErrorDialog: React.FC<DownloadErrorDialogProps> = ({
   };
 
   const getDialogMessage = () => {
-    if (isTokenDisabledWhenAuthError) {
-      return alerts.tokenDisabledMessage;
-    }
-
-    if (isTokenPresentWhenAuthError) {
-      return alerts.unauthorizedMessage;
-    }
-
     switch (errorType) {
-      case 'unauthorized':
+      case 'tokenDisabled':
+        return alerts.tokenDisabledMessage;
+      case 'expiredToken':
         return alerts.unauthorizedMessage;
       case 'forbidden':
         return alerts.forbiddenMessage;
-      case 'noToken':
+      case 'missingToken':
         return alerts.getTokenMessage;
       default:
         return !error?.message
@@ -119,18 +84,12 @@ export const DownloadErrorDialog: React.FC<DownloadErrorDialogProps> = ({
   };
 
   const getSteps = () => {
-    if (isTokenDisabledWhenAuthError) {
-      return [];
-    }
-
-    if (isTokenPresentWhenAuthError) {
-      return [];
-    }
-
     switch (errorType) {
+      case 'expiredToken':
+        return alerts.unauthorizedSteps;
       case 'forbidden':
         return alerts.forbiddenSteps;
-      case 'noToken':
+      case 'missingToken':
         return alerts.getTokenSteps;
       default:
         return [];
@@ -148,15 +107,30 @@ export const DownloadErrorDialog: React.FC<DownloadErrorDialogProps> = ({
     const actions: DialogAction[] = [];
 
     if (
-      model?.hfUrl &&
+      (errorType === 'expiredToken' || errorType === 'missingToken') &&
+      guidance.tokenPageUrl
+    ) {
+      const tokenUrl = guidance.tokenPageUrl;
+      actions.push({
+        label: alerts.openTokenPage,
+        onPress: () => {
+          Linking.openURL(tokenUrl || HF_TOKENS_URL);
+        },
+        mode: 'text' as const,
+      });
+    }
+
+    if (
+      guidance.modelPageUrl &&
       !isTokenDisabledWhenAuthError &&
       !notEnoughSpace &&
       error?.code !== 'systemStop'
     ) {
+      const modelUrl = guidance.modelPageUrl;
       actions.push({
         label: alerts.viewOnHuggingFace,
         onPress: () => {
-          Linking.openURL(model.hfUrl);
+          Linking.openURL(modelUrl);
         },
         mode: 'text' as const,
       });
@@ -183,7 +157,7 @@ export const DownloadErrorDialog: React.FC<DownloadErrorDialogProps> = ({
         mode: 'contained' as const,
       });
     } else if (
-      ['unauthorized', 'forbidden', 'noToken'].includes(errorType) &&
+      ['expiredToken', 'forbidden', 'missingToken'].includes(errorType) &&
       onGoToSettings
     ) {
       actions.push({

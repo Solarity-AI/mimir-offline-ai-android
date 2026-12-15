@@ -894,6 +894,12 @@
       "downloadFailedMessage": "Failed to download model: {{message}}",
       "unauthorizedTitle": "Authentication Failed",
       "unauthorizedMessage": "Your Hugging Face token appears to be invalid or expired. Please update your token in the settings.",
+      "unauthorizedSteps": [
+        "Open Hugging Face Settings > Access Tokens",
+        "Create a new token with \"read\" access or check if yours expired",
+        "Paste the updated token in Mimir Settings and try again"
+      ],
+      "openTokenPage": "Open HF Tokens ↗",
       "forbiddenTitle": "Access Denied",
       "forbiddenMessage": "You do not have permission to access this model. Please ensure:",
       "forbiddenSteps": [
@@ -1586,6 +1592,7 @@
     "unexpectedError": "An unexpected error occurred",
     "hfAuthenticationError": "Hugging Face authentication error: Token is missing or invalid",
     "hfAuthenticationErrorSearch": "Hugging Face authentication error: Invalid token",
+    "hfExpiredTokenError": "Hugging Face token expired or invalid. Create a new Read token at huggingface.co/settings/tokens and update it in Settings.",
     "authenticationError": "Authentication error: Token is missing or invalid",
     "hfAuthorizationError": "Hugging Face authorization error: No permission to access this resource",
     "authorizationError": "Authorization error: No permission to access this resource",

@@ -1,5 +1,5 @@
 import React, {useState, useContext, useCallback, useRef} from 'react';
-import {TouchableOpacity, View} from 'react-native';
+import {Linking, TouchableOpacity, View} from 'react-native';
 
 import {observer} from 'mobx-react';
 import {Text, Chip, Button} from 'react-native-paper';
@@ -20,6 +20,7 @@ import {createStyles} from './styles';
 import {hfStore} from '../../../../store';
 
 import {HuggingFaceModel} from '../../../../utils/types';
+import {HF_TOKENS_URL} from '../../../../utils/hfErrors';
 import {
   extractHFModelTitle,
   formatNumber,
@@ -168,6 +169,17 @@ export const SearchView = observer(
                   hfStore.fetchModels();
                 }}>
                 {l10n.components.hfTokenSheet.disableAndRetry}
+              </Button>
+            )}
+            {(hfStore.error.code === 'authentication' ||
+              hfStore.error.code === 'authorization') && (
+              <Button
+                mode="text"
+                style={styles.disableTokenButton}
+                onPress={() => {
+                  Linking.openURL(HF_TOKENS_URL);
+                }}>
+                {l10n.components.downloadErrorDialog.openTokenPage}
               </Button>
             )}
           </View>
