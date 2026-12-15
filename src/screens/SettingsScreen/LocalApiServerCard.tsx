@@ -202,8 +202,15 @@ export const LocalApiServerCard: React.FC = observer(() => {
                   {copy.lan}
                 </Text>
                 {store.lanEnabled && (
-                  <Text variant="labelSmall" style={styles.textDescription}>
-                    {copy.lanWarning}
+                  <Text
+                    variant="labelSmall"
+                    style={styles.textDescription}
+                    testID="local-api-server-lan-warning">
+                    {store.lanAddress
+                      ? t(copy.lanWarningWithAddress, {
+                          address: `${store.lanAddress}:${store.port}`,
+                        })
+                      : copy.lanWarning}
                   </Text>
                 )}
               </View>

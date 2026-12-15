@@ -128,13 +128,13 @@ describe('LocalApiServerCard', () => {
     );
     expect(
       getByText(
-        'The server is reachable on every network this phone is on: Wi-Fi, mobile data, hotspot and VPN. Set an API key to limit who can use it.',
+        'Other devices on your Wi-Fi network can reach this server when connected. Only turn this on over trusted Wi-Fi.',
       ),
     ).toBeTruthy();
     expect(getByText('Not on Wi-Fi, so no network URL is shown.')).toBeTruthy();
   });
 
-  it('shows the Wi-Fi URL without the not-on-Wi-Fi note when an address is known', () => {
+  it('shows the Wi-Fi URL and LAN warning with the address when an address is known', () => {
     setState({
       enabled: true,
       status: 'running',
@@ -145,6 +145,9 @@ describe('LocalApiServerCard', () => {
     const {getByTestId, queryByText} = render(<LocalApiServerCard />);
     expect(getByTestId('local-api-server-url').props.children).toBe(
       'http://192.168.1.23:8080/v1',
+    );
+    expect(getByTestId('local-api-server-lan-warning').props.children).toBe(
+      'Other devices on your Wi-Fi network can reach this server at 192.168.1.23:8080. Only turn this on over trusted Wi-Fi.',
     );
     expect(queryByText('Not on Wi-Fi, so no network URL is shown.')).toBeNull();
   });

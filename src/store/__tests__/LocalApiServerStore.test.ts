@@ -176,20 +176,47 @@ describe('LocalApiServerStore lifecycle', () => {
     expect(server.options.allowHalfOpen).toBe(true);
   });
 
-  it('binds all interfaces with LAN on and shows the Wi-Fi address', async () => {
+  it('binds the Wi-Fi address (not 0.0.0.0) with LAN on and shows the Wi-Fi URL', async () => {
     store.setLanEnabled(true);
     store.setPort(9090);
     const server = await startRunning();
-    expect(server.listen).toHaveBeenCalledWith({port: 9090, host: '0.0.0.0'});
+    expect(server.listen).toHaveBeenCalledWith({
+      port: 9090,
+      host: '192.168.1.23',
+    });
+    expect(store.bindHost).toBe('192.168.1.23');
     expect(store.baseUrl).toBe('http://192.168.1.23:9090/v1');
   });
 
-  it('falls back to the loopback URL when not on Wi-Fi', async () => {
+  it('binds loopback when LAN is on but not on Wi-Fi', async () => {
     store.setLanEnabled(true);
     getWifiIPv4.mockResolvedValueOnce(null);
-    await startRunning();
+    const server = await startRunning();
+    expect(server.listen).toHaveBeenCalledWith({
+      port: 8080,
+      host: '127.0.0.1',
+    });
     expect(store.lanAddress).toBeUndefined();
     expect(store.baseUrl).toBe('http://127.0.0.1:8080/v1');
+  });
+
+  it('combines LAN Wi-Fi binding with the Allow web apps CORS switch', async () => {
+    store.setLanEnabled(true);
+    store.setWebAppsEnabled(true);
+    const {server, key} = await startWithAutoKey();
+    expect(server.listen).toHaveBeenCalledWith({
+      port: 8080,
+      host: '192.168.1.23',
+    });
+    const socket = server.connect();
+    socket.receive(
+      'GET /v1/models HTTP/1.1\r\nHost: 192.168.1.23:8080\r\n' +
+        `Authorization: Bearer ${key}\r\n` +
+        'Origin: https://app.example\r\n\r\n',
+    );
+    await flush();
+    expect(socket.output).toMatch(/^HTTP\/1\.1 200 /);
+    expect(socket.output).toContain('Access-Control-Allow-Origin: *\r\n');
   });
 
   it.each([
