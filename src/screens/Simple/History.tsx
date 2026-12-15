@@ -1,0 +1,257 @@
+import React, {useRef, useState} from 'react';
+import {
+  Alert,
+  FlatList,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import {observer} from 'mobx-react';
+import type {DrawerContentComponentProps} from '@react-navigation/drawer';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+
+import {RenameModal} from '../../components/RenameModal';
+import {
+  chatSessionStore,
+  NEW_SESSION_TITLE,
+  type SessionMetaData,
+} from '../../store';
+import {ROUTES} from '../../utils/navigationConstants';
+
+import {IconAction, MimirMark} from './Controls';
+import {useSimpleColors} from './theme';
+
+function titleOf(session: SessionMetaData) {
+  return session.title && session.title !== NEW_SESSION_TITLE
+    ? session.title
+    : 'Untitled chat';
+}
+
+export const SimpleHistory = observer(
+  ({navigation}: DrawerContentComponentProps) => {
+    const c = useSimpleColors();
+    const insets = useSafeAreaInsets();
+    const {width} = useWindowDimensions();
+    const [query, setQuery] = useState('');
+    const [renaming, setRenaming] = useState<SessionMetaData | null>(null);
+    const opening = useRef(false);
+    const normalized = query.trim().toLocaleLowerCase();
+    const sessions = chatSessionStore.sessions
+      .filter(session =>
+        titleOf(session).toLocaleLowerCase().includes(normalized),
+      )
+      .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+
+    const navigate = (route: string) => {
+      Keyboard.dismiss();
+      navigation.navigate(route);
+      navigation.closeDrawer();
+    };
+    const open = async (session: SessionMetaData) => {
+      if (opening.current) {
+        return;
+      }
+      opening.current = true;
+      try {
+        await chatSessionStore.setActiveSession(session.id);
+        navigate(ROUTES.CHAT);
+      } finally {
+        opening.current = false;
+      }
+    };
+
+    const manage = (session: SessionMetaData) => {
+      const name = titleOf(session);
+      const confirmDelete = () =>
+        Alert.alert(
+          'Delete chat?',
+          `“${name}” and its messages will be deleted from this phone.`,
+          [
+            {text: 'Cancel', style: 'cancel'},
+            {
+              text: 'Delete',
+              style: 'destructive',
+              onPress: () => chatSessionStore.deleteSession(session.id),
+            },
+          ],
+        );
+      Alert.alert(name, undefined, [
+        {text: 'Cancel', style: 'cancel'},
+        {text: 'Rename', onPress: () => setRenaming(session)},
+        {text: 'Delete', style: 'destructive', onPress: confirmDelete},
+      ]);
+    };
+
+    return (
+      <View
+        testID="simple-history"
+        style={[
+          styles.drawer,
+          {
+            backgroundColor: c.surface,
+            paddingTop: insets.top + 16,
+            paddingBottom: Math.max(12, insets.bottom),
+          },
+        ]}>
+        <View style={styles.brand}>
+          <MimirMark size={34} />
+          <Text style={[styles.brandName, {color: c.text}]}>Mimir</Text>
+        </View>
+        <Text
+          accessibilityRole="header"
+          style={[styles.heading, {color: c.text}]}>
+          Chat history
+        </Text>
+        <View style={[styles.search, {backgroundColor: c.canvas}]}>
+          <Icon name="magnify" color={c.muted} size={21} />
+          <TextInput
+            accessibilityLabel="Search chats"
+            placeholder="Search chats"
+            placeholderTextColor={c.muted}
+            underlineColorAndroid="transparent"
+            selectionColor={c.accent}
+            autoCorrect={false}
+            value={query}
+            onChangeText={setQuery}
+            returnKeyType="search"
+            style={[styles.searchInput, {color: c.text}]}
+          />
+        </View>
+        <FlatList
+          data={sessions}
+          keyExtractor={item => item.id}
+          style={width >= 1440 ? styles.wideList : styles.list}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.listContent}
+          extraData={chatSessionStore.activeSessionId}
+          ListEmptyComponent={
+            <Text style={[styles.empty, {color: c.muted}]}>
+              {normalized
+                ? 'No chats found'
+                : 'Your conversations will appear here.'}
+            </Text>
+          }
+          renderItem={({item}) => {
+            const selected = chatSessionStore.activeSessionId === item.id;
+            const title = titleOf(item);
+            return (
+              <View
+                style={[styles.row, selected && {backgroundColor: c.raised}]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={title}
+                  accessibilityState={{selected}}
+                  onPress={() => open(item)}
+                  onLongPress={() => manage(item)}
+                  style={styles.sessionButton}>
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.rowTitle, {color: c.text}]}>
+                    {title}
+                  </Text>
+                </Pressable>
+                <IconAction
+                  name="dots-horizontal"
+                  label={`Manage ${title}`}
+                  onPress={() => manage(item)}
+                />
+              </View>
+            );
+          }}
+        />
+        <View style={[styles.links, {borderColor: c.raised}]}>
+          {[
+            {name: ROUTES.MODELS, icon: 'layers-outline'},
+            {name: ROUTES.SETTINGS, icon: 'cog-outline'},
+          ].map(link => (
+            <Pressable
+              key={link.name}
+              testID={`drawer-item-${link.name.toLowerCase()}`}
+              onPress={() => navigate(link.name)}
+              accessibilityRole="button"
+              style={({pressed}) => [
+                styles.link,
+                pressed && {backgroundColor: c.raised},
+              ]}>
+              <Icon name={link.icon} color={c.muted} size={22} />
+              <Text style={[styles.linkText, {color: c.text}]}>
+                {link.name}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {renaming && (
+          <RenameModal
+            visible
+            session={renaming}
+            onClose={() => setRenaming(null)}
+          />
+        )}
+      </View>
+    );
+  },
+);
+
+const styles = StyleSheet.create({
+  drawer: {flex: 1, paddingHorizontal: 16},
+  brand: {
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'center',
+    marginBottom: 28,
+  },
+  brandName: {fontSize: 19, fontWeight: '600', letterSpacing: -0.3},
+  heading: {
+    fontSize: 24,
+    fontWeight: '600',
+    letterSpacing: -0.5,
+    marginBottom: 12,
+  },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 48,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+  },
+  searchInput: {flex: 1, fontSize: 16, paddingVertical: 8},
+  list: {flex: 1, marginTop: 12},
+  wideList: {flexGrow: 0, flexShrink: 1, marginVertical: 12},
+  listContent: {paddingBottom: 8},
+  empty: {
+    paddingHorizontal: 4,
+    paddingVertical: 16,
+    lineHeight: 22,
+    fontSize: 15,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    marginVertical: 2,
+  },
+  sessionButton: {
+    flex: 1,
+    justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  rowTitle: {fontSize: 16, lineHeight: 22},
+  links: {paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth},
+  link: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 52,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    gap: 16,
+  },
+  linkText: {fontSize: 16, fontWeight: '500'},
+});

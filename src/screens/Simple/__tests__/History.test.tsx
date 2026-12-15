@@ -1,0 +1,130 @@
+import React from 'react';
+import {Alert, Text} from 'react-native';
+import {createDrawerNavigator} from '@react-navigation/drawer';
+
+import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
+import {chatSessionStore} from '../../../store';
+import {SimpleHistory} from '../History';
+
+const Drawer = createDrawerNavigator();
+const Chat = () => <Text>Current conversation</Text>;
+const Models = () => <Text>Local models</Text>;
+const Settings = () => <Text>App preferences</Text>;
+
+function renderDrawer() {
+  return render(
+    <Drawer.Navigator
+      initialRouteName="Models"
+      defaultStatus="open"
+      drawerContent={props => <SimpleHistory {...props} />}>
+      <Drawer.Screen name="Chat" component={Chat} />
+      <Drawer.Screen name="Models" component={Models} />
+      <Drawer.Screen name="Settings" component={Settings} />
+    </Drawer.Navigator>,
+    {withSafeArea: true, withNavigation: true},
+  );
+}
+
+const originalSessions = chatSessionStore.sessions;
+beforeEach(() => {
+  chatSessionStore.sessions = [
+    {
+      ...originalSessions[0],
+      id: 'tide',
+      title: 'Coastal tides',
+      date: '2026-01-01',
+    },
+    {
+      ...originalSessions[1],
+      id: 'rain',
+      title: 'Rain garden',
+      date: '2026-02-01',
+    },
+  ];
+});
+
+afterEach(() => {
+  chatSessionStore.sessions = originalSessions;
+  jest.restoreAllMocks();
+});
+
+it('lists newest chats first and filters titles without losing the full history', () => {
+  const view = renderDrawer();
+  expect(
+    view
+      .getAllByLabelText(/^Manage /)
+      .map(node => node.props.accessibilityLabel),
+  ).toEqual(['Manage Rain garden', 'Manage Coastal tides']);
+  fireEvent.changeText(view.getByLabelText('Search chats'), ' TIDE ');
+  expect(view.getByText('Coastal tides')).toBeTruthy();
+  expect(view.queryByText('Rain garden')).toBeNull();
+  fireEvent.changeText(view.getByLabelText('Search chats'), 'missing');
+  expect(view.getByText('No chats found')).toBeTruthy();
+  fireEvent.changeText(view.getByLabelText('Search chats'), '');
+  expect(view.getByText('Rain garden')).toBeTruthy();
+});
+
+it('switches to the selected conversation from Models', async () => {
+  const view = renderDrawer();
+  fireEvent.press(view.getByLabelText('Coastal tides'));
+  await waitFor(() =>
+    expect(view.getByText('Current conversation')).toBeTruthy(),
+  );
+  expect(chatSessionStore.setActiveSession).toHaveBeenCalledWith('tide');
+});
+
+it('exposes Models and Settings as its only destinations', async () => {
+  const view = renderDrawer();
+  for (const label of [
+    'Benchmark',
+    'Pals',
+    'Advanced',
+    'About',
+    'Sign in',
+    'Feedback',
+  ]) {
+    expect(view.queryByText(label)).toBeNull();
+  }
+  fireEvent.press(view.getByText('Settings'));
+  await waitFor(() => expect(view.getByText('App preferences')).toBeTruthy());
+});
+
+it('confirms before deleting the selected conversation', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = renderDrawer();
+  fireEvent.press(view.getByLabelText('Manage Rain garden'));
+  act(() =>
+    alert.mock.calls[0][2]
+      ?.find(choice => choice.text === 'Delete')
+      ?.onPress?.(),
+  );
+  expect(chatSessionStore.deleteSession).not.toHaveBeenCalled();
+  expect(alert.mock.calls[1][1]).toContain('Rain garden');
+  await act(async () =>
+    alert.mock.calls[1][2]
+      ?.find(choice => choice.text === 'Delete')
+      ?.onPress?.(),
+  );
+  expect(chatSessionStore.deleteSession).toHaveBeenCalledWith('rain');
+});
+
+it('renames the selected conversation without opening it', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = renderDrawer();
+  fireEvent.press(view.getByLabelText('Manage Coastal tides'));
+  act(() =>
+    alert.mock.calls[0][2]
+      ?.find(choice => choice.text === 'Rename')
+      ?.onPress?.(),
+  );
+  const input = view.getByDisplayValue('Coastal tides');
+  fireEvent.changeText(input, 'Tide notes');
+  fireEvent(input, 'submitEditing');
+  await waitFor(() =>
+    expect(chatSessionStore.updateSessionTitleBySessionId).toHaveBeenCalledWith(
+      'tide',
+      'Tide notes',
+    ),
+  );
+  expect(chatSessionStore.setActiveSession).not.toHaveBeenCalled();
+});

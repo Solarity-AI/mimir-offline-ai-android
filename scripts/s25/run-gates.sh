@@ -146,7 +146,8 @@ case "$STATE" in
 esac
 
 a() { "$ADB" -s "$ANDROID_SERIAL" "$@"; }
-ash() { a shell "$@" 2>/dev/null | tr -d '\r' || true; }
+# adb shell inherits stdin and would consume the remaining model rows.
+ash() { a shell "$@" </dev/null 2>/dev/null | tr -d '\r' || true; }
 prop() { ash getprop "$1"; }
 
 DEVICE_MODEL="$(prop ro.product.model)"
@@ -291,14 +292,22 @@ runner_status() {
 }
 
 model_path() { # filename
-  ash "run-as $APP_ID find files/models -type f -name $1" | head -n 1
+  ash "run-as $APP_ID find files/models -type f -name $1" |
+    awk '/^files\/models\// && !found {print; found=1}'
 }
 
 device_sha() { # filename; prints sha256 or nothing
   local p
   p="$(model_path "$1")"
-  [[ -n "$p" ]] || return 0
-  ash "run-as $APP_ID sha256sum $p" | awk '{ print $1 }'
+  if [[ -n "$p" ]]; then
+    ash "run-as $APP_ID sha256sum $p" | awk '{ print $1 }'
+    return
+  fi
+  # Android 11+ stores downloads in shared storage. The shell can hash
+  # them even when run-as cannot traverse that mount. Keep this read-only
+  # fallback out of model_path: destructive test cases stay private.
+  ash "find /sdcard/Download/Mimir/models/hf -type f -name $1 -exec sha256sum {} \\;" |
+    awk 'length($1) == 64 && $1 ~ /^[0-9a-f]+$/ {hash=$1; count++} END {if (count == 1) print hash}'
 }
 
 gate_begin() {

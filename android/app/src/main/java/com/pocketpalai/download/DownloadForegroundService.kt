@@ -125,7 +125,7 @@ class DownloadForegroundService : Service() {
 
     companion object {
         private const val TAG = "DownloadFgService"
-        private const val WAKE_LOCK_TAG = "PocketPal:download"
+        private const val WAKE_LOCK_TAG = "Mimir:download"
         private const val NO_TOKEN = -1L
         const val KEY_DOWNLOAD_ID = "download_id"
         const val KEY_TOKEN = "token"

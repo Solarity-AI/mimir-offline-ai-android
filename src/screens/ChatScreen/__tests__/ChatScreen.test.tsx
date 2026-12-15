@@ -18,6 +18,9 @@ import {mockLlamaContextParams} from '../../../../jest/fixtures/models';
 import {bodyExtras} from '../../../api/servers';
 import {ModelOrigin} from '../../../utils/types';
 
+// This screen and its generation controls belong to the full interface.
+jest.mock('../../../config/features', () => ({EXTENDED_UI: true}));
+
 const render = (ui: React.ReactElement, options: any = {}) =>
   baseRender(ui, {withBottomSheetProvider: true, ...options});
 

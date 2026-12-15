@@ -1,0 +1,135 @@
+import {EMPTY_REPLY, readChatReply, replyStops} from '../chatReply';
+import {localChatEngine} from '../localChat';
+import type {
+  CompletionEngine,
+  CompletionStreamData,
+} from '../../../utils/completionTypes';
+
+// Recorded Android 17 boundary from DeepSeek-R1-Distill-Qwen-1.5B-Q8_0, seed 42,
+// context 2048, “What is the capital of France?” The embedded template
+// supplied the opening tag. Only the end of the reasoning is retained.
+const recorded =
+  'answer should be Paris.\n</think>\n\nThe capital of France is Paris.';
+
+describe('readChatReply', () => {
+  it('recovers a recorded close-only reply when native content is empty', () => {
+    expect(readChatReply({text: recorded, content: ''})).toEqual({
+      reasoning: 'answer should be Paris.',
+      content: 'The capital of France is Paris.',
+    });
+  });
+
+  it.each(['think', 'thinking', 'thought', 'analysis'])(
+    'handles %s tags',
+    tag => {
+      expect(readChatReply({content: `<${tag}>check</${tag}> Done.`})).toEqual({
+        reasoning: 'check',
+        content: 'Done.',
+      });
+    },
+  );
+
+  it('keeps a native answer separate and displays no duplicate reasoning', () => {
+    expect(
+      readChatReply({
+        text: recorded,
+        reasoningContent: 'native',
+        content: 'Paris.',
+      }),
+    ).toEqual({
+      reasoning: 'native',
+      content: 'Paris.',
+    });
+  });
+
+  it('holds split opening tags, and gives a next step only at the end', () => {
+    expect(readChatReply({text: '<thi', partial: true}).content).toBe('');
+    expect(readChatReply({text: '<think>not finished', partial: true})).toEqual(
+      {
+        reasoning: 'not finished',
+        content: '',
+      },
+    );
+    expect(readChatReply({text: '<think>not finished'})).toEqual({
+      reasoning: 'not finished',
+      content: EMPTY_REPLY,
+    });
+    expect(
+      readChatReply({reasoningContent: 'check', text: 'check'}).content,
+    ).toBe(EMPTY_REPLY);
+    expect(readChatReply({content: '   '}).content).toBe(EMPTY_REPLY);
+  });
+
+  it('leaves literal markers in an otherwise ordinary answer', () => {
+    const content = 'Here is an example: <think>text</think>.';
+    expect(readChatReply({content})).toEqual({content, reasoning: ''});
+  });
+
+  it('keeps end-of-turn markers while removing thinking boundaries', () => {
+    expect(
+      replyStops(
+        ['</think>', '<custom>', '</custom>', '<end_of_turn>'],
+        '<custom>',
+        '</custom>',
+      ),
+    ).toEqual(['<end_of_turn>']);
+  });
+});
+
+describe('local chat budget', () => {
+  const request = {n_predict: 64, thinking_budget_tokens: 1024};
+  const engine = (
+    emit: (callback: (data: CompletionStreamData) => void) => void,
+  ) =>
+    ({
+      completion: jest.fn(async (_params, callback) => {
+        if (callback) {
+          emit(callback);
+        }
+        return {text: recorded, content: ''};
+      }),
+      stopCompletion: jest.fn(async () => {}),
+    }) satisfies CompletionEngine;
+
+  it('reserves an answer before a near-full window reaches the normal thinking minimum', async () => {
+    const native = engine(() => {});
+    const chat = localChatEngine(native, {
+      signal: new AbortController().signal,
+      mayThink: true,
+      room: 120,
+    });
+    const onData = jest.fn();
+    const result = await chat.completion(request, onData);
+    expect(native.completion.mock.calls[0][0].thinking_budget_tokens).toBe(0);
+    expect(result.content).toBe('The capital of France is Paris.');
+    expect(onData).toHaveBeenCalledWith(
+      expect.objectContaining({content: result.content}),
+    );
+    expect(request.thinking_budget_tokens).toBe(1024);
+  });
+
+  it('keeps an ordinary model’s native answer limit', async () => {
+    const native = engine(() => {});
+    await localChatEngine(native, {
+      signal: new AbortController().signal,
+      mayThink: false,
+      room: 2048,
+    }).completion(request, jest.fn());
+    expect(native.completion.mock.calls[0][0].n_predict).toBe(64);
+  });
+
+  it('never restores late tokens after a manual stop', async () => {
+    const controller = new AbortController();
+    const native = engine(callback => {
+      controller.abort();
+      callback({content: 'late'});
+    });
+    const onData = jest.fn();
+    await localChatEngine(native, {
+      signal: controller.signal,
+      mayThink: true,
+      room: 2048,
+    }).completion(request, onData);
+    expect(onData).not.toHaveBeenCalled();
+  });
+});

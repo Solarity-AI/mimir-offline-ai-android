@@ -58,6 +58,10 @@ class MockModelStore {
   refreshDownloadStatuses: jest.Mock;
   retryDownload: jest.Mock;
   clearDownloadError: jest.Mock;
+  clearModelLoadError: jest.Mock;
+  libraryReady = true;
+  lastLoadCrash = false;
+  modelLoadError: ErrorState | null = null;
   downloadError: ErrorState | null = null;
   addLocalModel: jest.Mock;
   removeModelByFullPath: jest.Mock;
@@ -151,6 +155,7 @@ class MockModelStore {
       refreshDownloadStatuses: false,
       retryDownload: false,
       clearDownloadError: false,
+      clearModelLoadError: false,
       addLocalModel: false,
       removeModelByFullPath: false,
       setNContext: false,
@@ -233,6 +238,7 @@ class MockModelStore {
     this.shareModelFile = jest.fn().mockResolvedValue(true);
     this.retryDownload = jest.fn();
     this.clearDownloadError = jest.fn();
+    this.clearModelLoadError = jest.fn();
     this.addLocalModel = jest.fn();
     this.removeModelByFullPath = jest.fn();
     this.setNContext = jest.fn();

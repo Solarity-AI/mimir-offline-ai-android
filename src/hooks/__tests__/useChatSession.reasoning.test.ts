@@ -18,6 +18,8 @@ import {ModelOrigin} from '../../utils/types';
 
 import {chatSessionStore, modelStore, palStore, serverStore} from '../../store';
 
+jest.mock('../../config/features', () => ({EXTENDED_UI: true}));
+
 const mockAssistant = {id: 'assistant-1'};
 
 // Capture the params handed to the engine so we can assert the reasoning wire.

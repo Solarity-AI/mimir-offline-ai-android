@@ -32,7 +32,13 @@ Upstream's own README, unchanged, is in [docs/UPSTREAM_README.md](docs/UPSTREAM_
 
 Download the APK from [Releases](https://github.com/Solarity-AI/mimir-offline-ai-android/releases) and open it on an arm64 Android phone (Android 7 or newer).
 
-Pre-releases are test builds: expect rough edges.
+Pre-releases are test builds. Update an existing Mimir installation in place to keep its chats and models.
+
+Open Mimir and tap **Download and start** for Gemma 3 1B (806 MB). Tap any example to send it, or type your own message. Tap the model name to switch models. The drawer contains your conversations, Models and Settings.
+
+On Android 11 and later, open **Models → Open folder** to find `Download/Mimir/models`. Existing private downloads move there automatically after verification. Files in this shared folder can survive uninstall. Conversations remain private to the app and are removed on uninstall.
+
+The minimal build has no adjustable generation controls. Set `EXTENDED_UI` to `true` in [features.ts](src/config/features.ts) and rebuild to restore the complete navigation, onboarding, model controls and optional tools.
 
 ## Build
 

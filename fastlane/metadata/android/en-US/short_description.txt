@@ -1,1 +1,1 @@
-Private AI on your phone. No cloud. No internet. Run LLMs offline, on-device.
+Download a model and chat offline. Keep your conversations on your phone.

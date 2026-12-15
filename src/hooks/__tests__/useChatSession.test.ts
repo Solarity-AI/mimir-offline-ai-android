@@ -33,6 +33,8 @@ import {
   RemoteModelRequestWithdrawnError,
 } from '../../utils/errors';
 
+jest.mock('../../config/features', () => ({EXTENDED_UI: true}));
+
 const mockAssistant = {
   id: 'h3o3lc5xj',
 };

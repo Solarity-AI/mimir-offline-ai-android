@@ -81,6 +81,29 @@ function runCells() {
 }
 
 function shell(cmd) {
+  if (process.env.FAKE_ADB_VISIBLE === '1') {
+    // A real adb shell consumes stdin, including any inherited fixture list.
+    if (/^run-as \S+ find files\/models/.test(cmd)) {
+      fs.readFileSync(0);
+    }
+    const query =
+      /^find \/sdcard\/Download\/Mimir\/models\/hf -type f -name (\S+) -exec sha256sum/.exec(
+        cmd,
+      );
+    if (query) {
+      const model = byFile(query[1]);
+      if (model && state.files[query[1]]) {
+        out(
+          `${model.sha256}  /sdcard/Download/Mimir/models/hf/${model.hfModelId}/${query[1]}\n`,
+        );
+      }
+      return;
+    }
+    if (/^run-as \S+ find files\/models/.test(cmd)) {
+      out('find: files/models: No such file or directory\n');
+      return;
+    }
+  }
   const runAs = /^run-as \S+ (.*)$/.exec(cmd);
   if (runAs) {
     const c = runAs[1];

@@ -110,6 +110,7 @@ describe('buildBenchConfig', () => {
   });
 
   it('provisions each model the selected gates load, once', () => {
+    expect(modelsForGates(fx, resolveGates('models'))).toEqual(fx.models);
     const keys = modelsForGates(fx, resolveGates('cycles,lifecycle')).map(
       m => m.key,
     );

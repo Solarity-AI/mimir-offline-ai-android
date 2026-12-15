@@ -400,12 +400,21 @@ class ModelStore {
    * The visible models folder (Android 11+): migration progress, the last
    * scan and the files it flagged. Runtime-only; rebuilt on every start.
    */
+  libraryReady = false;
+  lastLoadCrash = false;
   modelFolder: {
     path?: string;
     relativePath?: string;
     folderGranted: boolean;
     busy: boolean;
-    progress?: {phase: string; index: number; total: number; name: string};
+    progress?: {
+      phase: string;
+      index: number;
+      total: number;
+      name: string;
+      bytes?: number;
+      totalBytes?: number;
+    };
     lastMigration?: {moved: number; waiting: number};
     totalBytes: number;
     modelCount: number;
@@ -466,7 +475,13 @@ class ModelStore {
       storage: AsyncStorage,
     }).then(async () => {
       await this.initializeThreadCount();
-      this.initializeStore();
+      try {
+        await this.initializeStore();
+      } finally {
+        runInAction(() => {
+          this.libraryReady = true;
+        });
+      }
     });
 
     this.setupAppStateListener();
@@ -1051,9 +1066,11 @@ class ModelStore {
     const storedVersion = this.version || 0;
     console.log('models: ', this.models);
 
-    // Not awaited: the load path awaits the same check before it reads the
-    // quarantine, so an early auto-load cannot crash the same way again.
-    this.checkLastLoadCrash();
+    // Resolve the crash marker before a startup load can retry that model.
+    const recovered = await this.checkLastLoadCrash();
+    runInAction(() => {
+      this.lastLoadCrash = Boolean(recovered);
+    });
 
     this.healDraftVisionClassification();
     this.healShadowedVisionClassification();
@@ -1134,8 +1151,9 @@ class ModelStore {
     // Load missing GGUF metadata for downloaded models (background, non-blocking)
     this.loadMissingGGUFMetadata();
 
-    // Move models into the visible folder and check it (background, Android 11+).
-    this.startModelFolder();
+    // Resolve the verified destination before an automatic load can lock
+    // the private source or race a migration.
+    await this.startModelFolder();
 
     // Check if we need to reload an auto-released model (for app restarts)
     this.restoreAutoReleasedModel().catch(error => {
@@ -2029,6 +2047,8 @@ class ModelStore {
       (rawEvent: unknown) => {
         const event = rawEvent as {
           phase: string;
+          bytes?: number;
+          totalBytes?: number;
           index: number;
           total: number;
           name: string;
@@ -2038,6 +2058,8 @@ class ModelStore {
             event.index < event.total
               ? {
                   phase: event.phase,
+                  bytes: event.bytes,
+                  totalBytes: event.totalBytes,
                   index: event.index,
                   total: event.total,
                   name: event.name,
@@ -3920,7 +3942,9 @@ class ModelStore {
         this._downloadProjectionModelIfNeeded(newModel);
       } else {
         // Use the centralized download method which handles mmproj automatically
-        this.checkSpaceAndDownload(newModel.id);
+        // The manager records an actionable error. Observe the rejection here
+        // so a failed background download does not become an unhandled promise.
+        this.checkSpaceAndDownload(newModel.id).catch(() => {});
       }
 
       // The error handling is now done in the downloadManager callbacks
