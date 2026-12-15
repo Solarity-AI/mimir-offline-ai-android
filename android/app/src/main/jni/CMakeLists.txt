@@ -28,3 +28,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/hardware_info.cpp)
 
 find_library(log-lib log)
 target_link_libraries(${CMAKE_PROJECT_NAME} ${log-lib})
+
+# The capability probe (CapabilityProbeService) is its own small library, not
+# part of appmodules: it is loaded only in the `:capprobe` process, which must
+# never map React Native, and it reaches the OpenCL and FastRPC drivers through
+# dlopen only, so nothing here links against a vendor library.
+add_library(capprobe SHARED src/capability_probe.cpp)
+target_link_libraries(capprobe ${CMAKE_DL_LIBS})

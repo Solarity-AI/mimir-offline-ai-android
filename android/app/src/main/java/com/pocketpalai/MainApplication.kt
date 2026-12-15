@@ -1,6 +1,7 @@
 package com.pocketpal
 
 import android.app.Application
+import android.os.Build
 import android.system.Os
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
@@ -14,6 +15,8 @@ import com.facebook.react.soloader.OpenSourceMergedSoMapping
 import com.facebook.soloader.SoLoader
 import com.pocketpal.KeepAwakePackage
 import com.pocketpal.HardwareInfoPackage
+import com.pocketpal.capability.CapabilityBrokerPackage
+import com.pocketpal.capability.CapabilityProbeService
 import com.pocketpal.NavigationBarPackage
 import com.pocketpal.crash.ProcessExitPackage
 import com.pocketpal.download.DownloadPackage
@@ -29,6 +32,7 @@ class MainApplication : Application(), ReactApplication {
               // add(MyReactNativePackage())
               add(KeepAwakePackage())
               add(HardwareInfoPackage())
+              add(CapabilityBrokerPackage())
               add(DownloadPackage())
               add(NavigationBarPackage())
               add(SpeechPlaybackPackage())
@@ -58,10 +62,26 @@ class MainApplication : Application(), ReactApplication {
     // See: https://github.com/ggml-org/llama.cpp/pull/20997
     Os.setenv("GGML_OPENCL_ADRENO_USE_LARGE_BUFFER", "1", true)
     Os.setenv("GGML_HEXAGON_HOSTBUF", "0", true)
+    // The capability probe's process only runs driver checks
+    // (CapabilityProbeService): it must not map React Native.
+    if (isCapabilityProbeProcess()) return
     SoLoader.init(this, OpenSourceMergedSoMapping)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       // If you opted-in for the New Architecture, we load the native entry point for this app.
       load()
     }
+  }
+
+  private fun isCapabilityProbeProcess(): Boolean {
+    val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      Application.getProcessName()
+    } else {
+      try {
+        java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000').trim()
+      } catch (_: Exception) {
+        null
+      }
+    }
+    return name?.endsWith(CapabilityProbeService.PROCESS_SUFFIX) == true
   }
 }

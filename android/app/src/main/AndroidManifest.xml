@@ -83,6 +83,13 @@
             android:name="com.pocketpal.speech.SpeechPlaybackStopReceiver"
             android:exported="false" />
 
+        <!-- Capability probe: touches the GPU and NPU drivers in its own
+             process, so a driver crash or hang never ends the app. -->
+        <service
+            android:name="com.pocketpal.capability.CapabilityProbeService"
+            android:process=":capprobe"
+            android:exported="false" />
+
         <!-- Optional native library for OpenCL (GPU acceleration) -->
         <uses-native-library
             android:name="libOpenCL.so"

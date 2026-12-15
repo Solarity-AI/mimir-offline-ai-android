@@ -3,14 +3,22 @@ import type {NativeBackendDeviceInfo} from 'llama.rn';
 import {LLAMARN_ERROR_PATTERNS} from '../../utils/llamaRnErrors';
 import type {GpuCapabilities} from '../../utils/deviceCapabilities';
 
-import {backendForDevices, buildLadder, rungsBelow} from './ladder';
+import {
+  backendForDevices,
+  buildLadder,
+  probeBlocksSelection,
+  rungsBelow,
+} from './ladder';
 import type {Quarantine} from './quarantine';
 import type {LoadAttempt} from './sentinel';
 import {
+  BACKEND_ORDER,
   BackendId,
   BackendParams,
   BackendPlan,
   CapabilityReport,
+  ProbeTarget,
+  ProbeVerdict,
   QuarantineEntry,
 } from './types';
 
@@ -22,6 +30,14 @@ export interface BrokerDeps {
   platform: () => string;
   discoverDevices: () => Promise<NativeBackendDeviceInfo[]>;
   checkGpu: () => Promise<GpuCapabilities>;
+  /**
+   * The separate-process capability probe (see `probe.ts`). Optional: without
+   * it, or when it cannot run, plans are made exactly as before.
+   */
+  probe?: (
+    target: ProbeTarget,
+    fingerprint: string,
+  ) => Promise<ProbeVerdict | undefined>;
   fingerprint: () => Promise<string>;
   quarantine: Quarantine;
   now: () => number;
@@ -69,16 +85,51 @@ export function modelQuarantineKey(model: {
   return model.hash ? model.hash : `id:${model.id}:${model.size ?? 0}`;
 }
 
-/** Read the backends the phone reports. Only called when a plan needs it. */
+/** The probe's verdict for one backend; never throws, `cpu` needs none. */
+export async function probeVerdict(
+  deps: Pick<BrokerDeps, 'probe'>,
+  backend: BackendId,
+  fingerprint: string,
+): Promise<ProbeVerdict | undefined> {
+  if (!deps.probe || backend === 'cpu') {
+    return undefined;
+  }
+  try {
+    return await deps.probe(backend, fingerprint);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Read the backends the phone reports. Only called when a plan needs it.
+ * With `probeFrom`, also the probe verdicts for that backend and every
+ * backend below it.
+ */
 export async function probeCapabilities(
-  deps: Pick<BrokerDeps, 'discoverDevices' | 'checkGpu'>,
+  deps: Pick<BrokerDeps, 'discoverDevices' | 'checkGpu' | 'probe'>,
+  probeFrom?: {backend: BackendId; fingerprint: string},
 ): Promise<CapabilityReport> {
-  const [devices, gpu] = await Promise.all([
+  const probed = probeFrom
+    ? BACKEND_ORDER.slice(BACKEND_ORDER.indexOf(probeFrom.backend))
+    : [];
+  const [devices, gpu, verdicts] = await Promise.all([
     deps.discoverDevices().catch(() => [] as NativeBackendDeviceInfo[]),
     deps
       .checkGpu()
       .catch((): GpuCapabilities => ({isSupported: false, reason: 'unknown'})),
+    Promise.all(
+      probed.map(backend =>
+        probeVerdict(deps, backend, probeFrom!.fingerprint),
+      ),
+    ),
   ]);
+  const probe: CapabilityReport['probe'] = {};
+  probed.forEach((backend, i) => {
+    if (backend !== 'cpu' && verdicts[i]) {
+      probe[backend] = verdicts[i];
+    }
+  });
   const hexagon = devices.find(
     d => d.deviceName?.startsWith('HTP') && !/[*?]/.test(d.deviceName),
   );
@@ -87,6 +138,7 @@ export async function probeCapabilities(
     hexagonDevice: hexagon?.deviceName,
     openclDevice: opencl?.deviceName,
     gpu: {isSupported: gpu.isSupported, reason: gpu.reason},
+    ...(Object.keys(probe).length > 0 ? {probe} : {}),
   };
 }
 
@@ -165,7 +217,10 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
           flashAttnType: params.flash_attn_type,
           modelFilename: model.filename,
         },
-        report: await probeCapabilities(deps),
+        report: await probeCapabilities(deps, {
+          backend: preferred,
+          fingerprint,
+        }),
         quarantined,
       });
       if (plan.denied.length > 0) {
@@ -175,10 +230,18 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
     return plan;
   };
 
-  // The user's selection first, unless it already failed here before.
-  const queue = quarantined.has(preferred)
-    ? (await getPlan()).rungs
-    : [{backend: preferred, overrides: {}}];
+  // The user's selection first, unless it already failed here before or the
+  // probe saw it crash, hang or hit a denylisted driver in its own process.
+  const selectionVerdict = await probeVerdict(deps, preferred, fingerprint);
+  if (probeBlocksSelection(selectionVerdict)) {
+    console.warn(
+      `[capability] probe: ${preferred} ${selectionVerdict.reason}, skipping it`,
+    );
+  }
+  const queue =
+    quarantined.has(preferred) || probeBlocksSelection(selectionVerdict)
+      ? (await getPlan()).rungs
+      : [{backend: preferred, overrides: {}}];
 
   const failed: QuarantineEntry[] = [];
   let lastError: unknown;
