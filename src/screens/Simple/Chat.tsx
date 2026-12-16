@@ -352,7 +352,7 @@ export const SimpleChat = observer(() => {
 const styles = StyleSheet.create({
   page: {flex: 1},
   column: {width: '100%', maxWidth: 760, alignSelf: 'center', flex: 1},
-  columnSetupWide: {maxWidth: 1020},
+  columnSetupWide: {maxWidth: 1232},
   headerBar: {
     width: '100%',
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -367,7 +367,7 @@ const styles = StyleSheet.create({
     minHeight: 56,
     paddingHorizontal: 8,
   },
-  headerSetupWide: {maxWidth: 1020},
+  headerSetupWide: {maxWidth: 1232},
   modelAction: {
     flex: 1,
     minHeight: 48,

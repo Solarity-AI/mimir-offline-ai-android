@@ -93,6 +93,7 @@ import {classify, ClassifyPlatform} from '../services/deviceRules/classify';
 import {deriveUrl, parseDeviceRules} from '../services/deviceRules/parse';
 import {fetchRules} from '../services/deviceRules/rules';
 import {readDeviceSignals} from '../services/deviceRules/signals';
+import {readLiveMemoryState} from '../services/memory/live';
 import {readTotalMemoryLine} from '../services/memory/budget';
 import {
   capabilityDeps,
@@ -338,6 +339,9 @@ class ModelStore {
   activeContextSettings: ContextInitParams | undefined = undefined;
 
   context: LlamaContext | undefined = undefined;
+
+  // Keep a failed release reachable for retry, outside the active chat.
+  private pendingRelease?: LlamaContext;
 
   engine: CompletionEngine | undefined = undefined;
 
@@ -1504,6 +1508,11 @@ class ModelStore {
   };
 
   checkAndReloadAutoReleasedModel = async () => {
+    // A background task may own the live engine while a previous session's
+    // deferred restore is still pending. Leave it pending until ownership ends.
+    if (this.autoReleaseDisabledReasons.size > 0) {
+      return;
+    }
     if (this.wasAutoReleased && !this.autoReleasedHere) {
       // Flags from the last process: a model load that crashed it never
       // auto-reloads (see services/capability/sentinel.ts).
@@ -1511,6 +1520,9 @@ class ModelStore {
         this.clearAutoReleaseFlags();
         return;
       }
+    }
+    if (this.autoReleaseDisabledReasons.size > 0) {
+      return;
     }
     if (this.wasAutoReleased && this.lastAutoReleasedModelId) {
       // Skip if the auto-released model ID refers to a remote model
@@ -1532,7 +1544,11 @@ class ModelStore {
         if (model) {
           this.pendingModelId = model.id;
           await this.contextOperationMutex;
-          if (this.pendingModelId !== model.id || this.wasAutoReleased) {
+          if (
+            this.pendingModelId !== model.id ||
+            this.wasAutoReleased ||
+            this.autoReleaseDisabledReasons.size > 0
+          ) {
             return;
           }
           console.log('Reloading auto-released model:', model.id);
@@ -1553,7 +1569,7 @@ class ModelStore {
    * a model whose load crashed the last process.
    */
   restoreAutoReleasedModel = async () => {
-    if (!this.wasAutoReleased) {
+    if (!this.wasAutoReleased || this.autoReleaseDisabledReasons.size > 0) {
       return;
     }
     if (this.engine || this.isContextLoading || this.loadsInFlight.size > 0) {
@@ -2991,81 +3007,6 @@ class ModelStore {
   };
 
   /**
-   * Read the phone's live available memory, low-memory threshold and total RAM.
-   * Uses `NativeHardwareInfo.getMemoryInfo()` when present, falling back to
-   * `getAvailableMemory()` + `DeviceInfo.getTotalMemory()`.
-   */
-  private readLiveMemoryState = async (): Promise<{
-    totalBytes: number;
-    availableBytes?: number;
-    lowMemThresholdBytes?: number;
-    lowMemory?: boolean;
-  } | null> => {
-    let totalBytes = 0;
-    let availableBytes: number | undefined;
-    let lowMemThresholdBytes: number | undefined;
-    let lowMemory = false;
-
-    try {
-      if (typeof NativeHardwareInfo.getMemoryInfo === 'function') {
-        const info = await NativeHardwareInfo.getMemoryInfo();
-        if (info) {
-          if (info.totalBytes > 0 && Number.isFinite(info.totalBytes)) {
-            totalBytes = info.totalBytes;
-          }
-          const avail =
-            info.availableBytes > 0 && Number.isFinite(info.availableBytes)
-              ? info.availableBytes
-              : 0;
-          const memAvail =
-            info.memAvailableBytes > 0 &&
-            Number.isFinite(info.memAvailableBytes)
-              ? info.memAvailableBytes
-              : 0;
-          if (avail > 0 && memAvail > 0) {
-            availableBytes = Math.min(avail, memAvail);
-          } else if (avail > 0 || memAvail > 0) {
-            availableBytes = avail || memAvail;
-          }
-          if (
-            info.lowMemThresholdBytes > 0 &&
-            Number.isFinite(info.lowMemThresholdBytes)
-          ) {
-            lowMemThresholdBytes = info.lowMemThresholdBytes;
-          }
-          lowMemory = Boolean(info.lowMemory);
-        }
-      }
-    } catch (error) {
-      console.warn('[ModelStore] Native getMemoryInfo failed:', error);
-    }
-
-    if (availableBytes === undefined) {
-      try {
-        const avail = await NativeHardwareInfo.getAvailableMemory();
-        if (avail > 0 && Number.isFinite(avail)) {
-          availableBytes = avail;
-        }
-      } catch (error) {
-        console.warn('[ModelStore] Native getAvailableMemory failed:', error);
-      }
-    }
-
-    if (!(totalBytes > 0)) {
-      const total = await readTotalMemory();
-      if (total.state === 'read' && total.bytes > 0) {
-        totalBytes = total.bytes;
-      }
-    }
-
-    if (!(totalBytes > 0) && availableBytes === undefined) {
-      return null;
-    }
-
-    return {totalBytes, availableBytes, lowMemThresholdBytes, lowMemory};
-  };
-
-  /**
    * Plan the load against the phone's real live available memory and safe
    * working-set budget. `reclaimableBytes` is added ONLY during Phase 1
    * pre-flight before the previously loaded model is released; Phase 2 re-runs
@@ -3078,7 +3019,10 @@ class ModelStore {
     reclaimableBytes: number = 0,
   ): Promise<MemoryVerdict | undefined> => {
     try {
-      const live = await this.readLiveMemoryState();
+      const live = await readLiveMemoryState();
+      if (Platform.OS === 'android' && live?.availableBytes == null) {
+        return this.unverifiedMemory();
+      }
       if (!live) {
         return undefined;
       }
@@ -3130,9 +3074,17 @@ class ModelStore {
       });
     } catch (error) {
       console.error('Memory plan failed:', error);
-      return undefined;
+      return Platform.OS === 'android' ? this.unverifiedMemory() : undefined;
     }
   };
+
+  private unverifiedMemory = (): Extract<MemoryVerdict, {kind: 'reject'}> => ({
+    kind: 'reject',
+    peakBytes: 0,
+    budgetBytes: 0,
+    reason:
+      'Mimir could not check available memory — close other apps and retry.',
+  });
 
   /** Tell the user why a load was refused. Nothing waits on the answer. */
   private showMemoryReject = (
@@ -3140,10 +3092,13 @@ class ModelStore {
   ) => {
     Alert.alert(
       uiStore.l10n.memory.alerts.memoryWarningTitle,
-      t(uiStore.l10n.memory.alerts.loadRejectedMessage, {
-        needed: formatBytes(verdict.peakBytes, 1),
-        available: formatBytes(verdict.budgetBytes, 1),
-      }),
+      verdict.budgetBytes === 0 ||
+        verdict.reason.startsWith('Memory is critically low')
+        ? verdict.reason
+        : t(uiStore.l10n.memory.alerts.loadRejectedMessage, {
+            needed: formatBytes(verdict.peakBytes, 1),
+            available: formatBytes(verdict.budgetBytes, 1),
+          }),
       [{text: uiStore.l10n.common.ok}],
     );
   };
@@ -3358,7 +3313,17 @@ class ModelStore {
 
         // Release existing context and return freed arenas to the OS before
         // checking real post-release memory and initializing the next model.
-        await this._releaseContextInternal();
+        try {
+          await this._releaseContextInternal();
+        } catch (error) {
+          this.dropStaleActiveModel();
+          this.recordModelLoadFailure(model, error, {
+            failedStep: 'Release previous model',
+            stage: 'loader',
+            memoryRejectedReason: (error as Error).message,
+          });
+          throw error;
+        }
 
         // Small delay for native cleanup before loading next model
         await new Promise(resolve => setTimeout(resolve, 100));
@@ -3562,7 +3527,7 @@ class ModelStore {
           `[ModelStore] Releasing superseded load "${model.name}" in favor of "${this.pendingModelId}"`,
         );
         try {
-          await loadedCtx.release();
+          await this.releaseNativeContext(loadedCtx);
           await NativeHardwareInfo.purgeNativeAllocator().catch(() => {});
         } finally {
           loadedCtx = undefined;
@@ -3675,7 +3640,7 @@ class ModelStore {
     } catch (error) {
       if (loadedCtx) {
         try {
-          await loadedCtx.release();
+          await this.releaseNativeContext(loadedCtx);
           await NativeHardwareInfo.purgeNativeAllocator().catch(() => {});
         } catch (releaseErr) {
           console.warn(
@@ -3778,7 +3743,25 @@ class ModelStore {
     }
   };
 
+  // Serialize every disposal, including an overtaken or partially loaded model.
+  // If native release rejects, retry it before any subsequent allocation.
+  private releaseNativeContext = async (context: LlamaContext) => {
+    try {
+      await context.release();
+      this.pendingRelease = undefined;
+    } catch {
+      this.pendingRelease = context;
+      throw new Error(
+        'Mimir could not free the previous model — try again or restart Mimir.',
+      );
+    }
+  };
+
   private releaseEngine = async (clearActiveModel: boolean) => {
+    if (this.pendingRelease) {
+      await this.releaseNativeContext(this.pendingRelease);
+      await NativeHardwareInfo.purgeNativeAllocator().catch(() => {});
+    }
     if (!this.context) {
       // For remote models or deletion scenarios, clear engine and state
       if (this.engine || clearActiveModel) {
@@ -3828,10 +3811,11 @@ class ModelStore {
       }
 
       // Then release the main context
-      await this.context.release();
+      await this.releaseNativeContext(this.context);
       console.log('released');
     } catch (error) {
       console.error('Error during context release:', error);
+      throw error;
     } finally {
       // Unloaded without a crash: a later death is not this load's fault.
       await loadSentinel.disarm();

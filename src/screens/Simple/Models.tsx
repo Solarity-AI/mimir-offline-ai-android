@@ -17,27 +17,23 @@ import {
 } from '@react-navigation/native';
 import type {DrawerNavigationProp} from '@react-navigation/drawer';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {
+  useDownloadMemory,
+  type DownloadMemory,
+} from '../../hooks/useDownloadMemory';
 import {modelStore} from '../../store';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {ROUTES} from '../../utils/navigationConstants';
 import {
   DEFAULT_RECOMMENDED_TIER,
+  optionalLargeLabel,
   type RecommendedModelTier,
 } from '../../utils/recommendedModels';
 import type {Model} from '../../utils/types';
 import {IconAction, MimirMark} from './Controls';
-import {
-  Action,
-  Folder,
-  MoveProgress,
-  Page,
-  Progress,
-  styles,
-  useMemory,
-} from './Layout';
+import {Action, Folder, MoveProgress, Page, Progress, styles} from './Layout';
 import {
   activate,
-  defaultRecommended,
   download,
   fitFor,
   fitLabel,
@@ -74,28 +70,47 @@ const Failure = observer(() => {
 
 const fitOfRecommended = (
   item: RecommendedDownloadItem,
-  memory: number | undefined,
+  memory: DownloadMemory | undefined,
 ) =>
   evaluatePreDownloadFit(item.modelFile, item.hfModel, {
-    deviceMemoryBytes: memory,
+    ...memory,
     contextInitParams: modelStore.contextInitParams,
     includeVisionProjector: false,
   });
 
 const RecommendedPicker = observer(
-  ({compact, wide}: {compact: boolean; wide: boolean}) => {
+  ({
+    compact,
+    wide,
+    memory,
+  }: {
+    compact: boolean;
+    wide: boolean;
+    memory?: DownloadMemory;
+  }) => {
     const c = useSimpleColors();
-    const memory = useMemory();
     const [selectedTier, setSelectedTier] = useState<RecommendedModelTier>(
       DEFAULT_RECOMMENDED_TIER,
     );
     const [starting, setStarting] = useState(false);
 
-    const eligibleModels = recommendedModels.filter(
-      item => fitOfRecommended(item, memory).canOneTapDownload,
+    const visibleModels = recommendedModels.filter(
+      item =>
+        memory?.deviceMemoryBytes &&
+        fitOfRecommended(item, memory).canOneTapDownload,
     );
-    const visibleModels =
-      eligibleModels.length > 0 ? eligibleModels : [defaultRecommended];
+    if (!memory) {
+      return <ActivityIndicator color={c.accent} />;
+    }
+    if (visibleModels.length === 0) {
+      return (
+        <Text accessibilityRole="alert" style={[styles.meta, {color: c.text}]}>
+          {memory.deviceMemoryBytes
+            ? 'Close other apps and return to Mimir to check available memory again.'
+            : 'Mimir could not check available memory — reopen Mimir to retry.'}
+        </Text>
+      );
+    }
     const selectedItem =
       visibleModels.find(item => item.entry.tier === selectedTier) ??
       visibleModels[0];
@@ -154,7 +169,8 @@ const RecommendedPicker = observer(
                   },
                   pressed && styles.pressed,
                 ]}>
-                <View style={local.optionHeader}>
+                <View
+                  style={[local.optionHeader, wide && local.optionHeaderWide]}>
                   <Text
                     style={[
                       styles.body,
@@ -231,7 +247,7 @@ const RecommendedCard = observer(
     wide,
   }: {
     item: RecommendedDownloadItem;
-    memory?: number;
+    memory?: DownloadMemory;
     hasLocalModels: boolean;
     wide: boolean;
   }) => {
@@ -332,10 +348,18 @@ export const StartModel = observer(() => {
   const compact = height < 820;
   const wide = width >= 900;
   const models = onPhone();
+  const memory = useDownloadMemory();
+  const eligible = models.filter(m => {
+    if (!memory?.deviceMemoryBytes) {
+      return false;
+    }
+    const fit = fitFor(m, memory);
+    return fit.kind !== 'unknown' && fit.canOneTapDownload;
+  });
   const preferred =
-    models.find(m => m.id === modelStore.lastUsedModelId) ??
-    models.find(isRecommended) ??
-    models[0];
+    eligible.find(m => m.id === modelStore.lastUsedModelId) ??
+    eligible.find(isRecommended) ??
+    eligible[0];
   const waiting =
     modelStore.libraryReady === false || modelStore.modelFolder.busy;
   const loading = modelStore.isContextLoading;
@@ -405,7 +429,11 @@ export const StartModel = observer(() => {
                   ? 'Pick an uncensored model to chat offline on this device.'
                   : 'Pick an uncensored model to chat offline on this phone.'}
               </Text>
-              <RecommendedPicker compact={compact} wide={wide} />
+              <RecommendedPicker
+                compact={compact}
+                wide={wide}
+                memory={memory}
+              />
             </>
           )}
           <Failure />
@@ -416,7 +444,7 @@ export const StartModel = observer(() => {
 });
 
 const LocalRow = observer(
-  ({model, memory}: {model: Model; memory?: number}) => {
+  ({model, memory}: {model: Model; memory?: DownloadMemory}) => {
     const c = useSimpleColors();
     const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
     const selected =
@@ -463,7 +491,7 @@ const LocalRow = observer(
           <Text style={[styles.meta, {color: c.muted}]}>
             {sizeLabel(model.size)} ·{' '}
             <Text style={[local.verdict, {color: c.accent}]}>
-              {fitLabel(fit.kind)}
+              {optionalLargeLabel(model.filename, fit) ?? fitLabel(fit.kind)}
             </Text>
             {selected
               ? ' · In use'
@@ -485,16 +513,17 @@ const LocalRow = observer(
 
 export const SimpleModels = observer(() => {
   const c = useSimpleColors();
-  const memory = useMemory();
+  const memory = useDownloadMemory();
   const {width} = useWindowDimensions();
   const models = onPhone();
   const remainingRecommended = recommendedModels.filter(
     item =>
+      memory?.deviceMemoryBytes &&
       !models.some(m => matchesRecommended(m, item)) &&
       fitOfRecommended(item, memory).canOneTapDownload,
   );
   return (
-    <Page title="Models">
+    <Page title="Models" maxWidth={1000}>
       <View style={local.group}>
         <Text accessibilityRole="header" style={[styles.body, {color: c.text}]}>
           {width >= 900 ? 'On this device' : 'On this phone'}
@@ -529,7 +558,7 @@ export const SimpleModels = observer(() => {
           ))}
         </View>
       )}
-      <ModelSearch memory={memory} />
+      <ModelSearch memory={memory?.deviceMemoryBytes} />
       <Folder />
     </Page>
   );
@@ -546,7 +575,7 @@ const local = StyleSheet.create({
   setupCompact: {paddingTop: 8},
   startColumn: {gap: 14, width: '100%', maxWidth: 460, alignItems: 'center'},
   startColumnCompact: {gap: 8},
-  startColumnWide: {maxWidth: 980},
+  startColumnWide: {maxWidth: 1200},
   stretch: {width: '100%', gap: 14},
   stretchCompact: {gap: 8},
   intro: {textAlign: 'center', paddingHorizontal: 12},
@@ -565,6 +594,7 @@ const local = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
+  optionHeaderWide: {minHeight: 48},
   optionTitle: {flex: 1},
   optionTitleCompact: {fontSize: 16, lineHeight: 22},
   ctaPhone: {marginTop: 6},

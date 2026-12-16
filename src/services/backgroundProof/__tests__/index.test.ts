@@ -101,11 +101,11 @@ describe('progressCounter (#124)', () => {
     count({reasoningContent: 'think'});
     expect(reports).toEqual([]);
     t = 10_000;
-    count({content: 'rise.'});
+    count({content: 'Tides rise.', reasoningContent: 'think'});
     t = 15_000;
-    count({content: ' And'});
+    count({content: 'Tides rise. And'});
     t = 21_000;
-    count({content: ' fall.'});
+    count({content: 'Tides rise. And fall.'});
     expect(reports).toEqual([
       {tokens: 3, chars: 11, reasoning_chars: 5, ms: 10_000},
       {tokens: 5, chars: 21, reasoning_chars: 5, ms: 21_000},
@@ -253,6 +253,43 @@ describe('runBackgroundProof', () => {
     });
     expect(modelStore.manualReleaseContext).toHaveBeenCalled();
   });
+
+  it.each(['interrupted', 'replaced'])(
+    'when %s, stops without counting a result or retrying on another model',
+    async reason => {
+      const completion = jest.fn(async () => {
+        if (reason === 'replaced') {
+          runInAction(() => {
+            modelStore.activeModelId = medium.id;
+            modelStore.lastUsedModelId = medium.id;
+          });
+        }
+        return {
+          content: 'answer',
+          text: 'answer',
+          interrupted: reason === 'interrupted',
+        };
+      });
+      (modelStore.selectModel as jest.Mock).mockImplementationOnce(
+        async (model: any) => {
+          runInAction(() => {
+            modelStore.activeModelId = model.id;
+            modelStore.context = {id: 1} as any;
+            modelStore.engine = {completion, stopCompletion: jest.fn()} as any;
+          });
+        },
+      );
+      await runBackgroundProof({model: 'LFM3', runs: 3});
+      const events = proofLines(logSpy).map(l => l.event);
+      expect(events).toContain('run_failed');
+      expect(events).not.toContain('run');
+      expect(completion).toHaveBeenCalledTimes(1);
+      if (reason === 'replaced') {
+        expect(modelStore.lastUsedModelId).toBe(medium.id);
+        expect(modelStore.manualReleaseContext).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it('loads with the asked thread count and drops the override afterwards (#124)', async () => {
     const seen: (number | undefined)[] = [];

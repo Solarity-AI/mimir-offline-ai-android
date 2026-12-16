@@ -3195,6 +3195,21 @@ describe('ModelStore', () => {
           expect(modelStore.wasAutoReleased).toBe(false);
         });
 
+        it('defers a previous reload while a background proof owns the engine', async () => {
+          restartAfterBackgroundKill('background');
+          await launch();
+          modelStore.disableAutoRelease('background-proof');
+          try {
+            await settle(modelStore.handleAppStateChange('active'));
+            expect(initLlama).not.toHaveBeenCalled();
+            expect(modelStore.wasAutoReleased).toBe(true);
+          } finally {
+            modelStore.enableAutoRelease('background-proof');
+          }
+          await settle(modelStore.checkAndReloadAutoReleasedModel());
+          expect(loadedPaths()).toEqual([modelA.fullPath]);
+        });
+
         it('a launch in the background leaves the reload to the first return', async () => {
           restartAfterBackgroundKill('background');
 
