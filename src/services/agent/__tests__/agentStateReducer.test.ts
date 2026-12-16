@@ -478,4 +478,52 @@ describe('agentStateReducer', () => {
       expect(isPending(after)).toBe(false);
     });
   });
+
+  it('preserves state reference on anonymous tool-call deltas after marker_seen', () => {
+    const afterMarker = agentStateReducer(
+      {...initialAgentUiState, status: 'streaming_text'},
+      {type: 'marker_seen', marker: '<|tool_call|>'},
+    );
+    expect(afterMarker.status).toBe('generating_tool_call');
+    expect(afterMarker.pendingTalentNames).toEqual([]);
+
+    const next = agentStateReducer(afterMarker, {
+      type: 'token',
+      delta: {
+        toolCalls: [{id: 'c0', function: {name: '', arguments: '{"q":'}}],
+      },
+    });
+    expect(next).toBe(afterMarker);
+  });
+
+  it('merges newly named tools in subsequent deltas without losing earlier ones or duplicating', () => {
+    const first = agentStateReducer(initialAgentUiState, {
+      type: 'token',
+      delta: {
+        toolCalls: [{id: 'c0', function: {name: 'web_search', arguments: '{'}}],
+      },
+    });
+    expect(first.pendingTalentNames).toEqual(['web_search']);
+
+    const same = agentStateReducer(first, {
+      type: 'token',
+      delta: {
+        toolCalls: [
+          {id: 'c0', function: {name: 'web_search', arguments: '{"q":"hi"}'}},
+        ],
+      },
+    });
+    expect(same).toBe(first);
+
+    const second = agentStateReducer(first, {
+      type: 'token',
+      delta: {
+        toolCalls: [
+          {id: 'c0', function: {name: 'web_search', arguments: '{"q":"hi"}'}},
+          {id: 'c1', function: {name: 'read_url', arguments: '{'}},
+        ],
+      },
+    });
+    expect(second.pendingTalentNames).toEqual(['web_search', 'read_url']);
+  });
 });

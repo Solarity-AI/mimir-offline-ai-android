@@ -2698,4 +2698,56 @@ describe('runAgent', () => {
       });
     });
   });
+
+  it('clears tool_choice alongside tools on the forced-final turn', async () => {
+    const engine = makeScriptedEngine({
+      scripts: [
+        {
+          tokens: [],
+          result: {
+            text: '',
+            content: '',
+            tool_calls: [
+              {
+                id: 'c0',
+                type: 'function',
+                function: {
+                  name: 'calculate',
+                  arguments: '{"expression":"1+1"}',
+                },
+              },
+            ],
+          },
+        },
+        {
+          tokens: [],
+          result: {text: '2', content: '2'},
+        },
+      ],
+    });
+    const calc = makeTalent('calculate', () => ({type: 'text', summary: '2'}));
+
+    await collect(
+      runAgent({
+        engine,
+        initialParams: {
+          ...baseParams,
+          tools: [calc.toToolDefinition()],
+          tool_choice: 'required',
+        },
+        allowedTalentNames: ['calculate'],
+        talentLookup: () => calc,
+        messageId: 'msg',
+        triggerMarkers: [],
+        maxTurns: 1,
+      }),
+    );
+
+    const calls = (engine.completion as jest.Mock).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0].tools).toBeDefined();
+    expect(calls[0][0].tool_choice).toBe('required');
+    expect(calls[1][0].tools).toBeUndefined();
+    expect(calls[1][0].tool_choice).toBeUndefined();
+  });
 });

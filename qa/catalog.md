@@ -20,6 +20,7 @@
 - S-12 (F-1, Common): Static-audit Jest suites normalize `path.relative(...)` separators so `npm run check:push` and local unit tests pass on both POSIX and Windows. Acceptance criteria: `useNavigationBarAppearance.test.ts`, `phononSupportedWriter.test.ts`, and `ggml-vendor-names.test.js` pass on Windows and POSIX.
 - S-13 (F-1, Common): `WhisperAsrEngine` handles concurrent tier switches, delete-while-loading, and overlapping transcriptions without native use-after-free or dropped cancel handles. Acceptance criteria: all 3 lifecycle races are guarded and covered by regression tests.
 - S-14 (F-1, Occasional): `GenerationSlot.acquire` always releases its turn promise even when `beforeGrant` or `grantEngine` throws synchronously. Acceptance criteria: subsequent `acquire()` calls never deadlock after a synchronous throw.
+- S-15 (F-1, Common): Agent forced-final turns clear `tool_choice` alongside `tools`, and `agentStateReducer` preserves identity on anonymous tool-call deltas while merging multi-tool names. Acceptance criteria: forced-final `turnParams.tool_choice` is `undefined`, anonymous deltas return the same state reference, and newly named tools merge cleanly.
 
 ## Tasks and Bugs
 
@@ -36,7 +37,8 @@
 - T-8 (S-11): Fix Windows path/stub portability in `e2e/scripts/__tests__/run-e2e.test.ts` and wire e2e script unit tests into `.github/workflows/ci.yml` (#175, completed in PR #176).
 - B-4 (S-12, P2, blocks QA-12): Unnormalized `path.relative(...)` separators break `useNavigationBarAppearance.test.ts`, `phononSupportedWriter.test.ts`, and `ggml-vendor-names.test.js` on Windows (#179, fixed in PR #180).
 - B-5 (S-13, P1, blocks QA-13): `WhisperAsrEngine` in `src/services/asr/engines/whisper/index.ts` races on tier switch, delete-while-loading, and overlapping `transcribe()` cancel reset (#177, fixed in PR #182).
-- B-6 (S-14, P2, blocks QA-14): `GenerationSlot.acquire` in `src/store/generationLease.ts:65-81` deadlocks future acquirers when `beforeGrant` or `grantEngine` throws synchronously.
+- B-6 (S-14, P2, blocks QA-14): `GenerationSlot.acquire` in `src/store/generationLease.ts:65-81` deadlocks future acquirers when `beforeGrant` or `grantEngine` throws synchronously (#183, fixed in PR #184).
+- B-7 (S-15, P2, blocks QA-15): `AgentRunner` leaves `tool_choice` set on forced-final turns without `tools`, and `agentStateReducer` churns references on anonymous deltas and drops 2nd tool names.
 
 ## Test Cases
 
@@ -54,6 +56,7 @@
 - QA-12 (S-12, bug regression): `src/hooks/__tests__/useNavigationBarAppearance.test.ts`, `src/store/__tests__/phononSupportedWriter.test.ts`, and `scripts/__tests__/ggml-vendor-names.test.js` — normalize relative paths to POSIX `/` before comparing against POSIX path lists/sets.
 - QA-13 (S-13, bug regression): `src/services/asr/engines/whisper/__tests__/whisperAsrEngine.test.ts` — verifies in-flight decode drain on tier switch, pending-load release on `deleteModel`, and guarded `stopTranscription` reset on overlapping decodes.
 - QA-14 (S-14, bug regression): `src/store/__tests__/generationLease.test.ts` — verifies subsequent `acquire()` calls settle after synchronous throws in `beforeGrant` and `grantEngine`.
+- QA-15 (S-15, bug regression): `src/services/agent/__tests__/AgentRunner.test.ts` and `src/services/agent/__tests__/agentStateReducer.test.ts` — verify `tool_choice: undefined` on forced-final turns, reference equality after `marker_seen`, and multi-tool name merging.
 
 ## Runs
 
@@ -74,4 +77,5 @@
 | QA-11 | 5/19 failed on Windows / unexecuted in CI | pass | #175 / PR #176 |
 | QA-12 | 3/3 suites failed on Windows (`\` vs `/`) | pass | #179 / PR #180 |
 | QA-13 | 3/30 failed (tier-switch, delete-load, cancel races) | pass | #177 / PR #182 |
-| QA-14 | 2/12 failed (sync throw deadlock in `acquire`) | pass | GenerationSlot deadlock |
+| QA-14 | 2/12 failed (sync throw deadlock in `acquire`) | pass | #183 / PR #184 |
+| QA-15 | 3/87 failed (`tool_choice` leak + reducer churn/drop) | pass | AgentRunner + reducer fixes |
