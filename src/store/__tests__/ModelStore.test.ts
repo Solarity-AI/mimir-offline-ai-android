@@ -471,6 +471,69 @@ describe('ModelStore', () => {
     });
   });
 
+  describe('saved load settings migration (#119)', () => {
+    // What an Android install saved before 2.4: no mmap, weight repack on and
+    // a 2048 context, the settings behind the low-memory kills.
+    const savedBefore24 = () => ({
+      ...modelStore.contextInitParams,
+      version: '2.3',
+      use_mmap: 'false' as const,
+      no_extra_bufts: false,
+      n_ctx: 2048,
+    });
+    const withAndroid = async (run: () => Promise<void> | void) => {
+      const originalOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: 'android',
+      });
+      try {
+        await run();
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          configurable: true,
+          value: originalOS,
+        });
+      }
+    };
+
+    it('moves saved 2.3 settings to the 2.4 memory defaults', () =>
+      withAndroid(() => {
+        const original = modelStore.contextInitParams;
+        try {
+          modelStore.contextInitParams = savedBefore24() as any;
+          modelStore.migrateSavedContextInitParams();
+          expect(modelStore.contextInitParams).toMatchObject({
+            version: '2.4',
+            use_mmap: 'true',
+            no_extra_bufts: true,
+            n_ctx: 4096,
+          });
+        } finally {
+          modelStore.contextInitParams = original;
+        }
+      }));
+
+    it('migrates the settings it restores from storage on start-up', () =>
+      withAndroid(async () => {
+        const {makePersistable} = require('mobx-persist-store');
+        makePersistable.mockImplementationOnce((target: any) => {
+          // Storage hands back what the previous version saved.
+          target.contextInitParams = savedBefore24();
+          return Promise.resolve();
+        });
+        const StoreClass = (modelStore as any).constructor;
+        const store = new StoreClass();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(store.contextInitParams).toMatchObject({
+          version: '2.4',
+          use_mmap: 'true',
+          no_extra_bufts: true,
+          n_ctx: 4096,
+        });
+      }));
+  });
+
   describe('mergeModelLists', () => {
     it('drops non-downloaded PRESET stubs', () => {
       modelStore.models = [{...presetModelFixture, isDownloaded: false}];
