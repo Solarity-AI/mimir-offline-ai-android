@@ -197,6 +197,20 @@ describe('BenchmarkRunnerScreen', () => {
       });
     });
 
+    it('shows the answer threshold while keeping the automation status', async () => {
+      const runner = jest.fn(async (_, show) => show('running:long-answer'));
+      const loader = jest.fn().mockResolvedValue(VALID_CONFIG);
+      const view = render(
+        <BenchmarkRunnerScreen __runner={runner} __loadConfig={loader} />,
+      );
+      await act(async () => {
+        fireEvent.press(view.getByTestId('bench-run-button'));
+      });
+      expect(view.getByText(/5,000 visible characters/)).toBeTruthy();
+      expect(view.getByLabelText('running:long-answer')).toBeTruthy();
+      expect(view.queryByTestId('bench-reset-button')).toBeNull();
+    });
+
     it('reset returns status to idle', async () => {
       const runner = jest.fn(async (_cfg, setStatus) => {
         setStatus('error:test-error');

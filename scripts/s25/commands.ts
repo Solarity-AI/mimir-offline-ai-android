@@ -19,6 +19,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import {verifyModels} from './verify-models.ts';
 
 import type {BenchmarkMatrixReport} from '../../e2e/scripts/benchmark-compare.ts';
 import {
@@ -59,6 +60,10 @@ function parseFlags(argv: string[]): {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
+      if (a === '--resume') {
+        flags.resume = 'true';
+        continue;
+      }
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) {
         throw new Error(`${a} needs a value`);
@@ -88,6 +93,8 @@ export function runCli(argv: string[], io: CliIo = defaultIo): number {
     const backends = () => resolveBackends(flags.backends ?? 'cpu,gpu');
 
     switch (cmd) {
+      case 'verify-models':
+        return verifyModels(flags, io.out);
       case 'plan': {
         loadFx();
         io.out(renderShellPlan(shellPlan(gates(), backends())) + '\n');
@@ -160,7 +167,7 @@ export function runCli(argv: string[], io: CliIo = defaultIo): number {
       }
       default:
         throw new Error(
-          `unknown command "${cmd ?? ''}"; use plan, bench-config, models, model, report or crash-log`,
+          `unknown command "${cmd ?? ''}"; use verify-models, plan, bench-config, models, model, report or crash-log`,
         );
     }
   } catch (e) {
