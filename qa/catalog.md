@@ -12,6 +12,7 @@
 - S-4 (F-1, Common): Color utilities convert hex and rgb inputs without `NaN` or inverted contrast. Acceptance criteria: `hexToRGBA`, `withOpacity`, `isLightColor`, `getContrastColor`, and `createStateLayer` handle 3-digit/6-digit/8-digit hex, `rgb()`, `rgba()`, and invalid strings cleanly.
 - S-5 (F-1, Occasional): Legacy Pal records migrate cleanly and map back to UI templates. Acceptance criteria: `migrateLegacyPalToNew`, `detectLegacyPalType`, `getLegacyPalTypeForUI`, `getSchemaForLegacyType`, and `getDefaultTemplateForPalType` are 100% unit-tested.
 - S-6 (F-1, Common): PalRepository persists, queries, migrates, and updates Pal records reliably. Acceptance criteria: `PalRepository` migration, CRUD, filtering, reset, and completion settings helpers have >=95% test coverage.
+- S-7 (F-1, Occasional): DeepLinkService and DeepLinkStore handle iOS deep links and pending requests safely. Acceptance criteria: platform gating, subscription deduplication, listener error isolation, initial URL parsing, and store actions have >=95% test coverage.
 
 ## Tasks and Bugs
 
@@ -20,7 +21,8 @@
 - B-2 (S-3, P3, blocks QA-3): `hasSupportedHexagon()` ignores chipset and always returns `false` in `src/utils/hexagonDetection.ts:120-122` (#156, fixed in PR #157).
 - B-3 (S-4, P2, blocks QA-4): `src/utils/colorUtils.ts` misclassifies `rgb(0, 0, 0)` and `#fff` and returns `NaN` RGBA strings for `rgb()` and 3-digit hex (#159, fixed in PR #160).
 - T-2 (S-5): Add unit tests for `src/utils/pal-migration.ts` and `src/types/pal.ts` legacy schema helpers (#161, completed in PR #162).
-- T-3 (S-6): Expand `src/repositories/__tests__/PalRepository.test.ts` across migration, CRUD, queries, reset, and completion settings.
+- T-3 (S-6): Expand `src/repositories/__tests__/PalRepository.test.ts` across migration, CRUD, queries, reset, and completion settings (#163, completed in PR #164).
+- T-4 (S-7): Add unit tests for `src/services/DeepLinkService.ts` and `src/store/DeepLinkStore.ts`.
 
 ## Test Cases
 
@@ -30,6 +32,7 @@
 - QA-4 (S-4, bug regression): `src/utils/__tests__/colorUtils.test.ts` — `hexToRGBA`, `withOpacity`, `isLightColor`, `getContrastColor`, and `createStateLayer` pass across 3/6/8-digit hex, `rgb()`, `rgba()`, and malformed inputs.
 - QA-5 (S-5, regression): `src/utils/__tests__/pal-migration.test.ts` — covers legacy roleplay, assistant, video, and fallback Pal migration plus `detectLegacyPalType`, `getLegacyPalTypeForUI`, `getSchemaForLegacyType`, and `getDefaultTemplateForPalType`.
 - QA-6 (S-6, regression): `src/repositories/__tests__/PalRepository.test.ts` — covers JSON/AsyncStorage migration, CRUD, query filters, migration reset, and per-Pal completion settings.
+- QA-7 (S-7, regression): `src/services/__tests__/DeepLinkService.test.ts` and `src/store/__tests__/DeepLinkStore.test.ts` — cover platform gating, subscription deduplication, initial URL parsing, listener error isolation, and MobX deep-link actions.
 
 ## Runs
 
@@ -42,4 +45,5 @@
 | QA-3 | fail | pass | #156 / PR #157 |
 | QA-4 | fail | pass | #159 / PR #160 |
 | QA-5 | untested (0%) | pass | #161 / PR #162 |
-| QA-6 | partial (22.6%) | pass | T-3 (PalRepository) |
+| QA-6 | partial (22.6%) | pass | #163 / PR #164 |
+| QA-7 | partial (30.4% / 33.3%) | pass | T-4 (DeepLink) |
