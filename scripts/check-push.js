@@ -97,6 +97,34 @@ function plan(files, exists = f => fs.existsSync(path.join(ROOT, f))) {
   return cmds;
 }
 
+const WIN_CMD_SHIMS = new Set(['npx', 'yarn']);
+
+function spawnSpec(
+  cmd,
+  args,
+  platform = process.platform,
+  comSpec = process.env.ComSpec || 'cmd.exe',
+) {
+  if (platform === 'win32' && WIN_CMD_SHIMS.has(cmd)) {
+    return {cmd: comSpec, args: ['/d', '/s', '/c', cmd, ...args]};
+  }
+  return {cmd, args};
+}
+
+function runCommand(c, spawn = spawnSync) {
+  const spec = spawnSpec(c.cmd, c.args);
+  const r = spawn(spec.cmd, spec.args, {cwd: ROOT, stdio: 'inherit'});
+  if (r.error) {
+    console.error(`check:push: ${c.what} failed (${r.error.message})`);
+    return 1;
+  }
+  if (r.status !== 0) {
+    console.error(`check:push: ${c.what} failed`);
+    return r.status || 1;
+  }
+  return 0;
+}
+
 function main() {
   const files = changedFiles();
   const cmds = plan(files);
@@ -106,10 +134,9 @@ function main() {
   }
   for (const c of cmds) {
     console.log(`check:push: ${c.what}`);
-    const r = spawnSync(c.cmd, c.args, {cwd: ROOT, stdio: 'inherit'});
-    if (r.status !== 0) {
-      console.error(`check:push: ${c.what} failed`);
-      return r.status || 1;
+    const code = runCommand(c);
+    if (code !== 0) {
+      return code;
     }
   }
   console.log('check:push: all passed');
@@ -120,4 +147,4 @@ if (require.main === module) {
   process.exit(main());
 }
 
-module.exports = {plan, changedFiles};
+module.exports = {plan, changedFiles, spawnSpec, runCommand};
