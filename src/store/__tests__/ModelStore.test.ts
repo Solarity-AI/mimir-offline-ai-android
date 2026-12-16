@@ -4329,6 +4329,23 @@ describe('ModelStore', () => {
       expect(effective.use_mmap).toBe(true); // Should be boolean for llama.rn compatibility
     });
 
+    it('loads with the thread override instead of n_threads while it is set (#124)', async () => {
+      modelStore.setNThreads(6);
+      modelStore.threadOverride = 4;
+      try {
+        expect(
+          (await modelStore.getEffectiveContextInitParams()).n_threads,
+        ).toBe(4);
+      } finally {
+        modelStore.threadOverride = undefined;
+      }
+      expect((await modelStore.getEffectiveContextInitParams()).n_threads).toBe(
+        6,
+      );
+      // The override is never saved with the settings.
+      expect(modelStore.contextInitParams.n_threads).toBe(6);
+    });
+
     it('resolves smart use_mmap to true on Android even when filePath is omitted', async () => {
       const originalOS = Platform.OS;
       Object.defineProperty(Platform, 'OS', {
