@@ -10,6 +10,7 @@ import {
 import {LocalCompletionEngine} from '../../api/completionEngines';
 import {chatSessionStore, modelStore, palStore, ttsStore} from '../../store';
 import {defaultCompletionParams} from '../../utils/completionSettingsVersions';
+import {assistant, user} from '../../utils/chat';
 import {ModelOrigin} from '../../utils/types';
 import {useChatSession} from '../useChatSession';
 
@@ -229,4 +230,42 @@ it('keeps generated text when the native tokenizer is unavailable', async () => 
   await send();
   expect(lastUpdate().content).toBe('Paris.');
   expect(context.detokenize).not.toHaveBeenCalled();
+});
+
+it('makes room for an unusually large native template while retaining the system prompt', async () => {
+  const model = modelStore.models[0];
+  modelStore.models = [
+    {
+      ...model,
+      chatTemplate: {...model.chatTemplate, systemPrompt: 'Be concise.'},
+    },
+  ] as any;
+  const rows = Array.from({length: 12}, (_, i) => ({
+    id: String(i),
+    type: 'text',
+    author: i % 2 === 0 ? assistant : user,
+    text: 'old text ' + i,
+  }));
+  jest
+    .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+    .mockReturnValue(rows as any);
+  (context.getFormattedChat as jest.Mock).mockImplementation(
+    async messages => ({
+      type: 'jinja',
+      prompt: 'x'.repeat(200 * messages.length),
+    }),
+  );
+  context.tokenize = jest.fn(async (text: string) => ({
+    tokens: Array(text.length).fill(1),
+  })) as any;
+  (context.completion as jest.Mock).mockResolvedValue({
+    text: 'Hi',
+    content: 'Hi',
+  });
+  await send();
+  const messages = (context.completion as jest.Mock).mock.calls[0][0].messages;
+  expect(messages.length * 200).toBeLessThan(2048);
+  expect(messages[0]).toEqual({role: 'system', content: 'Be concise.'});
+  expect(messages[messages.length - 1].content).toBe(textMessage.text);
+  expect(rows).toHaveLength(12);
 });

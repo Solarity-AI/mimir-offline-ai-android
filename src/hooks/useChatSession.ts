@@ -4,6 +4,8 @@ import {AccessibilityInfo} from 'react-native';
 import {toJS} from 'mobx';
 import type {JinjaFormattedChatResult} from 'llama.rn';
 
+import {advanceSummary, localHistory} from '../services/context/localHistory';
+import {afterAnswer, cancelIdleChat} from '../services/context/idleChat';
 import {EXTENDED_UI} from '../config/features';
 import {defaultCompletionParams} from '../utils/completionSettingsVersions';
 import {localChatEngine} from '../services/templates/localChat';
@@ -94,6 +96,7 @@ import {
 // What the context policy needs from the send: the hook's per-session
 // compaction memory and the leased engine that writes summaries.
 type ContextCompactionDeps = {
+  localChatOnly: boolean;
   memory: CompactionMemory;
   counter: TokenCounter;
   engine: CompletionEngine;
@@ -103,10 +106,12 @@ type ContextCompactionDeps = {
 // Template tokens for the generation prompt and the system message frame.
 const PROMPT_FRAME_TOKENS = 16;
 
-// Context policy for a local send: once the prompt nears the context window,
-// old turns are summarized by the loaded model or dropped so the reply still
-// fits. Returns undefined (send the full history, as before) for a remote
-// model, an unknown window or any failure.
+const localWindow = () =>
+  modelStore.activeModelCaps.effectiveContextLength ??
+  modelStore.contextInitParams.n_ctx;
+
+// Offline chat uses the last completed checkpoint. Only the extended
+// interface runs its original tool-aware compaction during a send.
 const compactForSend = async ({
   rows,
   isMultimodalEnabled,
@@ -127,12 +132,14 @@ const compactForSend = async ({
   deps: ContextCompactionDeps | undefined;
 }): Promise<CompactHistoryResult | undefined> => {
   const model = modelStore.activeModel;
-  const nCtx = modelStore.activeModelCaps.effectiveContextLength;
+  const nCtx = deps?.localChatOnly
+    ? localWindow()
+    : modelStore.activeModelCaps.effectiveContextLength;
   const sessionId = chatSessionStore.activeSessionId;
   if (!deps || !model || model.origin === ModelOrigin.REMOTE || !nCtx) {
     return undefined;
   }
-  if (!sessionId) {
+  if (!sessionId && !deps.localChatOnly) {
     return undefined;
   }
   try {
@@ -149,8 +156,11 @@ const compactForSend = async ({
       fixedCounts.reduce((a, b) => a + b, 0) +
       (await counter.countMessage(userMessage)) +
       PROMPT_FRAME_TOKENS;
+    if (deps.localChatOnly) {
+      return await localHistory({rows, nCtx, counter, fixedTokens});
+    }
     const result = await compactHistory({
-      sessionId,
+      sessionId: sessionId!,
       entries: toHistoryEntries(rows, isMultimodalEnabled),
       fixedTokens,
       nCtx,
@@ -177,6 +187,16 @@ const compactForSend = async ({
     }
     return result;
   } catch (e) {
+    if (deps.localChatOnly) {
+      // Never fall back to an unbounded replay on a local device.
+      return {
+        entries: [],
+        summary: '',
+        promptTokens: nCtx,
+        action: 'slid',
+        droppedNow: rows.length,
+      };
+    }
     if (!deps.signal.aborted) {
       console.warn('[chat] context policy failed; sending full history', e);
     }
@@ -315,7 +335,7 @@ const prepareCompletion = async ({
 
   // Reseed the read_url exfiltration allowlist for this run; the trust policy
   // (which sources count) lives in the talents module.
-  seedReadUrlAllowlist(messages, currentMessages);
+  seedReadUrlAllowlist(messages, localSettings ? [] : currentMessages);
 
   const completionParamsWithAppProps = {
     ...sessionCompletionSettings,
@@ -892,6 +912,7 @@ export const useChatSession = (
     message: MessageType.PartialText,
     opts: SendOptions = {},
   ): Promise<UndoneSend | undefined> => {
+    cancelIdleChat();
     const sentFrom = chatSessionStore.activeSessionId;
     const stopsAtSend = stopsBeforeLease.current;
     if (modelStore.isGenerationBusy) {
@@ -989,21 +1010,11 @@ export const useChatSession = (
     const isMultimodalEnabled =
       !localChatOnly && modelStore.activeModelCaps.visionActive;
 
-    const rows = toJS(chatSessionStore.currentSessionMessages);
-    // Keep old tool payloads and thinking in storage only. A new local
-    // question should not replay hidden features or their output.
+    // Snapshot the order before adding the new question. Local history reads
+    // only visible text, without deep-copying old reasoning or tool results.
     const currentMessages = localChatOnly
-      ? rows.map(row =>
-          row.type === 'assistant_turn'
-            ? {
-                ...row,
-                steps: row.steps
-                  .filter(step => step.content?.trim())
-                  .map(step => ({content: step.content})),
-              }
-            : row,
-        )
-      : rows;
+      ? chatSessionStore.currentSessionMessages.slice()
+      : toJS(chatSessionStore.currentSessionMessages);
 
     const textMessage: MessageType.Text = {
       author: user,
@@ -1040,12 +1051,10 @@ export const useChatSession = (
         ? palStore.pals.find(p => p.id === activeSession.activePalId)
         : null;
 
-    const systemMessages = localChatOnly
-      ? []
-      : resolveSystemMessages({
-          pal,
-          model: modelStore.activeModel,
-        });
+    const systemMessages = resolveSystemMessages({
+      pal,
+      model: modelStore.activeModel,
+    });
 
     const savedLimit =
       activeSession?.settingsSource === 'custom'
@@ -1072,6 +1081,7 @@ export const useChatSession = (
       currentMessages,
       spoken: !localChatOnly && !!opts.spoken,
       compaction: {
+        localChatOnly,
         memory: compactionMemoryRef.current,
         counter: tokenCounterFor(modelStore.context),
         engine,
@@ -1118,20 +1128,53 @@ export const useChatSession = (
     // non-null assertion below throws TypeError on every server-mode
     // turn (caught + warned, but noisy).
     const localContext = modelStore.context;
+    let availableRoom = room;
     let replyTemplate: JinjaFormattedChatResult | undefined;
     if (localContext && localChatOnly) {
       // Ask the same GGUF formatter as completion() which channel opens
       // the reply. This is needed when a partial parse returns raw text only.
       try {
-        replyTemplate = await localContext.getFormattedChat(
-          cleanCompletionParams.messages ?? [],
-          undefined,
-          {
-            jinja: true,
-            enable_thinking: cleanCompletionParams.enable_thinking,
-            reasoning_format: 'auto',
-          },
+        // Templates can add substantially more than the per-row estimate.
+        // Check the exact rendering and, only on overflow, binary search for
+        // the largest suffix of whole turns that still leaves reply space.
+        const full = cleanCompletionParams.messages ?? [];
+        const prefix = full[0]?.role === 'system' ? full.slice(0, 1) : [];
+        const starts = full.flatMap((msg, i) =>
+          msg.role === 'user' ? [i] : [],
         );
+        const nCtx = localWindow();
+        let low = 0;
+        let high = starts.length - 1;
+        let index = 0;
+        while (low <= high && !lease.signal.aborted) {
+          const candidate =
+            index === 0 ? full : [...prefix, ...full.slice(starts[index])];
+          const formatted = await localContext.getFormattedChat(
+            candidate,
+            undefined,
+            {
+              jinja: true,
+              enable_thinking: cleanCompletionParams.enable_thinking,
+              reasoning_format: 'auto',
+              chat_template_kwargs: cleanCompletionParams.chat_template_kwargs,
+            },
+          );
+          const used =
+            formatted?.prompt && localContext.tokenize
+              ? (await localContext.tokenize(formatted.prompt))?.tokens?.length
+              : undefined;
+          if (!used || used <= nCtx * 0.67 || index === starts.length - 1) {
+            replyTemplate = formatted;
+            cleanCompletionParams.messages = candidate;
+            if (used) {
+              availableRoom = Math.max(0, nCtx - used);
+            }
+            high = index - 1;
+          } else {
+            low = index + 1;
+          }
+          index = Math.floor((low + high) / 2);
+        }
       } catch {
         // Let completion report an actual template error through the usual path.
       }
@@ -1167,7 +1210,7 @@ export const useChatSession = (
             ? localChatEngine(engine, {
                 signal: lease.signal,
                 mayThink,
-                room,
+                room: availableRoom,
                 template: replyTemplate,
                 tokenizer: localContext,
               })
@@ -1256,6 +1299,46 @@ export const useChatSession = (
         if (performance.now() - lastYieldTs >= YIELD_INTERVAL_MS) {
           await yieldToTouches(lease.signal);
           lastYieldTs = performance.now();
+        }
+
+        if (
+          localChatOnly &&
+          event.type === 'run_finished' &&
+          !lease.signal.aborted &&
+          !event.result.finalResult.interrupted
+        ) {
+          const {sessionId, id} = messageInfo;
+          const counter = tokenCounterFor(localContext);
+          const nCtx = localWindow();
+          afterAnswer(engine, modelStore.tryAcquireGeneration, async idle => {
+            const session = chatSessionStore.sessions.find(
+              s => s.id === sessionId,
+            );
+            if (!session || session.messages[0]?.id !== id) {
+              return;
+            }
+            const rows = session.messages.slice();
+            const first = rows[rows.length - 1];
+            const rollingSummary = await advanceSummary({
+              rows,
+              nCtx,
+              counter,
+              signal: idle.signal,
+              summarize: createEngineSummarizer(idle.engine, {
+                signal: idle.signal,
+                stop: cleanCompletionParams.stop,
+              }),
+            });
+            if (
+              rollingSummary &&
+              !idle.signal.aborted &&
+              session.messages[0]?.id === id
+            ) {
+              await chatSessionStore.updateMessage(first.id, sessionId, {
+                metadata: {rollingSummary},
+              });
+            }
+          });
         }
 
         if (event.type === 'run_failed') {

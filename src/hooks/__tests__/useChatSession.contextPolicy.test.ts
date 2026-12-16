@@ -187,3 +187,72 @@ describe('useChatSession context policy', () => {
     ).toHaveLength(25);
   });
 });
+
+describe('offline conversation', () => {
+  it.each([5, 50, 200])(
+    'fits %i turns without running a summary before the answer',
+    async turns => {
+      rows = chatRows(turns);
+      const oldest = rows[rows.length - 1];
+      oldest.metadata = {
+        rollingSummary: {throughId: 'a0', text: 'The orchard grows mangoes.'},
+      };
+      const {result} = renderHook(() =>
+        useChatSession({current: null}, user, assistant),
+      );
+      await act(async () => {
+        await result.current.handleSendPress(textMessage, {
+          localChatOnly: true,
+        });
+      });
+      expect(calls[0]).toBe(replyCall());
+      const sent = JSON.stringify(replyCall().messages);
+      expect(sent).toContain('The orchard grows mangoes.');
+      expect(sent).toContain(`answer ${turns - 1} `);
+      expect(sent).not.toContain('answer 0 ');
+      expect(rows).toHaveLength(2 * turns);
+      expect(replyCall().messages.length).toBeLessThanOrEqual(16);
+    },
+  );
+});
+
+it('checkpoints older rows on the same idle engine only after a local answer', async () => {
+  rows = chatRows(12);
+  const session = {...sessionFixtures[0], id: 'session-1', messages: rows};
+  chatSessionStore.sessions = [session] as any;
+  const add = jest.mocked(chatSessionStore.addMessageToCurrentSession);
+  const original = add.getMockImplementation();
+  add.mockImplementation(async row => {
+    row.id = row.type === 'assistant_turn' ? 'answer' : 'prompt';
+    rows.unshift(row);
+  });
+  try {
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, user, assistant),
+    );
+    await act(async () => {
+      await result.current.handleSendPress(textMessage, {localChatOnly: true});
+    });
+    expect(calls[0]).toBe(replyCall());
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(summaryCalls()).toHaveLength(1);
+    expect(chatSessionStore.updateMessage).toHaveBeenCalledWith(
+      'u0',
+      'session-1',
+      {
+        metadata: {
+          rollingSummary: {
+            text: 'The user asked numbered questions.',
+            throughId: expect.stringMatching(/^a/),
+          },
+        },
+      },
+    );
+    expect(modelStore.isGenerationBusy).toBe(false);
+  } finally {
+    add.mockReset();
+    if (original) {
+      add.mockImplementation(original);
+    }
+  }
+});
