@@ -22,7 +22,8 @@ import com.pocketpal.R
  * guards it with the DUMP permission, which only the adb shell holds, so no
  * app and no screen can start it. Results go to logcat under
  * `[BackgroundProof]` (counts only). It is never restarted after a kill and
- * stops itself when the task ends.
+ * stops itself when the task ends. An optional `--ei threads <n>` loads with
+ * n threads instead of the n_threads setting (#124).
  */
 class BackgroundProofService : HeadlessJsTaskService() {
 
@@ -57,6 +58,9 @@ class BackgroundProofService : HeadlessJsTaskService() {
             putInt(EXTRA_RUNS, request.runs)
             request.prompt?.let { putString(EXTRA_PROMPT, it) }
             intent?.getStringExtra(EXTRA_IMPORT)?.let { putString(EXTRA_IMPORT, it) }
+            if (intent?.hasExtra(EXTRA_THREADS) == true) {
+                putInt(EXTRA_THREADS, intent.getIntExtra(EXTRA_THREADS, 0))
+            }
         }
         return HeadlessJsTaskConfig(TASK_KEY, data, 0L, true)
     }
@@ -114,6 +118,7 @@ class BackgroundProofService : HeadlessJsTaskService() {
         const val EXTRA_RUNS = "runs"
         const val EXTRA_PROMPT = "prompt"
         const val EXTRA_IMPORT = "import"
+        const val EXTRA_THREADS = "threads"
         private const val TAG = "MimirProof"
         private const val CHANNEL_ID = "background_proof"
         private const val NOTIFICATION_ID = 0x4d50

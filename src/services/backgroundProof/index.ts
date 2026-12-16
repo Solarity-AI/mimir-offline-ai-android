@@ -41,6 +41,9 @@ import {runAgent} from '../agent';
 export const BACKGROUND_PROOF_TASK = 'MimirBackgroundProof';
 export const DEFAULT_PROOF_PROMPT = 'Explain how tides work in detail';
 export const MAX_PROOF_RUNS = 10;
+export const MAX_PROOF_THREADS = 16;
+/** How often a run reports its tokens and characters so far. */
+export const PROGRESS_EVERY_MS = 10_000;
 const AUTO_RELEASE_REASON = 'background-proof';
 const LIBRARY_WAIT_MS = 60_000;
 
@@ -52,6 +55,8 @@ export type ProofRequest = {
   prompt: string;
   /** A GGUF pushed into the app's own external files folder to register. */
   importPath?: string;
+  /** Load with this many threads instead of the n_threads setting. */
+  threads?: number;
 };
 
 /** Reads the service's extras; null when no model is named. */
@@ -77,7 +82,18 @@ export function parseProofRequest(data: unknown): ProofRequest | null {
     typeof raw.import === 'string' && raw.import.trim()
       ? raw.import.trim()
       : undefined;
-  return {models, runs, prompt, ...(importPath ? {importPath} : {})};
+  const threadsAsked = Number(raw.threads);
+  const threads =
+    raw.threads != null && Number.isFinite(threadsAsked) && threadsAsked >= 1
+      ? Math.min(MAX_PROOF_THREADS, Math.round(threadsAsked))
+      : undefined;
+  return {
+    models,
+    runs,
+    prompt,
+    ...(importPath ? {importPath} : {}),
+    ...(threads ? {threads} : {}),
+  };
 }
 
 /**
@@ -197,7 +213,41 @@ const waitFor = async (ready: () => boolean, ms: number) => {
   return ready();
 };
 
-async function oneRun(prompt: string): Promise<CompletionResult | undefined> {
+/**
+ * Counts a run's streamed tokens and characters and reports them every
+ * `everyMs`, so a slow or stalled run shows where it is before it ends.
+ */
+export function progressCounter(
+  report: (fields: Record<string, number>) => void,
+  everyMs: number = PROGRESS_EVERY_MS,
+  now: () => number = Date.now,
+) {
+  const started = now();
+  let last = started;
+  let tokens = 0;
+  let chars = 0;
+  let reasoningChars = 0;
+  return (delta: {content?: string; reasoningContent?: string}) => {
+    tokens += 1;
+    chars += delta.content?.length ?? 0;
+    reasoningChars += delta.reasoningContent?.length ?? 0;
+    const t = now();
+    if (t - last >= everyMs) {
+      last = t;
+      report({
+        tokens,
+        chars,
+        reasoning_chars: reasoningChars,
+        ms: t - started,
+      });
+    }
+  };
+}
+
+async function oneRun(
+  prompt: string,
+  onToken: (delta: {content?: string; reasoningContent?: string}) => void,
+): Promise<CompletionResult | undefined> {
   const lease = await modelStore.acquireGeneration();
   if (!lease) {
     throw new Error('no model is loaded');
@@ -252,7 +302,9 @@ async function oneRun(prompt: string): Promise<CompletionResult | undefined> {
     });
     let final: CompletionResult | undefined;
     for await (const event of events) {
-      if (event.type === 'run_finished') {
+      if (event.type === 'token') {
+        onToken(event.delta);
+      } else if (event.type === 'run_finished') {
         final = event.result.finalResult;
       }
     }
@@ -289,6 +341,10 @@ async function proveModel(needle: string, request: ProofRequest) {
   }
   const previous = modelStore.activeModelId;
   const t0 = Date.now();
+  if (request.threads && modelStore.activeModelId === model.id) {
+    // Already loaded with the n_threads setting: load again with the override.
+    await modelStore.manualReleaseContext();
+  }
   if (modelStore.activeModelId !== model.id || !modelStore.context) {
     try {
       await modelStore.selectModel(model);
@@ -307,11 +363,19 @@ async function proveModel(needle: string, request: ProofRequest) {
     bytes: model.size,
     load_ms: Date.now() - t0,
     n_ctx: modelStore.activeModelCaps.effectiveContextLength,
+    n_threads:
+      modelStore.threadOverride ?? modelStore.contextInitParams.n_threads,
+    use_mmap: modelStore.contextInitParams.use_mmap ?? null,
   });
   for (let run = 1; run <= request.runs; run++) {
     const started = Date.now();
     try {
-      const result = await oneRun(request.prompt);
+      const result = await oneRun(
+        request.prompt,
+        progressCounter(fields =>
+          log('progress', {model: model.id, run, ...fields}),
+        ),
+      );
       log('run', {
         model: model.id,
         run,
@@ -337,8 +401,15 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
     log('refused', {reason: 'no model named (extra "model")'});
     return;
   }
-  log('start', {models: request.models, runs: request.runs});
+  log('start', {
+    models: request.models,
+    runs: request.runs,
+    threads: request.threads ?? null,
+  });
   modelStore.disableAutoRelease(AUTO_RELEASE_REASON);
+  runInAction(() => {
+    modelStore.threadOverride = request.threads;
+  });
   const lastUsed = modelStore.lastUsedModelId;
   try {
     if (!(await waitFor(() => modelStore.libraryReady, LIBRARY_WAIT_MS))) {
@@ -357,6 +428,9 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
       await proveModel(needle, request);
     }
   } finally {
+    runInAction(() => {
+      modelStore.threadOverride = undefined;
+    });
     modelStore.enableAutoRelease(AUTO_RELEASE_REASON);
     // In the background the app frees its model, as auto-release would have,
     // and shows no model as loaded.

@@ -10,6 +10,7 @@ import {
   isImportablePath,
   localChatParams,
   parseProofRequest,
+  progressCounter,
   runBackgroundProof,
 } from '..';
 
@@ -68,6 +69,47 @@ describe('parseProofRequest', () => {
     expect(
       parseProofRequest({model: 'LFM3, Qwen3.5 4B ,,LFM3'})?.models,
     ).toEqual(['LFM3', 'Qwen3.5 4B', 'LFM3']);
+  });
+});
+
+describe('parseProofRequest threads (#124)', () => {
+  it('reads an optional thread count of 1 to 16 and ignores anything else', () => {
+    expect(parseProofRequest({model: 'LFM3'})?.threads).toBeUndefined();
+    expect(parseProofRequest({model: 'LFM3', threads: 4})?.threads).toBe(4);
+    expect(parseProofRequest({model: 'LFM3', threads: 64})?.threads).toBe(16);
+    expect(parseProofRequest({model: 'LFM3', threads: 0})?.threads).toBe(
+      undefined,
+    );
+    expect(parseProofRequest({model: 'LFM3', threads: 'x'})?.threads).toBe(
+      undefined,
+    );
+  });
+});
+
+describe('progressCounter (#124)', () => {
+  it('reports tokens and characters so far once per interval', () => {
+    let t = 0;
+    const reports: Record<string, number>[] = [];
+    const count = progressCounter(
+      r => reports.push(r),
+      10_000,
+      () => t,
+    );
+    t = 4_000;
+    count({content: 'Tides '});
+    t = 9_000;
+    count({reasoningContent: 'think'});
+    expect(reports).toEqual([]);
+    t = 10_000;
+    count({content: 'rise.'});
+    t = 15_000;
+    count({content: ' And'});
+    t = 21_000;
+    count({content: ' fall.'});
+    expect(reports).toEqual([
+      {tokens: 3, chars: 11, reasoning_chars: 5, ms: 10_000},
+      {tokens: 5, chars: 21, reasoning_chars: 5, ms: 21_000},
+    ]);
   });
 });
 
@@ -210,6 +252,26 @@ describe('runBackgroundProof', () => {
       eos: true,
     });
     expect(modelStore.manualReleaseContext).toHaveBeenCalled();
+  });
+
+  it('loads with the asked thread count and drops the override afterwards (#124)', async () => {
+    const seen: (number | undefined)[] = [];
+    (modelStore.selectModel as jest.Mock).mockImplementationOnce(
+      async (model: any) => {
+        seen.push(modelStore.threadOverride);
+        runInAction(() => {
+          modelStore.activeModelId = model.id;
+          modelStore.context = {id: 1} as any;
+        });
+      },
+    );
+
+    await runBackgroundProof({model: 'LFM3', runs: 0, threads: 4});
+
+    expect(seen).toEqual([4]);
+    expect(modelStore.threadOverride).toBeUndefined();
+    const loaded = proofLines(logSpy).find(l => l.event === 'loaded');
+    expect(loaded?.n_threads).toBe(4);
   });
 
   it('loads a comma list in order and keeps the model the app opens with', async () => {

@@ -320,6 +320,12 @@ class ModelStore {
 
   max_threads: number = 4; // Will be set in constructor
 
+  // Thread count for the next loads instead of n_threads; never persisted.
+  // The adb-only background proof sets it: a locked phone may allow the app
+  // fewer CPUs than n_threads, and llama threads that outnumber the allowed
+  // CPUs spin-wait on each other until generation all but stops (#124).
+  threadOverride: number | undefined = undefined;
+
   activeModelId: string | undefined = undefined;
 
   // Flag to track if multimodal is currently active
@@ -787,7 +793,7 @@ class ModelStore {
       n_ctx: effectiveContext,
       n_batch: effectiveBatch,
       n_ubatch: effectiveUBatch,
-      n_threads: this.contextInitParams.n_threads,
+      n_threads: this.threadOverride ?? this.contextInitParams.n_threads,
       flash_attn_type, // NEW: replaces flash_attn boolean
       cache_type_k: this.contextInitParams.cache_type_k,
       cache_type_v: this.contextInitParams.cache_type_v,
@@ -3527,6 +3533,7 @@ class ModelStore {
         no_extra_bufts: loadedSettings.no_extra_bufts,
         n_ctx: loadedSettings.n_ctx,
         n_gpu_layers: loadedSettings.n_gpu_layers,
+        n_threads: loadedSettings.n_threads,
       });
 
       // If a newer model request arrived while initLlama ran, release this
