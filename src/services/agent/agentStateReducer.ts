@@ -37,19 +37,24 @@ export function agentStateReducer(
           .map(tc => tc.function?.name)
           .filter((n): n is string => !!n);
         const alreadyGenerating = state.status === 'generating_tool_call';
-        // Carry names — later deltas sometimes drop the function name
-        // once it's been emitted, leaving anonymous calls.
-        const carryNames =
-          alreadyGenerating && state.pendingTalentNames.length > 0
-            ? state.pendingTalentNames
-            : names;
-        if (alreadyGenerating && carryNames === state.pendingTalentNames) {
-          return state;
+        if (alreadyGenerating) {
+          // Carry prior names — later deltas may drop earlier function names
+          // or add newly named tools in a multi-tool turn.
+          const added = [...new Set(names)].filter(
+            n => !state.pendingTalentNames.includes(n),
+          );
+          if (added.length === 0) {
+            return state;
+          }
+          return {
+            ...state,
+            pendingTalentNames: [...state.pendingTalentNames, ...added],
+          };
         }
         return {
           ...state,
           status: 'generating_tool_call',
-          pendingTalentNames: carryNames,
+          pendingTalentNames: [...new Set(names)],
         };
       }
       // First content/reasoning token flips out of prefill.
