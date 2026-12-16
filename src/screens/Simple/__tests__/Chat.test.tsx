@@ -136,3 +136,26 @@ it('keeps a typed draft with its own chat and sends its trimmed text once', asyn
     saveDraft.mockReset();
   }
 });
+
+it('keeps the composer usable after a full reply without sending the reader away', () => {
+  runInAction(() => {
+    chatSessionStore.lastCompletionResult = {
+      contextFull: true,
+      isRemote: false,
+    };
+  });
+  const draft = jest.mocked(chatSessionStore.getDraft);
+  draft.mockReturnValue('Continue here');
+  try {
+    const view = renderChat();
+    expect(view.queryByText(/start a new chat|model.s limit/i)).toBeNull();
+    expect(
+      view.getByTestId('send-button').props.accessibilityState?.disabled,
+    ).not.toBe(true);
+  } finally {
+    draft.mockReturnValue('');
+    runInAction(() => {
+      chatSessionStore.lastCompletionResult = undefined;
+    });
+  }
+});

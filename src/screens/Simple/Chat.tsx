@@ -324,21 +324,13 @@ export const SimpleChat = observer(() => {
           <Welcome onSend={send} busy={busy} />
         ) : null}
         {ready ? (
-          <>
-            {chatSessionStore.lastCompletionResult?.contextFull && (
-              <Text style={[styles.hint, {color: c.muted}]}>
-                This chat has reached the model’s limit. Start a new chat to
-                continue.
-              </Text>
-            )}
-            <Composer
-              key={draftKey}
-              busy={busy}
-              send={send}
-              stop={handleStopPress}
-              draftKey={draftKey}
-            />
-          </>
+          <Composer
+            key={draftKey}
+            busy={busy}
+            send={send}
+            stop={handleStopPress}
+            draftKey={draftKey}
+          />
         ) : (
           <View style={messages.length ? styles.reconnect : styles.setup}>
             <StartModel />
@@ -434,10 +426,4 @@ const styles = StyleSheet.create({
   mic: {width: 48, height: 48},
   setup: {flex: 1, justifyContent: 'center'},
   reconnect: {maxHeight: '55%'},
-  hint: {
-    fontSize: 14,
-    lineHeight: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
 });
