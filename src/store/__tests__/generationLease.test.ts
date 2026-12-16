@@ -161,4 +161,55 @@ describe('GenerationSlot', () => {
     expect(lease!.signal.aborted).toBe(true);
     expect(slot.isBusy).toBe(false);
   });
+
+  it('releases the turn when beforeGrant throws synchronously', async () => {
+    const slot = new GenerationSlot();
+
+    await expect(
+      slot.acquire(
+        () => {
+          throw new Error('beforeGrant boom');
+        },
+        () => engineA,
+      ),
+    ).rejects.toThrow('beforeGrant boom');
+
+    expect(slot.isBusy).toBe(false);
+    let settled = false;
+    const next = slot
+      .acquire(immediately, () => engineB)
+      .then(lease => {
+        settled = true;
+        return lease;
+      });
+    await flush();
+    expect(settled).toBe(true);
+    const lease = await next;
+    expect(lease?.engine).toBe(engineB);
+    lease!.end();
+  });
+
+  it('releases the turn when grantEngine throws synchronously', async () => {
+    const slot = new GenerationSlot();
+
+    await expect(
+      slot.acquire(immediately, () => {
+        throw new Error('grantEngine boom');
+      }),
+    ).rejects.toThrow('grantEngine boom');
+
+    expect(slot.isBusy).toBe(false);
+    let settled = false;
+    const next = slot
+      .acquire(immediately, () => engineB)
+      .then(lease => {
+        settled = true;
+        return lease;
+      });
+    await flush();
+    expect(settled).toBe(true);
+    const lease = await next;
+    expect(lease?.engine).toBe(engineB);
+    lease!.end();
+  });
 });

@@ -67,18 +67,26 @@ export class GenerationSlot {
     this.turnsEnded = new Promise(resolve => {
       endTurn = resolve;
     });
+    let granted = false;
     try {
-      await previousTurnEnded;
-      await beforeGrant().catch(() => {});
+      try {
+        await previousTurnEnded;
+        await beforeGrant().catch(() => {});
+      } finally {
+        this.queuedAcquirers -= 1;
+      }
+      const engine = grantEngine();
+      if (!engine) {
+        return null;
+      }
+      const lease = this.grant(engine, endTurn);
+      granted = true;
+      return lease;
     } finally {
-      this.queuedAcquirers -= 1;
+      if (!granted) {
+        endTurn();
+      }
     }
-    const engine = grantEngine();
-    if (!engine) {
-      endTurn();
-      return null;
-    }
-    return this.grant(engine, endTurn);
   }
 
   /** Grants at once, or returns null while a lease is held or acquirers wait. */
