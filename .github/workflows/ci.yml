@@ -28,6 +28,9 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
+        env:
+          # JS lint, typecheck and unit tests mock llama.rn and never link native binaries.
+          RNLLAMA_SKIP_POSTINSTALL: '1'
         run: yarn install --frozen-lockfile --prefer-offline
 
       - name: Validate l10n files
