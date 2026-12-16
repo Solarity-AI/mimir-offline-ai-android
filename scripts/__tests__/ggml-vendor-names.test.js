@@ -149,7 +149,7 @@ describe('names the app shares with the vendored ggml', () => {
       ...APP_FILES.map(file => path.join(ROOT, file)),
     ];
     const offenders = files
-      .map(file => path.relative(ROOT, file))
+      .map(file => path.relative(ROOT, file).replace(/\\/g, '/'))
       .filter(file => !EXEMPT.has(file))
       .filter(file =>
         /LM_GGML|lm_ggml/.test(fs.readFileSync(path.join(ROOT, file), 'utf-8')),
