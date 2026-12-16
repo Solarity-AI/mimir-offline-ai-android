@@ -6,6 +6,11 @@ import type {JinjaFormattedChatResult} from 'llama.rn';
 
 import {advanceSummary, localHistory} from '../services/context/localHistory';
 import {afterAnswer, cancelIdleChat} from '../services/context/idleChat';
+import {
+  finishFirstExchange,
+  generateTitle,
+  startTitle,
+} from '../services/context/chatTitle';
 import {EXTENDED_UI} from '../config/features';
 import {defaultCompletionParams} from '../utils/completionSettingsVersions';
 import {localChatEngine} from '../services/templates/localChat';
@@ -1031,6 +1036,8 @@ export const useChatSession = (
         ...(!localChatOnly && opts.spoken ? {spoken: true} : {}),
       },
     };
+    const selectedModelId = modelStore.activeModel?.id;
+    const firstLocalTurn = localChatOnly && !chatSessionStore.activeSessionId;
     const wasUntitled =
       (chatSessionStore.sessions.find(
         s => s.id === chatSessionStore.activeSessionId,
@@ -1046,6 +1053,9 @@ export const useChatSession = (
     const activeSession = chatSessionStore.sessions.find(
       s => s.id === chatSessionStore.activeSessionId,
     );
+    if (firstLocalTurn && activeSession && selectedModelId) {
+      startTitle(activeSession, selectedModelId, message.text);
+    }
     const pal =
       !localChatOnly && activeSession?.activePalId
         ? palStore.pals.find(p => p.id === activeSession.activePalId)
@@ -1308,6 +1318,12 @@ export const useChatSession = (
           !event.result.finalResult.interrupted
         ) {
           const {sessionId, id} = messageInfo;
+          if (firstLocalTurn && activeSession?.id === sessionId) {
+            finishFirstExchange(
+              activeSession,
+              event.result.finalResult.content,
+            );
+          }
           const counter = tokenCounterFor(localContext);
           const nCtx = localWindow();
           afterAnswer(engine, modelStore.tryAcquireGeneration, async idle => {
@@ -1315,6 +1331,29 @@ export const useChatSession = (
               s => s.id === sessionId,
             );
             if (!session || session.messages[0]?.id !== id) {
+              return;
+            }
+            if (selectedModelId) {
+              try {
+                await generateTitle(
+                  session,
+                  selectedModelId,
+                  idle,
+                  counter,
+                  nCtx,
+                  cleanCompletionParams.stop,
+                  (name, current) =>
+                    chatSessionStore.updateSessionTitleBySessionId(
+                      sessionId,
+                      name,
+                      current,
+                    ),
+                );
+              } catch {
+                // A failed title must not prevent the history checkpoint.
+              }
+            }
+            if (idle.signal.aborted) {
               return;
             }
             const rows = session.messages.slice();

@@ -17,6 +17,7 @@ import {chatSessionRepository} from '../repositories/ChatSessionRepository';
 import {defaultCompletionParams} from '../utils/completionSettingsVersions';
 import {derivedText} from '../utils/chat';
 import {palStore} from './PalStore';
+import {cancelTitle, provisionalTitle} from '../services/context/chatTitle';
 import {deriveToolSchemas} from '../services/talents';
 import {AgentUiState, initialAgentUiState} from '../services/agent';
 
@@ -31,7 +32,6 @@ type MessageUpdate =
   | Partial<Omit<MessageType.AssistantTurn, 'type' | 'id' | 'author'>>;
 
 export const NEW_SESSION_TITLE = 'New Session';
-const TITLE_LIMIT = 40;
 
 // Coalesce per-token writes into batched UI flushes (~33 Hz).
 const STREAMING_THROTTLE_MS = 30;
@@ -435,9 +435,29 @@ class ChatSessionStore {
   async updateSessionTitleBySessionId(
     sessionId: string,
     newTitle: string,
+    stillCurrent?: () => boolean,
   ): Promise<void> {
     try {
-      await chatSessionRepository.updateSessionTitle(sessionId, newTitle);
+      if (stillCurrent) {
+        if (!stillCurrent()) {
+          return;
+        }
+        await chatSessionRepository.updateSessionTitle(
+          sessionId,
+          newTitle,
+          stillCurrent,
+        );
+        if (!stillCurrent()) {
+          return;
+        }
+      } else {
+        const target = this.sessions.find(s => s.id === sessionId);
+        if (target) {
+          // Cancel before awaiting storage, including edits to identical text.
+          cancelTitle(target);
+        }
+        await chatSessionRepository.updateSessionTitle(sessionId, newTitle);
+      }
 
       const session = this.sessions.find(s => s.id === sessionId);
       if (session) {
@@ -468,10 +488,7 @@ class ChatSessionStore {
       return;
     }
     runInAction(() => {
-      session.title =
-        titleSource.length > TITLE_LIMIT
-          ? `${titleSource.substring(0, TITLE_LIMIT)}...`
-          : titleSource;
+      session.title = provisionalTitle(titleSource);
     });
 
     await chatSessionRepository.updateSessionTitle(session.id, session.title);
