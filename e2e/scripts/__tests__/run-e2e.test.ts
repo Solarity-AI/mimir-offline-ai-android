@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
 
 import {
   classifyCleanRun,
@@ -250,26 +251,33 @@ test('a truncated or non-list model report is left out of the merge', () => {
 // outputDir) and a screenshot to DEVICEFARM_SCREENSHOT_PATH.
 const E2E_DIR = path.join(__dirname, '..', '..');
 const REPORTS_DIR = path.join(E2E_DIR, 'reports');
-const TS_NODE = path.join(E2E_DIR, 'node_modules', '.bin', 'ts-node');
+const TS_NODE_BIN = path.join(E2E_DIR, 'node_modules', 'ts-node', 'dist', 'bin.js');
 
-const WDIO_STUB = `#!/bin/sh
-if [ "$1" != "wdio" ]; then
-  echo "unexpected npx call: $*" >&2
-  exit 127
-fi
-printf '%s\\t%s\\n' "$DEVICEFARM_LOG_DIR" "$DEVICEFARM_SCREENSHOT_PATH" >> "$STUB_WDIO_RECORD"
-mkdir -p "$DEVICEFARM_LOG_DIR" "$DEVICEFARM_SCREENSHOT_PATH"
-model=$(printf '%s' "\${TEST_MODELS:-unknown}" | sed 's/[^a-zA-Z0-9.-]/-/g')
-cat > "$DEVICEFARM_LOG_DIR/junit-$model.xml" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuites tests="1" failures="0" errors="0" skipped="0">
-  <testsuite name="Quick Smoke" tests="1" failures="0" errors="0" skipped="0">
-    <testcase classname="Quick Smoke" name="replies" time="1"/>
-  </testsuite>
-</testsuites>
-XML
-printf '[{"model":"%s"}]' "$model" > "$DEVICEFARM_LOG_DIR/all-models-report.json"
-: > "$DEVICEFARM_SCREENSHOT_PATH/$model.png"
+const WDIO_STUB_JS = `const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+if (args[0] !== 'wdio') {
+  console.error('unexpected npx call:', args.join(' '));
+  process.exit(127);
+}
+const logDir = process.env.DEVICEFARM_LOG_DIR || '';
+const screenshotDir = process.env.DEVICEFARM_SCREENSHOT_PATH || '';
+fs.appendFileSync(process.env.STUB_WDIO_RECORD, logDir + '\\t' + screenshotDir + '\\n');
+fs.mkdirSync(logDir, {recursive: true});
+fs.mkdirSync(screenshotDir, {recursive: true});
+const model = (process.env.TEST_MODELS || 'unknown').replace(/[^a-zA-Z0-9.-]/g, '-');
+const xml = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<testsuites tests="1" failures="0" errors="0" skipped="0">',
+  '  <testsuite name="Quick Smoke" tests="1" failures="0" errors="0" skipped="0">',
+  '    <testcase classname="Quick Smoke" name="replies" time="1"/>',
+  '  </testsuite>',
+  '</testsuites>',
+  '',
+].join('\\n');
+fs.writeFileSync(path.join(logDir, 'junit-' + model + '.xml'), xml);
+fs.writeFileSync(path.join(logDir, 'all-models-report.json'), JSON.stringify([{model}]));
+fs.writeFileSync(path.join(screenshotDir, model + '.png'), '');
 `;
 
 interface WdioCall {
@@ -281,29 +289,49 @@ function runRunner(args: string[], env: Record<string, string | undefined>) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'run-e2e-cli-'));
   const binDir = path.join(tmp, 'bin');
   fs.mkdirSync(binDir);
-  fs.writeFileSync(path.join(binDir, 'npx'), WDIO_STUB, {mode: 0o755});
+  const stubScript = path.join(binDir, 'stub-wdio.js');
+  fs.writeFileSync(stubScript, WDIO_STUB_JS);
+  fs.writeFileSync(
+    path.join(binDir, 'npx'),
+    `#!/bin/sh\nexec "${process.execPath}" "${stubScript}" "$@"\n`,
+    {mode: 0o755},
+  );
+  fs.writeFileSync(
+    path.join(binDir, 'npx.cmd'),
+    `@echo off\r\n"${process.execPath}" "${stubScript}" %*\r\n`,
+  );
   const record = path.join(tmp, 'wdio-calls.tsv');
 
   const childEnv: Record<string, string> = {};
+  let existingPath = '';
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('DEVICEFARM_')) {
-      childEnv[key] = value;
+    if (value === undefined || key.startsWith('DEVICEFARM_')) {
+      continue;
     }
+    if (key.toUpperCase() === 'PATH') {
+      existingPath = value;
+      continue;
+    }
+    childEnv[key] = value;
   }
   for (const [key, value] of Object.entries(env)) {
     if (value !== undefined) {
       childEnv[key] = value;
     }
   }
-  childEnv.PATH = `${binDir}${path.delimiter}${process.env.PATH ?? ''}`;
+  childEnv.PATH = `${binDir}${path.delimiter}${existingPath}`;
   childEnv.STUB_WDIO_RECORD = record;
 
-  const result = spawnSync(TS_NODE, ['scripts/run-e2e.ts', ...args], {
-    cwd: E2E_DIR,
-    env: childEnv,
-    encoding: 'utf8',
-    timeout: 240000,
-  });
+  const result = spawnSync(
+    process.execPath,
+    [TS_NODE_BIN, 'scripts/run-e2e.ts', ...args],
+    {
+      cwd: E2E_DIR,
+      env: childEnv,
+      encoding: 'utf8',
+      timeout: 240000,
+    },
+  );
   const calls: WdioCall[] = fs.existsSync(record)
     ? fs
         .readFileSync(record, 'utf8')
@@ -358,7 +386,7 @@ test(
       assert.equal(
         run.result.status,
         0,
-        run.result.stderr || run.result.stdout,
+        run.result.stderr || run.result.stdout || run.result.error?.message || '',
       );
       assert.ok(run.calls.length > 1, 'expected one wdio run per model');
 
@@ -430,7 +458,11 @@ test('local mode keeps each run under --report-dir', {timeout: 300000}, () => {
       {},
     );
     tmp = run.tmp;
-    assert.equal(run.result.status, 0, run.result.stderr || run.result.stdout);
+    assert.equal(
+      run.result.status,
+      0,
+      run.result.stderr || run.result.stdout || run.result.error?.message || '',
+    );
     assert.ok(run.calls.length > 1, 'expected one wdio run per model');
     for (const call of run.calls) {
       assert.ok(isInside(call.logDir, reportDir), call.logDir);
@@ -472,7 +504,7 @@ test(
       assert.equal(
         run.result.status,
         0,
-        run.result.stderr || run.result.stdout,
+        run.result.stderr || run.result.stdout || run.result.error?.message || '',
       );
       assert.ok(run.calls.length > 1, 'expected one wdio run per model');
       const created = [...reportDirEntries()].filter(e => !before.has(e));
@@ -524,7 +556,7 @@ test(
       assert.equal(
         run.result.status,
         0,
-        run.result.stderr || run.result.stdout,
+        run.result.stderr || run.result.stdout || run.result.error?.message || '',
       );
       assert.ok(run.calls.length > 1, 'expected one wdio run per model');
       for (const call of run.calls) {
@@ -576,7 +608,7 @@ test('diagnostics specs run only when named', async () => {
       named
         .getSpecs()
         .flat()
-        .map(s => path.relative(E2E_DIR, new URL(s).pathname)),
+        .map(s => path.relative(E2E_DIR, fileURLToPath(s)).replace(/\\/g, '/')),
       [probe],
     );
   }

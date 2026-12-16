@@ -54,5 +54,11 @@ jobs:
           yarn install --frozen-lockfile --prefer-offline
           yarn typecheck
 
+      - name: Unit tests (e2e scripts)
+        working-directory: e2e
+        run: |
+          yarn test:run-e2e
+          yarn test:analyze-tts-audio
+
       - name: Unit tests
         run: yarn test --silent

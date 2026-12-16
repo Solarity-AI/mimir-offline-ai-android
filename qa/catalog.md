@@ -16,6 +16,7 @@
 - S-8 (F-1, Common): Non-chat WatermelonDB models parse, migrate, and guard persisted JSON safely. Acceptance criteria: `CachedPal`, `CompletionSetting`, `GlobalSetting`, `SyncStatus`, `UserLibrary`, and `LocalPal` have >=95% test coverage.
 - S-9 (F-1, Common): Android/iOS device selection, legacy storage permissions, and safe alert utilities handle every platform branch reliably. Acceptance criteria: `deviceSelection.ts`, `androidPermission.ts`, and `safeAlert.ts` have >=95% test coverage.
 - S-10 (F-1, Common): `SettingsScreen.test.tsx` manages fake timers cleanly per test without leaking timer warnings or unwrapped `act(...)` errors. Acceptance criteria: 0 fake-timer mismatch warnings and all tests pass.
+- S-11 (F-1, Common): E2E script unit tests pass cross-platform and run automatically in CI. Acceptance criteria: `yarn test:run-e2e` and `yarn test:analyze-tts-audio` pass on Windows and POSIX and are wired into `.github/workflows/ci.yml`.
 
 ## Tasks and Bugs
 
@@ -28,7 +29,8 @@
 - T-4 (S-7): Add unit tests for `src/services/DeepLinkService.ts` and `src/store/DeepLinkStore.ts` (#166, completed in PR #167).
 - T-5 (S-8): Add unit tests for 5 untested non-chat WatermelonDB models and `LocalPal` gaps (#168, completed in PR #169).
 - T-6 (S-9): Cover remaining `deviceSelection.ts`, `androidPermission.ts`, and `safeAlert.ts` paths (#170, completed in PR #171).
-- T-7 (S-10): Fix fake-timer lifecycle hygiene in `SettingsScreen.test.tsx`.
+- T-7 (S-10): Fix fake-timer lifecycle hygiene in `SettingsScreen.test.tsx` (#172, completed in PR #174).
+- T-8 (S-11): Fix Windows path/stub portability in `e2e/scripts/__tests__/run-e2e.test.ts` and wire e2e script unit tests into `.github/workflows/ci.yml`.
 
 ## Test Cases
 
@@ -42,6 +44,7 @@
 - QA-8 (S-8, regression): `src/database/models/__tests__/nonChatModels.test.ts` and `src/database/models/__tests__/LocalPal.test.ts` — cover JSON getters, malformed fallbacks, settings migrations, staleness/status helpers, and circular stringify guards.
 - QA-9 (S-9, regression): `src/utils/__tests__/deviceSelection.test.ts`, `src/utils/__tests__/androidPermission.test.ts`, and `src/utils/__tests__/safeAlert.test.ts` — cover quantization detection/OpenCL validation, default configs, Hexagon/GPU availability, legacy storage permission prompts, and iOS/Android alert deferral.
 - QA-10 (S-10, non-functional): `src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx` — runs cleanly with 0 fake-timer mismatch warnings and wrapped `act(...)` timer teardown.
+- QA-11 (S-11, bug regression + non-functional): `e2e/scripts/__tests__/run-e2e.test.ts`, `e2e/scripts/__tests__/analyze-tts-audio.test.ts`, and `scripts/__tests__/ci-workflow.test.js` — all 19 + 13 e2e script tests pass cross-platform and `.github/workflows/ci.yml` executes both suites.
 
 ## Runs
 
@@ -58,4 +61,5 @@
 | QA-7 | partial (30.4% / 33.3%) | pass | #166 / PR #167 |
 | QA-8 | untested (0%) / partial (69.1%) | pass | #168 / PR #169 |
 | QA-9 | partial (60.6% / 40.9% / 60.0%) | pass | #170 / PR #171 |
-| QA-10 | 45 timer warnings / 695 act errors | pass | T-7 (SettingsScreen timers) |
+| QA-10 | 45 timer warnings / 695 act errors | pass | #172 / PR #174 |
+| QA-11 | 5/19 failed on Windows / unexecuted in CI | pass | T-8 (e2e script tests in CI) |
