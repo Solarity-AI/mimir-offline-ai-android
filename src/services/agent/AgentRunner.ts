@@ -333,7 +333,12 @@ export async function* runAgent(
       // Bridge engine streaming callback into the iterator.
       const queue = new EventQueue<AgentEvent>();
       const turnParams: ApiCompletionParams = isForcedFinal
-        ? {...initialParams, messages, tools: undefined}
+        ? {
+            ...initialParams,
+            messages,
+            tools: undefined,
+            tool_choice: undefined,
+          }
         : {...initialParams, messages};
 
       // Track engine failure separately so we can fully await the
