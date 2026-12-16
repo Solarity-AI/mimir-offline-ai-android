@@ -30,8 +30,6 @@ import {
   ASR_TIERS,
 } from '../../../services/asr';
 
-jest.useFakeTimers();
-
 const render = (ui: React.ReactElement, options: any = {}) =>
   baseRender(ui, {withBottomSheetProvider: true, ...options});
 
@@ -39,14 +37,18 @@ describe('SettingsScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(Keyboard, 'dismiss');
-    // Ensure clean timer state for each test
-    jest.clearAllTimers();
+    if (jest.isMockFunction(setTimeout)) {
+      jest.clearAllTimers();
+    }
   });
 
   afterEach(() => {
-    // Clean up any remaining timers
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
+    if (jest.isMockFunction(setTimeout)) {
+      act(() => {
+        jest.runOnlyPendingTimers();
+      });
+      jest.useRealTimers();
+    }
   });
 
   it.each(['HTP*', 'HTP99'])(
