@@ -41,17 +41,46 @@ allprojects {
     }
 }
 
-// Keep every Android library and app subproject on the single pinned NDK.
-// Without this, AGP 9 falls back to its built-in default NDK (28.x) for
-// native packages that omit ndkVersion (e.g. react-native-speech), breaking
-// fresh read-only NDK-27 runners and mixing C++ ABIs.
+// Keep every Android library and app subproject on the single pinned NDK and
+// bound CMake Ninja compile/link concurrency so native builds do not saturate
+// every host core.
+def parsePositiveInt = { value, fallback ->
+    try {
+        def parsed = Integer.parseInt(String.valueOf(value ?: "").trim())
+        return parsed > 0 ? parsed : fallback
+    } catch (Exception ignored) {
+        return fallback
+    }
+}
+def nativeBuildJobs = parsePositiveInt(
+    System.getenv("ANDROID_NDK_MAX_JOBS")
+        ?: System.getenv("CMAKE_BUILD_PARALLEL_LEVEL")
+        ?: rootProject.findProperty("mimirNativeBuildJobs"),
+    2
+)
+def nativeLinkJobs = parsePositiveInt(
+    System.getenv("ANDROID_NDK_LINK_JOBS")
+        ?: rootProject.findProperty("mimirNativeLinkJobs"),
+    1
+)
+
 subprojects { subproject ->
-    def pinNdkVersion = {
+    def configureAndroidSubproject = {
         def androidExt = subproject.extensions.findByName("android")
-        if (androidExt != null && rootProject.ext.has("ndkVersion")) {
-            androidExt.ndkVersion = rootProject.ext.ndkVersion
+        if (androidExt != null) {
+            if (rootProject.ext.has("ndkVersion")) {
+                androidExt.ndkVersion = rootProject.ext.ndkVersion
+            }
+            def cmakeOptions = androidExt.defaultConfig?.externalNativeBuild?.cmake
+            if (cmakeOptions != null) {
+                cmakeOptions.arguments(
+                    "-DCMAKE_JOB_POOLS:STRING=compile=${nativeBuildJobs};link=${nativeLinkJobs}",
+                    "-DCMAKE_JOB_POOL_COMPILE:STRING=compile",
+                    "-DCMAKE_JOB_POOL_LINK:STRING=link"
+                )
+            }
         }
     }
-    subproject.pluginManager.withPlugin("com.android.application", pinNdkVersion)
-    subproject.pluginManager.withPlugin("com.android.library", pinNdkVersion)
+    subproject.pluginManager.withPlugin("com.android.application", configureAndroidSubproject)
+    subproject.pluginManager.withPlugin("com.android.library", configureAndroidSubproject)
 }
