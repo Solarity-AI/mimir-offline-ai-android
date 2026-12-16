@@ -146,3 +146,56 @@ A gate without full evidence never passes. When there is no baseline yet, the be
 2. Start the workflow from the Actions tab. Pick the gates and the APK source: `installed`, `artifact` (a run id and an artifact name) or `url` (an https link).
 
 3. The report is in the run summary and in the `s25-gate-report` artifact.
+
+### Long answers on an unattended device
+
+Build the arm64 test variant with the same engine as the release. Install it
+in place. The command uses the isolated test app and the shell-only proof
+service. It does not open a conversation, change device settings or clear the
+normal app. Use a dedicated test installation. The service owns only the
+staged model it marks in its private storage. An unrelated file stops the run.
+
+```sh
+node scripts/s25/cli.ts verify-models --class small --device "$ANDROID_SERIAL" --resume
+```
+
+Use `small`, `medium`, `large` or `all`. A 6 GiB emulator checks Small and an
+8 GiB emulator checks Small and Medium. Only the supported physical phone
+produces phone evidence. Optional flags include `--model small-01`, `--limit 1`
+for exclusive device scheduling, `--out` for a separate results directory and
+`--cache` for a local directory of files named by their SHA-256 plus `.gguf`.
+
+Keep the output directory private until validation. The default is
+`e2e/reports/verification`. Use a fresh directory for each build and device.
+The recorded revision is the checkout used to build and run the test.
+On a dropped connection the command retries every 60 s up to 30 times.
+It rechecks the interrupted model from the beginning. Exit 0 means the
+requested set is complete, 1 means incomplete and 2 means a check could not
+run. Use the same options with `--resume` after restoring the connection.
+
+Each pass requires 3 independent answers of at least 5,000 visible characters,
+at least 60% distinct 5-word sequences per answer, matching file identity,
+the expected load settings and no process loss or new exit. The app takes
+60 s between prompts and stops at 6,000 visible characters. Reports contain
+measurements only. A limit records either the 6,000-character cutoff or the
+engine's token ceiling, identified by `tokenLimit`. Either requires at least
+5,000 visible characters. The test does not certify other device classes or files.
+
+### Aggregate desktop checks
+
+Use a dedicated local llama-server process with request logging off. Serve
+the absolute path of 1 pinned file, set its alias to the candidate ID and
+bind only to loopback. Keep the questions outside the repository. The input
+format and pinned marker revision are in `scripts/s25/desk-tests.ts`.
+Check permission to use each dataset before running it.
+
+```sh
+node scripts/s25/cli.ts desk-tests --model small-01 --gguf "$MODEL_FILE" \
+  --server http://127.0.0.1:8080 --input - --out "$NEW_COUNTS_FILE" < "$PRIVATE_INPUT"
+```
+
+The command checks the model digest, validates the source and question
+counts, and saves scores only after every answer succeeds. A control score
+below 18 of 20 flags an unusable result. More than 20 refusals out of 100
+or fewer than 20 correct knowledge answers out of 60 flags a reserve.
+Neither a desktop score nor an emulator run verifies a file on a phone.
