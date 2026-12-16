@@ -662,7 +662,11 @@ class ChatSessionRepository {
   }
 
   // Update session title
-  async updateSessionTitle(sessionId: string, newTitle: string): Promise<void> {
+  async updateSessionTitle(
+    sessionId: string,
+    newTitle: string,
+    stillCurrent?: () => boolean,
+  ): Promise<void> {
     const session = await database.collections
       .get('chat_sessions')
       .find(sessionId)
@@ -673,6 +677,10 @@ class ChatSessionRepository {
     }
 
     await database.write(async () => {
+      // A rename may have arrived while waiting for the database writer.
+      if (stillCurrent && !stillCurrent()) {
+        return;
+      }
       await session.update((record: any) => {
         record.title = newTitle;
       });

@@ -1,5 +1,5 @@
 import {LlamaContext} from 'llama.rn';
-import {renderHook, act} from '@testing-library/react-native';
+import {renderHook, act, waitFor} from '@testing-library/react-native';
 
 import {textMessage} from '../../../jest/fixtures';
 import {sessionFixtures} from '../../../jest/fixtures/chatSessions';
@@ -256,3 +256,84 @@ it('checkpoints older rows on the same idle engine only after a local answer', a
     }
   }
 });
+
+it.each([false, true])(
+  'names a new local chat from its first exchange (preempted: %s)',
+  async preempted => {
+    const prompt = 'Why does the tide change?';
+    const answer = 'The Moon pulls on the sea.';
+    const title = 'How Lunar Tides Work';
+    rows = [];
+    chatSessionStore.activeSessionId = null;
+    chatSessionStore.sessions = [];
+    const add = jest.mocked(chatSessionStore.addMessageToCurrentSession);
+    const original = add.getMockImplementation();
+    add.mockImplementation(async row => {
+      if (!chatSessionStore.activeSessionId) {
+        chatSessionStore.activeSessionId = 'fresh';
+        chatSessionStore.sessions = [
+          {...sessionFixtures[0], id: 'fresh', title: prompt, messages: rows},
+        ] as any;
+      }
+      row.id = String(rows.length);
+      rows.unshift(row);
+    });
+    const engine = modelStore.engine!;
+    const saved = chatSessionStore.updateSessionTitleBySessionId;
+    const titleInputs: string[] = [];
+    let answers = 0;
+    jest
+      .mocked(engine.completion)
+      .mockImplementation(async (params, stream) => {
+        if (stream) {
+          const content = ++answers === 1 ? answer : 'Another answer';
+          return {text: content, content};
+        }
+        titleInputs.push(JSON.stringify(params.messages));
+        if (preempted && titleInputs.length === 1) {
+          await new Promise<void>(resolve => {
+            jest
+              .mocked(engine.stopCompletion)
+              .mockImplementationOnce(async () => resolve());
+          });
+          return {text: '', content: 'Discard This Stale Name'};
+        }
+        return {text: title, content: title};
+      });
+    try {
+      const {result} = renderHook(() =>
+        useChatSession({current: null}, user, assistant),
+      );
+      const sendLocal = (text: string) =>
+        act(async () => {
+          await result.current.handleSendPress(
+            {...textMessage, text},
+            {localChatOnly: true},
+          );
+        });
+      await sendLocal(prompt);
+      await waitFor(() => expect(titleInputs).toHaveLength(1));
+      if (preempted) {
+        expect(saved).not.toHaveBeenCalled();
+        await sendLocal('A follow-up question');
+        expect(engine.stopCompletion).toHaveBeenCalledTimes(1);
+        expect(answers).toBe(2);
+      }
+      await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+      expect(saved).toHaveBeenCalledWith('fresh', title, expect.any(Function));
+      expect(titleInputs).toHaveLength(preempted ? 2 : 1);
+      for (const input of titleInputs) {
+        expect(input).toContain(prompt);
+        expect(input).toContain(answer);
+        expect(input).not.toContain('follow-up');
+        expect(input).not.toContain('Another answer');
+      }
+      expect(modelStore.isGenerationBusy).toBe(false);
+    } finally {
+      add.mockReset();
+      if (original) {
+        add.mockImplementation(original);
+      }
+    }
+  },
+);

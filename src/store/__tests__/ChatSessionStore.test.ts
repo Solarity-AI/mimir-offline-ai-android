@@ -600,13 +600,12 @@ describe('chatSessionStore', () => {
 
       await chatSessionStore.updateSessionTitle(mockSession);
 
-      const expectedTitle = longMessage.substring(0, 40) + '...';
+      const expectedTitle = longMessage.substring(0, 40);
       expect(chatSessionRepository.updateSessionTitle).toHaveBeenCalledWith(
         mockSession.id,
         expectedTitle,
       );
-      expect(mockSession.title.length).toBe(43); // 40 chars + '...'
-      expect(mockSession.title.endsWith('...')).toBe(true);
+      expect(mockSession.title).toBe(expectedTitle);
     });
   });
 
