@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
+  ActivityIndicator,
   Button,
   Platform,
   ScrollView,
@@ -92,6 +93,7 @@ interface BenchVariant {
    * absent (set to 1). Provide it from bench-config to honour the real
    * disk-space gate; the implementer can fetch it from HF's API if needed. */
   size?: number;
+  sha256?: string;
 }
 
 interface BenchModelEntry {
@@ -101,6 +103,12 @@ interface BenchModelEntry {
 }
 
 export interface BenchConfig {
+  mode?: 'long_answer';
+  runId?: string;
+  prompts?: string[];
+  maxTokens?: number;
+  stopAtChars?: number;
+  preseeded?: boolean;
   models: BenchModelEntry[];
   backends: Backend[];
   bench?: {pp: number; tg: number; pl: number; nr: number};
@@ -477,6 +485,14 @@ export async function runMatrix(
   setStatus: (s: Status) => void,
   setLastCell: (c: {pp?: number; tg?: number; cells?: number}) => void,
 ): Promise<void> {
+  if (config.mode === 'long_answer') {
+    setStatus('running:long-answer');
+    await require('../longAnswer').runLongAnswer(config, (cells: number) =>
+      setLastCell({cells}),
+    );
+    setStatus('complete');
+    return;
+  }
   const bench = config.bench ?? DEFAULT_BENCH;
   // Resolve inter-cell settle once per matrix. Validates: must be a finite
   // non-negative number; anything else falls back to the default rather
@@ -764,9 +780,9 @@ export async function runMatrix(
           // the entry and surface percentage. The DownloadManager updates
           // model.progress as bytes arrive; we read it on each poll tick.
           // We also watch modelStore.downloadError so a failed download fails
-          // the cell within ~500 ms instead of burning the full 30-min deadline.
+          // the cell within ~500 ms instead of burning the full 60-min deadline.
           const progressFilename = variant.filename;
-          const downloadDeadline = Date.now() + 30 * 60 * 1000;
+          const downloadDeadline = Date.now() + 60 * 60 * 1000;
           while (Date.now() < downloadDeadline) {
             const entry = modelStore.models.find(
               (m: Model) => m.filename === progressFilename,
@@ -1158,6 +1174,36 @@ export const BenchmarkRunnerScreen: React.FC<BenchmarkRunnerScreenProps> =
       }
     }, [autostart, onRun]);
 
+    if (status === 'running:long-answer') {
+      return (
+        <ScrollView
+          testID="bench-runner-screen"
+          contentContainerStyle={styles.testCanvas}>
+          <View style={styles.trial}>
+            <Text style={styles.modelTest}>MIMIR / MODEL TEST</Text>
+            <Text style={styles.trialTitle}>Long answers</Text>
+            <View style={styles.live}>
+              <ActivityIndicator color="#55DBEE" />
+              <Text
+                testID="bench-runner-screen-status"
+                accessibilityLabel={status}
+                style={styles.trialStatus}>
+                {lastCell.cells ?? 0} of 3 answers checked
+              </Text>
+            </View>
+            <Text style={styles.trialText}>
+              Checking 3 answers for length and repetition. Each answer needs at
+              least 5,000 visible characters.
+            </Text>
+            <Text style={styles.trialText}>
+              The test waits 60 seconds between answers and finishes
+              automatically.
+            </Text>
+          </View>
+        </ScrollView>
+      );
+    }
+
     return (
       <ScrollView
         contentContainerStyle={styles.container}
@@ -1191,6 +1237,32 @@ export const BenchmarkRunnerScreen: React.FC<BenchmarkRunnerScreenProps> =
   });
 
 const styles = StyleSheet.create({
+  testCanvas: {
+    backgroundColor: '#BCD8EF',
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  modelTest: {color: '#005B73', fontWeight: 'bold'},
+  trialTitle: {color: '#09182C', fontSize: 26, fontWeight: 'bold'},
+  trialStatus: {color: '#F0F7FF', fontSize: 16},
+  trialText: {color: '#284966', lineHeight: 22},
+  trial: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 520,
+    padding: 24,
+    borderRadius: 24,
+    backgroundColor: '#D4E9F9',
+    gap: 16,
+  },
+  live: {
+    flexDirection: 'row',
+    gap: 12,
+    backgroundColor: '#1B3956',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 16,
+  },
   container: {
     padding: 16,
   },
