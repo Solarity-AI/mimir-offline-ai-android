@@ -166,8 +166,10 @@ import {formatBytes} from '../utils/formatters';
 import {resolveUseMmap} from '../utils/memorySettings';
 import {vtrace} from '../utils/voiceTrace';
 import {
+  CURRENT_CONTEXT_INIT_PARAMS_VERSION,
   createContextInitParams,
   createDefaultContextInitParams,
+  migrateContextInitParams,
 } from '../utils/contextInitParamsVersions';
 import NativeHardwareInfo from '../specs/NativeHardwareInfo';
 import {defaultFlashAttnType} from '../utils/flashAttnCompatibility';
@@ -481,6 +483,7 @@ class ModelStore {
       ],
       storage: AsyncStorage,
     }).then(async () => {
+      this.migrateSavedContextInitParams();
       await this.initializeThreadCount();
       try {
         await this.initializeStore();
@@ -546,6 +549,22 @@ class ModelStore {
           this.downloadError = errorState;
         });
       },
+    });
+  }
+
+  /**
+   * Brings saved load settings up to the current version. Without this an
+   * updated install kept its old settings (on Android: no mmap, weight repack
+   * and a 2048 context), so the 2.4 memory defaults never reached it (#119).
+   */
+  migrateSavedContextInitParams() {
+    if (
+      this.contextInitParams.version === CURRENT_CONTEXT_INIT_PARAMS_VERSION
+    ) {
+      return;
+    }
+    runInAction(() => {
+      this.contextInitParams = migrateContextInitParams(this.contextInitParams);
     });
   }
 
