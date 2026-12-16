@@ -116,8 +116,9 @@ export async function getHexagonInfo(chipset?: string): Promise<HexagonInfo[]> {
 
 /**
  * Check if device has any supported Hexagon DSP
+ * @param chipset Optional chipset info from device capabilities
  */
-export async function hasSupportedHexagon(): Promise<boolean> {
-  const hexagonInfo = await getHexagonInfo();
+export async function hasSupportedHexagon(chipset?: string): Promise<boolean> {
+  const hexagonInfo = await getHexagonInfo(chipset);
   return hexagonInfo.some(info => info.supported);
 }
