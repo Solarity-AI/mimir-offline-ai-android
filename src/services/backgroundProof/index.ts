@@ -172,8 +172,22 @@ export function localChatParams(
   ) as ApiCompletionParams;
 }
 
-const log = (event: string, fields: Record<string, unknown> = {}) =>
-  console.log(`[BackgroundProof] ${JSON.stringify({event, ...fields})}`);
+/** Also written here, so adb can read the results when logcat drops JS logs. */
+export const PROOF_LOG_FILE = 'background-proof.jsonl';
+let logWrites: Promise<unknown> = Promise.resolve();
+
+const log = (event: string, fields: Record<string, unknown> = {}) => {
+  const line = JSON.stringify({event, at: Date.now(), ...fields});
+  console.log(`[BackgroundProof] ${line}`);
+  const dir = RNFS.ExternalDirectoryPath;
+  if (dir) {
+    logWrites = logWrites
+      .then(() =>
+        RNFS.appendFile(`${dir}/${PROOF_LOG_FILE}`, `${line}\n`, 'utf8'),
+      )
+      .catch(() => {});
+  }
+};
 
 const waitFor = async (ready: () => boolean, ms: number) => {
   const until = Date.now() + ms;
@@ -358,5 +372,6 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
       modelStore.lastUsedModelId = lastUsed;
     });
     log('done', {models: request.models});
+    await logWrites;
   }
 }
