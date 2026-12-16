@@ -64,21 +64,36 @@ export const RECOMMENDED_DEFAULT_MODELS: readonly RecommendedModelEntry[] = [
     summary: 'Balanced writing, reasoning and coding',
   },
   {
-    id: 'mradermacher/Ornith-1.5-9B-uncensored-GGUF/Ornith-1.5-9B-uncensored.Q6_K.gguf',
+    id: 'mradermacher/Ornith-1.5-9B-uncensored-GGUF/Ornith-1.5-9B-uncensored.Q3_K_M.gguf',
     tier: 'large',
     tierLabel: 'Large',
     displayName: 'Ornith 1.5 9B Uncensored',
     author: 'mradermacher',
     hfRepo: 'mradermacher/Ornith-1.5-9B-uncensored-GGUF',
-    hfFilename: 'Ornith-1.5-9B-uncensored.Q6_K.gguf',
-    quant: 'Q6_K',
-    sizeBytes: 7_359_259_808,
+    hfFilename: 'Ornith-1.5-9B-uncensored.Q3_K_M.gguf',
+    quant: 'Q3_K_M',
+    sizeBytes: 4_623_525_024,
     minRamGb: 12,
     params: 8_953_803_264,
-    sha256: '5d48d49aae8aa7cb415e2cc4989457a094ff5a13bbb425222f1450abcd6cf1b8',
+    sha256: 'c9a221d5b86a092520a08f83dce16ee747fc338eb1a553ed8df26b001c8a1183',
     summary: 'Deep reasoning, coding and analysis',
   },
 ];
+
+// Remains searchable and usable on phones with enough free memory.
+export const OPTIONAL_LARGE_FILENAME = 'Ornith-1.5-9B-uncensored.Q6_K.gguf';
+
+export function optionalLargeLabel(
+  filename: string,
+  fit: {freeBytesAtSettings?: number},
+) {
+  if (filename !== OPTIONAL_LARGE_FILENAME) {
+    return undefined;
+  }
+  return fit.freeBytesAtSettings
+    ? `Optional · Needs about ${(fit.freeBytesAtSettings / 1e9).toFixed(2)} GB free memory at current settings`
+    : 'Optional · Memory requirement unavailable';
+}
 
 /** Alias kept for extended-UI components targeting 12 GB class devices. */
 export const RECOMMENDED_12GB_MODELS: readonly RecommendedModelEntry[] =

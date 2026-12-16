@@ -1,3 +1,4 @@
+import type {DownloadMemory} from '../../hooks/useDownloadMemory';
 import {modelStore} from '../../store';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {
@@ -54,12 +55,16 @@ export function onPhone() {
   );
 }
 
-export function fitFor(model: Model, memory?: number) {
+export function fitFor(model: Model, memory?: DownloadMemory) {
   return evaluatePreDownloadFit(
-    model.hfModelFile ?? {rfilename: model.filename, size: model.size},
+    model.hfModelFile ?? {
+      rfilename: model.filename,
+      size: model.size,
+      ggufMetadata: model.ggufMetadata,
+    },
     model.hfModel ?? {siblings: []},
     {
-      deviceMemoryBytes: memory,
+      ...memory,
       contextInitParams: modelStore.contextInitParams,
       includeVisionProjector: false,
     },

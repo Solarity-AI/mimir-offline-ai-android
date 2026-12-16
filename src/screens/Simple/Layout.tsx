@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React from 'react';
 import {
   Alert,
   Pressable,
@@ -14,7 +14,6 @@ import type {DrawerNavigationProp} from '@react-navigation/drawer';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {modelStore} from '../../store';
 import {ROUTES} from '../../utils/navigationConstants';
-import {readTotalMemory} from '../../services/memory';
 import {
   isModelFolderSupported,
   MODEL_FOLDER_RELATIVE_PATH,
@@ -22,28 +21,11 @@ import {
 import {IconAction} from './Controls';
 import {useSimpleColors} from './theme';
 
-export function useMemory() {
-  const [memory, setMemory] = useState<number>();
-  useEffect(() => {
-    let live = true;
-    readTotalMemory()
-      .then(result => {
-        if (live && result.state === 'read') {
-          setMemory(result.bytes);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  return memory;
-}
-
 export function Page({
   title,
   children,
-}: React.PropsWithChildren<{title: string}>) {
+  maxWidth = 760,
+}: React.PropsWithChildren<{title: string; maxWidth?: number}>) {
   const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
   const c = useSimpleColors();
   const edges = useSafeAreaInsets();
@@ -59,7 +41,7 @@ export function Page({
           backgroundColor: c.canvas,
         },
       ]}>
-      <View style={styles.header}>
+      <View style={[styles.header, {maxWidth}]}>
         <IconAction
           name="arrow-left"
           label="Back to chat"
@@ -73,7 +55,7 @@ export function Page({
       </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.column}>
+        contentContainerStyle={[styles.column, {maxWidth}]}>
         {children}
       </ScrollView>
     </View>

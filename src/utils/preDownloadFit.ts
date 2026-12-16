@@ -17,6 +17,7 @@ import {
   MemoryVerdict,
   deviceWorkingSetReserveBytes,
   memoryBackendFor,
+  freeMemoryAtSettings,
   planLoad,
 } from './memoryEstimator';
 import {getModelFileTotalSize} from './hf';
@@ -55,6 +56,8 @@ export interface PreDownloadFitAssessment {
   deviceMemoryBytes?: number;
   /** Planned peak resident memory (bytes) from `planLoad`. */
   peakBytes?: number;
+  /** Estimated free RAM needed without any automatic setting reductions. */
+  freeBytesAtSettings?: number;
   /** Suggested smaller context when `kind === 'fits_smaller_context'`. */
   suggestedCtx?: number;
   /** Raw planner verdict when computed. */
@@ -66,6 +69,10 @@ export interface PreDownloadFitAssessment {
 export interface PreDownloadFitOptions {
   /** Device total memory in bytes (e.g. 11.65e9 on Galaxy S25 Ultra). */
   deviceMemoryBytes?: number;
+  /** Android memory snapshot, shared with the pre-load planner. */
+  availableBytes?: number;
+  lowMemory?: boolean;
+  lowMemThresholdBytes?: number;
   /** Current user context init settings (defaults used when omitted). */
   contextInitParams?: Partial<ContextInitParams>;
   /** Override OS platform for testing. */
@@ -256,11 +263,18 @@ export function evaluatePreDownloadFit(
     useMlock: Boolean(settings?.use_mlock),
     repack,
     mmprojBytes: mmprojBytes > 0 ? mmprojBytes : undefined,
-    workingSetReserveBytes,
+    workingSetReserveBytes: Math.max(
+      workingSetReserveBytes,
+      options.lowMemThresholdBytes ?? 0,
+    ),
+    availableBytes: options.availableBytes,
+    lowMemory: options.lowMemory,
+    lowMemThresholdBytes: options.lowMemThresholdBytes,
     budgetBytes: deviceMemoryBytes,
   };
 
   const verdict = planLoad(planInput);
+  const freeBytesAtSettings = freeMemoryAtSettings(planInput);
 
   if (verdict.kind === 'admit') {
     return {
@@ -272,6 +286,7 @@ export function evaluatePreDownloadFit(
       totalDownloadBytes,
       deviceMemoryBytes,
       peakBytes: verdict.peakBytes,
+      freeBytesAtSettings,
       plannerVerdict: verdict,
       reason: 'Fits in this phone’s memory at default settings.',
     };
@@ -290,6 +305,7 @@ export function evaluatePreDownloadFit(
       totalDownloadBytes,
       deviceMemoryBytes,
       peakBytes: verdict.peakBytes,
+      freeBytesAtSettings,
       suggestedCtx,
       plannerVerdict: verdict,
       reason: suggestedCtx
@@ -307,6 +323,7 @@ export function evaluatePreDownloadFit(
     totalDownloadBytes,
     deviceMemoryBytes,
     peakBytes: verdict.peakBytes,
+    freeBytesAtSettings,
     plannerVerdict: verdict,
     reason: verdict.reason,
   };

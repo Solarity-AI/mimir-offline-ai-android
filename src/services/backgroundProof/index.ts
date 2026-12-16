@@ -229,8 +229,10 @@ export function progressCounter(
   let reasoningChars = 0;
   return (delta: {content?: string; reasoningContent?: string}) => {
     tokens += 1;
-    chars += delta.content?.length ?? 0;
-    reasoningChars += delta.reasoningContent?.length ?? 0;
+    // localChatEngine publishes the current text, including previous tokens.
+    // An omitted field leaves its channel untouched.
+    chars = delta.content?.length ?? chars;
+    reasoningChars = delta.reasoningContent?.length ?? reasoningChars;
     const t = now();
     if (t - last >= everyMs) {
       last = t;
@@ -245,6 +247,7 @@ export function progressCounter(
 }
 
 async function oneRun(
+  modelId: string,
   prompt: string,
   onToken: (delta: {content?: string; reasoningContent?: string}) => void,
 ): Promise<CompletionResult | undefined> {
@@ -253,6 +256,9 @@ async function oneRun(
     throw new Error('no model is loaded');
   }
   try {
+    if (modelStore.activeModelId !== modelId) {
+      throw new Error('model changed before generation');
+    }
     const context = modelStore.context;
     const model = modelStore.activeModel;
     const contextSize = modelStore.activeModelCaps.effectiveContextLength;
@@ -307,6 +313,15 @@ async function oneRun(
       } else if (event.type === 'run_finished') {
         final = event.result.finalResult;
       }
+    }
+    if (
+      !final ||
+      final.interrupted ||
+      lease.signal.aborted ||
+      modelStore.activeModelId !== modelId ||
+      modelStore.context !== context
+    ) {
+      throw new Error('generation interrupted or model changed');
     }
     return final;
   } finally {
@@ -371,6 +386,7 @@ async function proveModel(needle: string, request: ProofRequest) {
     const started = Date.now();
     try {
       const result = await oneRun(
+        model.id,
         request.prompt,
         progressCounter(fields =>
           log('progress', {model: model.id, run, ...fields}),
@@ -390,8 +406,10 @@ async function proveModel(needle: string, request: ProofRequest) {
       });
     } catch (e) {
       log('run_failed', {model: model.id, run, reason: (e as Error)?.message});
+      return {id: model.id, failed: true};
     }
   }
+  return {id: model.id, failed: false};
 }
 
 /** The headless task `BackgroundProofService` starts. */
@@ -411,6 +429,7 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
     modelStore.threadOverride = request.threads;
   });
   const lastUsed = modelStore.lastUsedModelId;
+  let proofModelId: string | undefined;
   try {
     if (!(await waitFor(() => modelStore.libraryReady, LIBRARY_WAIT_MS))) {
       log('refused', {reason: 'model library not ready'});
@@ -425,7 +444,13 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
         .map(m => ({file: m.filename, bytes: m.size})),
     });
     for (const needle of request.models) {
-      await proveModel(needle, request);
+      const outcome = await proveModel(needle, request);
+      if (outcome) {
+        proofModelId = outcome.id;
+        if (outcome.failed) {
+          break;
+        }
+      }
     }
   } finally {
     runInAction(() => {
@@ -434,7 +459,13 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
     modelStore.enableAutoRelease(AUTO_RELEASE_REASON);
     // In the background the app frees its model, as auto-release would have,
     // and shows no model as loaded.
-    if (AppState.currentState !== 'active' && modelStore.isAutoReleaseEnabled) {
+    const ownsModel =
+      !!proofModelId && modelStore.activeModelId === proofModelId;
+    if (
+      ownsModel &&
+      AppState.currentState !== 'active' &&
+      modelStore.isAutoReleaseEnabled
+    ) {
       try {
         await modelStore.manualReleaseContext();
       } catch {
@@ -442,9 +473,14 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
       }
     }
     // A test run never changes which model the app opens with.
-    runInAction(() => {
-      modelStore.lastUsedModelId = lastUsed;
-    });
+    if (
+      ownsModel &&
+      (!modelStore.activeModelId || modelStore.activeModelId === proofModelId)
+    ) {
+      runInAction(() => {
+        modelStore.lastUsedModelId = lastUsed;
+      });
+    }
     log('done', {models: request.models});
     await logWrites;
   }

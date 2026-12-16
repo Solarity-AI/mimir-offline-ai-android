@@ -904,6 +904,19 @@ function initialPlanState(input: MemoryPlanInput): PlanState {
   };
 }
 
+/** Free memory required at the requested settings, before any downgrade.
+ * Both non-evictable allocations and the complete working set must fit. */
+export function freeMemoryAtSettings(input: MemoryPlanInput): number {
+  const state = initialPlanState(input);
+  return Math.ceil(
+    Math.max(
+      anonPeakOf(input, state),
+      residentPeakOf(input, state) -
+        input.budgetBytes * BACKGROUND_EVICTABLE_SHARE,
+    ),
+  );
+}
+
 /** Each term of a load's peak resident memory as set, in bytes. */
 export const planPeakTerms = (input: MemoryPlanInput) =>
   peakTerms(input, initialPlanState(input));

@@ -562,6 +562,80 @@ describe('load memory check', () => {
       expect(modelStore.activeModelId).toBe('m-second');
     });
 
+    it('retries a failed release after partial initialization before a new load', async () => {
+      requirement.mockReturnValue(GB);
+      const release = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('release failed'))
+        .mockResolvedValue(undefined);
+      (initLlama as jest.Mock).mockResolvedValueOnce({
+        release,
+        isMultimodalEnabled: jest.fn().mockResolvedValue(false),
+      });
+      jest
+        .spyOn(
+          modelStore as unknown as {updateModelStopTokens: () => Promise<void>},
+          'updateModelStopTokens',
+        )
+        .mockRejectedValueOnce(new Error('bad metadata'));
+      await expect(load(local())).rejects.toThrow();
+      await load(local({id: 'next'}));
+      expect(release).toHaveBeenCalledTimes(2);
+      expect(release.mock.invocationCallOrder[1]).toBeLessThan(
+        (initLlama as jest.Mock).mock.invocationCallOrder[1],
+      );
+    });
+
+    it('blocks another allocation when native release fails', async () => {
+      requirement.mockReturnValue(GB);
+      const first = local({id: 'initial', size: GB});
+      const second = local({id: 'next', size: GB});
+      const release = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('release failed'))
+        .mockResolvedValue(undefined);
+      (initLlama as jest.Mock).mockResolvedValueOnce({
+        release,
+        isMultimodalEnabled: jest.fn().mockResolvedValue(false),
+      });
+      runInAction(() => {
+        modelStore.models = [first, second];
+      });
+      await modelStore.initContext(first);
+      (initLlama as jest.Mock).mockClear();
+      await expect(modelStore.initContext(second)).rejects.toThrow(
+        /release|free/i,
+      );
+      expect(initLlama).not.toHaveBeenCalled();
+      await modelStore.initContext(second);
+      expect(release).toHaveBeenCalledTimes(2);
+      expect(initLlama).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses an Android load without a usable live free-memory reading', async () => {
+      requirement.mockReturnValue(GB);
+      const savedOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+      try {
+        (NativeHardwareInfo.getMemoryInfo as jest.Mock).mockResolvedValueOnce({
+          totalBytes: 12 * GB,
+        });
+        (
+          NativeHardwareInfo.getAvailableMemory as jest.Mock
+        ).mockResolvedValueOnce(-1);
+        await expect(load(local())).rejects.toThrow(/available memory/i);
+        expect(initLlama).not.toHaveBeenCalled();
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          value: savedOS,
+          configurable: true,
+        });
+      }
+    });
+
     it('refuses a load if live available memory drops critically after releasing the previous model', async () => {
       requirement.mockReturnValue(GB);
       const first = local({id: 'm-1', name: 'first', size: 1.0 * GB});

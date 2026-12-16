@@ -17,6 +17,7 @@ import {
   sortModelFilesByFit,
 } from '../../utils';
 import type {HuggingFaceModel, ModelFile} from '../../utils/types';
+import {optionalLargeLabel} from '../../utils/recommendedModels';
 import {Action, Progress, styles} from './Layout';
 import {IconAction} from './Controls';
 import {download, fitLabel, sizeLabel} from './library';
@@ -79,7 +80,8 @@ const FileChoices = observer(
                 {file.displayName ?? file.rfilename}
               </Text>
               <Text style={[styles.meta, {color: c.muted}]}>
-                {sizeLabel(fit.weightsBytes)} · {fitLabel(fit.kind)}
+                {sizeLabel(fit.weightsBytes)} ·{' '}
+                {optionalLargeLabel(file.rfilename, fit) ?? fitLabel(fit.kind)}
               </Text>
               {job ? (
                 <Progress label="Downloading" value={job.progress} />

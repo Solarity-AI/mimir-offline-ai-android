@@ -26,6 +26,7 @@ import {
   getModelFileTotalSize,
   PreDownloadFitAssessment,
 } from '../../../../../utils';
+import {optionalLargeLabel} from '../../../../../utils/recommendedModels';
 import {readTotalMemory} from '../../../../../services/memory';
 import {t} from '../../../../../locales';
 import {isLegacyQuantization} from '../../../../../utils/modelSettings';
@@ -311,14 +312,15 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
         : 'download-off-outline';
 
     const fitVerdictLabel =
-      fitAssessment.kind === 'fits'
+      optionalLargeLabel(modelFile.rfilename, fitAssessment) ??
+      (fitAssessment.kind === 'fits'
         ? l10n.models.modelFile.fit?.fits || 'Fits'
         : fitAssessment.kind === 'fits_smaller_context'
           ? l10n.models.modelFile.fit?.fitsSmallerContext ||
             'Fits with a smaller context'
           : fitAssessment.kind === 'will_not_fit'
             ? l10n.models.modelFile.fit?.willNotFit || 'Will not fit'
-            : null;
+            : null);
 
     const handleWarningPress = () => {
       setShowWarning(true);

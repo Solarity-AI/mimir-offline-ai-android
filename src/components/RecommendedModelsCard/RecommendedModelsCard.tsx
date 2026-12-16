@@ -1,11 +1,12 @@
-import React, {useContext, useEffect, useState} from 'react';
+import React, {useContext} from 'react';
 import {View} from 'react-native';
 import {observer} from 'mobx-react';
 import {Button, Text} from 'react-native-paper';
 
 import {useTheme} from '../../hooks';
 import {modelStore} from '../../store';
-import {readTotalMemory} from '../../services/memory';
+import {useDownloadMemory} from '../../hooks/useDownloadMemory';
+import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {formatBytes, L10nContext} from '../../utils';
 import {
   getRecommendedModelsForDevice,
@@ -30,27 +31,17 @@ export const RecommendedModelsCard: React.FC<RecommendedModelsCardProps> =
     const l10n = useContext(L10nContext);
     const styles = createStyles(theme);
 
-    const [deviceMemoryBytes, setDeviceMemoryBytes] = useState<
-      number | undefined
-    >(providedMemoryBytes);
-
-    useEffect(() => {
-      if (providedMemoryBytes !== undefined) {
-        setDeviceMemoryBytes(providedMemoryBytes);
-        return;
-      }
-      let cancelled = false;
-      readTotalMemory().then(read => {
-        if (!cancelled && read.state === 'read' && read.bytes > 0) {
-          setDeviceMemoryBytes(read.bytes);
-        }
-      });
-      return () => {
-        cancelled = true;
-      };
-    }, [providedMemoryBytes]);
-
-    const recommended = getRecommendedModelsForDevice(deviceMemoryBytes);
+    const memory = useDownloadMemory(providedMemoryBytes);
+    const recommended = getRecommendedModelsForDevice(
+      memory?.deviceMemoryBytes,
+    ).filter(entry => {
+      const {hfModel, modelFile} = toRecommendedDownloadPair(entry);
+      return evaluatePreDownloadFit(modelFile, hfModel, {
+        ...memory,
+        contextInitParams: modelStore.contextInitParams,
+        includeVisionProjector: false,
+      }).canOneTapDownload;
+    });
     if (recommended.length === 0) {
       return null;
     }
@@ -69,8 +60,7 @@ export const RecommendedModelsCard: React.FC<RecommendedModelsCardProps> =
             {copy?.title || 'Runs well on this phone'}
           </Text>
           <Text variant="bodySmall" style={styles.subtitle}>
-            {copy?.subtitle ||
-              '3 current models verified to load cleanly on 12 GB phones'}
+            {'Models that fit the available memory'}
           </Text>
         </View>
         {recommended.map((entry, idx) => {

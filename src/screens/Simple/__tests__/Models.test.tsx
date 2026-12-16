@@ -4,6 +4,7 @@ import {runInAction} from 'mobx';
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {createModel} from '../../../../jest/fixtures/models';
 import {modelStore} from '../../../store';
+import NativeHardwareInfo from '../../../specs/NativeHardwareInfo';
 import {ModelOrigin} from '../../../utils/types';
 import {EXTENDED_UI} from '../../../config/features';
 import * as memoryService from '../../../services/memory';
@@ -32,6 +33,14 @@ const smallModel = createModel({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (NativeHardwareInfo.getMemoryInfo as jest.Mock).mockResolvedValue({
+    totalBytes: 11_650_000_000,
+    availableBytes: 4.2e9,
+    memAvailableBytes: 4.2e9,
+    lowMemThresholdBytes: 256e6,
+    lowMemory: false,
+    processRssBytes: 100e6,
+  });
   jest.spyOn(memoryService, 'readTotalMemory').mockResolvedValue({
     state: 'read',
     bytes: 11_650_000_000,
@@ -40,6 +49,7 @@ beforeEach(() => {
   Object.defineProperty(Platform, 'Version', {value: 37, configurable: true});
   runInAction(() => {
     modelStore.models = [];
+    modelStore.lastUsedModelId = undefined;
     modelStore.libraryReady = true;
     modelStore.lastLoadCrash = false;
     modelStore.modelLoadError = null;
@@ -102,7 +112,7 @@ it('shows 3 uncensored defaults with Small preselected and opens Small on finish
 it('lets the user switch the selected default to Medium or Large before downloading', async () => {
   const view = render(<StartModel />, options);
   await waitFor(() =>
-    expect(view.getByText(/7\.36 GB · Needs 12 GB RAM · Fits/)).toBeTruthy(),
+    expect(view.getByText(/4\.62 GB · Needs 12 GB RAM · Fits/)).toBeTruthy(),
   );
 
   fireEvent.press(view.getByTestId('recommended-option-large'));
@@ -148,14 +158,15 @@ it('waits for byte-verified migration before opening a previous download', async
   await waitFor(() => expect(modelStore.selectModel).toHaveBeenCalledTimes(1));
 });
 
-it('does not retry a crashing model automatically', () => {
+it('does not retry a crashing model automatically', async () => {
   runInAction(() => {
     modelStore.models = [smallModel];
     modelStore.lastLoadCrash = true;
   });
   const view = render(<StartModel />, options);
+  const startChat = await view.findByText('Start chat');
   expect(modelStore.selectModel).not.toHaveBeenCalled();
-  fireEvent.press(view.getByText('Start chat'));
+  fireEvent.press(startChat);
   expect(modelStore.selectModel).toHaveBeenCalledTimes(1);
 });
 
@@ -244,4 +255,90 @@ it('shows only appearance, storage, version and problem report in settings', () 
       /Advanced|Pals|Benchmark|server|sign in|feedback|speech|generation|template/i,
     ),
   ).toBeNull();
+});
+
+it('uses the lower live memory reading for both sets of recommendations', async () => {
+  jest.spyOn(NativeHardwareInfo, 'getMemoryInfo').mockResolvedValue({
+    totalBytes: 11_650_000_000,
+    availableBytes: 6e9,
+    memAvailableBytes: 2e9,
+    lowMemThresholdBytes: 256e6,
+    lowMemory: false,
+    processRssBytes: 100e6,
+  });
+  const start = render(<StartModel />, options);
+  await waitFor(() =>
+    expect(start.getByText(/1\.13 GB · Needs 3 GB RAM · Fits/)).toBeTruthy(),
+  );
+  expect(start.queryByTestId('recommended-option-large')).toBeNull();
+  expect(start.queryByTestId('recommended-option-medium')).toBeNull();
+  const list = render(<SimpleModels />, options);
+  await waitFor(() =>
+    expect(list.getByTestId('recommended-card-small')).toBeTruthy(),
+  );
+  expect(list.queryByTestId('recommended-card-large')).toBeNull();
+  expect(list.queryByTestId('recommended-card-medium')).toBeNull();
+});
+
+it('offers no default during critical pressure even if the phone has 12 GB', async () => {
+  jest.spyOn(NativeHardwareInfo, 'getMemoryInfo').mockResolvedValue({
+    totalBytes: 11_650_000_000,
+    availableBytes: 500e6,
+    memAvailableBytes: 500e6,
+    lowMemThresholdBytes: 600e6,
+    lowMemory: true,
+    processRssBytes: 100e6,
+  });
+  const start = render(<StartModel />, options);
+  await waitFor(() =>
+    expect(start.getByText(/close other apps/i)).toBeTruthy(),
+  );
+  expect(start.queryByTestId('recommended-option-small')).toBeNull();
+  expect(start.queryByTestId('download-and-start')).toBeNull();
+});
+
+it('keeps a downloaded Q6 optional and starts an eligible model instead', async () => {
+  const old = createModel({
+    id: 'old-large',
+    name: 'Ornith Q6',
+    isDownloaded: true,
+    origin: ModelOrigin.HF,
+    filename: 'Ornith-1.5-9B-uncensored.Q6_K.gguf',
+    size: 7_359_259_808,
+  });
+  runInAction(() => {
+    modelStore.models = [old, smallModel];
+    modelStore.lastUsedModelId = old.id;
+  });
+  const view = render(<StartModel />, options);
+  await waitFor(() =>
+    expect(modelStore.selectModel).toHaveBeenCalledWith(
+      expect.objectContaining({id: smallModel.id}),
+    ),
+  );
+  view.unmount();
+  const list = render(<SimpleModels />, options);
+  await waitFor(() =>
+    expect(list.getByText(/Optional · Needs about .* GB/)).toBeTruthy(),
+  );
+  expect(modelStore.deleteModel).not.toHaveBeenCalled();
+});
+
+it('does not present the old Q6 as the start model when it is the only download', async () => {
+  const old = createModel({
+    id: 'only-q6',
+    name: 'Ornith Q6',
+    isDownloaded: true,
+    origin: ModelOrigin.HF,
+    filename: 'Ornith-1.5-9B-uncensored.Q6_K.gguf',
+    size: 7_359_259_808,
+  });
+  runInAction(() => {
+    modelStore.models = [old];
+    modelStore.lastUsedModelId = old.id;
+  });
+  const start = render(<StartModel />, options);
+  await start.findByTestId('recommended-option-small');
+  expect(start.queryByText('Start chat')).toBeNull();
+  expect(modelStore.selectModel).not.toHaveBeenCalled();
 });
