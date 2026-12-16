@@ -1,0 +1,33 @@
+# QA Catalog
+
+## Features
+
+- F-1: Engineering health (CI speed, test coverage, and reliability across non-chat utilities and persistence)
+
+## Stories
+
+- S-1 (F-1, Occasional): Pre-push covering check runs cleanly on Windows and POSIX. Acceptance criteria: `scripts/check-push.js` resolves `npx`/`yarn` shims on Windows and surfaces spawn errors.
+- S-2 (F-1, Common): JS-only CI skips unused native llama.rn downloads. Acceptance criteria: `.github/workflows/ci.yml` sets `RNLLAMA_SKIP_POSTINSTALL=1`, `scripts/postinstall.sh` skips OpenCL clone under it, and Android build/release workflows keep prebuilt JNI downloads.
+- S-3 (F-1, Occasional): Hexagon DSP detection identifies supported Snapdragon chipsets. Acceptance criteria: `hasSupportedHexagon(chipset)` forwards `chipset` to `getHexagonInfo(chipset)` and all helpers are unit-tested.
+
+## Tasks and Bugs
+
+- B-1 (S-1, P3, blocks QA-1): `scripts/check-push.js` fails on Windows with `ENOENT` when spawning `npx`/`yarn` (#152, fixed in PR #154).
+- T-1 (S-2): Skip `llama.rn` native binary downloads in JS-only CI workflow (#142, completed in PR #155).
+- B-2 (S-3, P3, blocks QA-3): `hasSupportedHexagon()` ignores chipset and always returns `false` in `src/utils/hexagonDetection.ts:120-122`.
+
+## Test Cases
+
+- QA-1 (S-1, bug regression): `scripts/__tests__/check-push.test.js` — `spawnSpec` wraps `npx`/`yarn` via `ComSpec /d /s /c` on `win32`, leaves POSIX unchanged, and `runCommand` logs spawn errors.
+- QA-2 (S-2, non-functional): `scripts/__tests__/ci-workflow.test.js` — `ci.yml` sets `RNLLAMA_SKIP_POSTINSTALL=1`, `postinstall.sh` skips OpenCL clone when set, and native Android workflows omit it.
+- QA-3 (S-3, bug regression): `src/utils/__tests__/hexagonDetection.test.ts` — `hasSupportedHexagon('SM8750')` returns `true` when `HTP0` is present and all Hexagon version/SoC helpers match expected values.
+
+## Runs
+
+### Run 2026-12-16-21-20-6931
+
+| Case | Before | After | Work item |
+|---|---|---|---|
+| QA-1 | fail | pass | #152 / PR #154 |
+| QA-2 | fail (expected) | pass | #142 / PR #155 |
+| QA-3 | fail | pass | B-2 (hexagonDetection) |
