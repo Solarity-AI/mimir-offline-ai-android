@@ -11,8 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class BackgroundProofServiceTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -40,9 +42,9 @@ class BackgroundProofServiceTest {
     }
 
     @Test
-    fun runsDefaultTo3AndStayBetween1And10() {
+    fun runsDefaultTo3AndStayBetween0And10() {
         assertEquals(3, BackgroundProofRequest.of("LFM3", null, null)!!.runs)
-        assertEquals(1, BackgroundProofRequest.of("LFM3", 0, null)!!.runs)
+        assertEquals(0, BackgroundProofRequest.of("LFM3", -2, null)!!.runs)
         assertEquals(10, BackgroundProofRequest.of("LFM3", 99, null)!!.runs)
         assertEquals("LFM3", BackgroundProofRequest.of(" LFM3 ", 2, " ")!!.model)
         assertNull(BackgroundProofRequest.of("LFM3", 2, " ")!!.prompt)

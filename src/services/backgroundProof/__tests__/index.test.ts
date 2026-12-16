@@ -7,6 +7,7 @@ import {ModelOrigin} from '../../../utils/types';
 import {
   DEFAULT_PROOF_PROMPT,
   findProofModel,
+  isImportablePath,
   localChatParams,
   parseProofRequest,
   runBackgroundProof,
@@ -53,14 +54,33 @@ describe('parseProofRequest', () => {
     expect(parseProofRequest({model: '  '})).toBeNull();
   });
 
-  it('defaults to 3 runs of the tides prompt and keeps runs within 1 to 10', () => {
+  it('defaults to 3 runs of the tides prompt and keeps runs within 0 to 10', () => {
     expect(parseProofRequest({model: 'LFM3'})).toEqual({
-      model: 'LFM3',
+      models: ['LFM3'],
       runs: 3,
       prompt: DEFAULT_PROOF_PROMPT,
     });
-    expect(parseProofRequest({model: 'LFM3', runs: 0})?.runs).toBe(1);
+    expect(parseProofRequest({model: 'LFM3', runs: 0})?.runs).toBe(0);
     expect(parseProofRequest({model: 'LFM3', runs: 50})?.runs).toBe(10);
+  });
+
+  it('reads a comma list as models to load in order (a switch test)', () => {
+    expect(
+      parseProofRequest({model: 'LFM3, Qwen3.5 4B ,,LFM3'})?.models,
+    ).toEqual(['LFM3', 'Qwen3.5 4B', 'LFM3']);
+  });
+});
+
+describe('isImportablePath', () => {
+  const dir = '/storage/emulated/0/Android/data/app/files';
+
+  it('accepts only a .gguf directly inside the app files folder', () => {
+    expect(isImportablePath(`${dir}/model.Q3_K_M.gguf`, dir)).toBe(true);
+    expect(isImportablePath(`${dir}/sub/model.gguf`, dir)).toBe(false);
+    expect(isImportablePath(`${dir}/model.bin`, dir)).toBe(false);
+    expect(isImportablePath('/sdcard/Download/model.gguf', dir)).toBe(false);
+    expect(isImportablePath(`${dir}/../x.gguf`, dir)).toBe(false);
+    expect(isImportablePath(`${dir}/model.gguf`, undefined)).toBe(false);
   });
 });
 
@@ -115,7 +135,7 @@ describe('runBackgroundProof', () => {
 
     expect(modelStore.selectModel).not.toHaveBeenCalled();
     const events = proofLines(logSpy).map(l => l.event);
-    expect(events).toEqual(['start', 'refused', 'done']);
+    expect(events).toEqual(['start', 'library', 'refused', 'done']);
     // Auto-release is held off only for the run.
     expect(modelStore.disableAutoRelease).toHaveBeenCalledWith(
       'background-proof',
@@ -190,5 +210,34 @@ describe('runBackgroundProof', () => {
       eos: true,
     });
     expect(modelStore.manualReleaseContext).toHaveBeenCalled();
+  });
+
+  it('loads a comma list in order and keeps the model the app opens with', async () => {
+    runInAction(() => {
+      modelStore.lastUsedModelId = medium.id;
+    });
+    (modelStore.selectModel as jest.Mock).mockImplementation(
+      async (model: any) => {
+        runInAction(() => {
+          modelStore.activeModelId = model.id;
+          modelStore.lastUsedModelId = model.id;
+          modelStore.context = {id: 1} as any;
+        });
+      },
+    );
+
+    await runBackgroundProof({
+      model: 'LFM3,Qwen3.5 4B Uncensored,LFM3',
+      runs: 0,
+    });
+
+    expect(
+      (modelStore.selectModel as jest.Mock).mock.calls.map(c => c[0].id),
+    ).toEqual([small.id, medium.id, small.id]);
+    const loaded = proofLines(logSpy).filter(l => l.event === 'loaded');
+    expect(loaded.map(l => l.previous)).toEqual([null, small.id, medium.id]);
+    expect(modelStore.acquireGeneration).not.toHaveBeenCalled();
+    expect(modelStore.lastUsedModelId).toBe(medium.id);
+    (modelStore.selectModel as jest.Mock).mockReset();
   });
 });

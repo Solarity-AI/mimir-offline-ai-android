@@ -11,7 +11,8 @@
  * the local chat's completion defaults, stop words and thinking budget.
  */
 import {AppState} from 'react-native';
-import {toJS} from 'mobx';
+import {runInAction, toJS} from 'mobx';
+import * as RNFS from '@dr.pogodin/react-native-fs';
 import type {JinjaFormattedChatResult} from 'llama.rn';
 
 import {modelStore} from '../../store';
@@ -43,24 +44,57 @@ export const MAX_PROOF_RUNS = 10;
 const AUTO_RELEASE_REASON = 'background-proof';
 const LIBRARY_WAIT_MS = 60_000;
 
-export type ProofRequest = {model: string; runs: number; prompt: string};
+export type ProofRequest = {
+  /** Needles, loaded in this order; several make a switch test. */
+  models: string[];
+  /** Answers per model; 0 loads only. */
+  runs: number;
+  prompt: string;
+  /** A GGUF pushed into the app's own external files folder to register. */
+  importPath?: string;
+};
 
 /** Reads the service's extras; null when no model is named. */
 export function parseProofRequest(data: unknown): ProofRequest | null {
   const raw = (data ?? {}) as Record<string, unknown>;
-  const model = typeof raw.model === 'string' ? raw.model.trim() : '';
-  if (!model) {
+  const models = (typeof raw.model === 'string' ? raw.model : '')
+    .split(',')
+    .map(needle => needle.trim())
+    .filter(Boolean);
+  if (models.length === 0) {
     return null;
   }
   const asked = Number(raw.runs);
-  const runs = Number.isFinite(asked)
-    ? Math.min(MAX_PROOF_RUNS, Math.max(1, Math.round(asked)))
-    : 3;
+  const runs =
+    raw.runs != null && Number.isFinite(asked)
+      ? Math.min(MAX_PROOF_RUNS, Math.max(0, Math.round(asked)))
+      : 3;
   const prompt =
     typeof raw.prompt === 'string' && raw.prompt.trim()
       ? raw.prompt.trim()
       : DEFAULT_PROOF_PROMPT;
-  return {model, runs, prompt};
+  const importPath =
+    typeof raw.import === 'string' && raw.import.trim()
+      ? raw.import.trim()
+      : undefined;
+  return {models, runs, prompt, ...(importPath ? {importPath} : {})};
+}
+
+/**
+ * Only a `.gguf` directly inside the app's own external files folder may be
+ * registered: adb can push there, no other app can, and nothing is copied.
+ */
+export function isImportablePath(
+  path: string,
+  appFilesDir: string | undefined,
+): boolean {
+  if (!appFilesDir || !path.toLowerCase().endsWith('.gguf')) {
+    return false;
+  }
+  const rest = path.startsWith(`${appFilesDir}/`)
+    ? path.slice(appFilesDir.length + 1)
+    : '';
+  return !!rest && !rest.includes('/') && !rest.startsWith('.');
 }
 
 /**
@@ -214,6 +248,74 @@ async function oneRun(prompt: string): Promise<CompletionResult | undefined> {
   }
 }
 
+async function registerImport(path: string): Promise<void> {
+  if (!isImportablePath(path, RNFS.ExternalDirectoryPath)) {
+    log('import_refused', {reason: 'not a .gguf in the app files folder'});
+    return;
+  }
+  if (modelStore.models.some(m => m.fullPath === path && m.isDownloaded)) {
+    return;
+  }
+  if (!(await RNFS.exists(path))) {
+    log('import_refused', {reason: 'file not found'});
+    return;
+  }
+  await modelStore.addLocalModel(path);
+  log('imported', {file: path.split('/').pop()});
+}
+
+async function proveModel(needle: string, request: ProofRequest) {
+  const model = findProofModel(modelStore.models, needle);
+  if (!model) {
+    log('refused', {
+      model: needle,
+      reason: 'no single downloaded model matches',
+    });
+    return;
+  }
+  const previous = modelStore.activeModelId;
+  const t0 = Date.now();
+  if (modelStore.activeModelId !== model.id || !modelStore.context) {
+    try {
+      await modelStore.selectModel(model);
+    } catch (e) {
+      log('refused', {model: model.id, reason: (e as Error)?.message});
+      return;
+    }
+  }
+  if (modelStore.activeModelId !== model.id || !modelStore.context) {
+    log('refused', {model: model.id, reason: 'model did not load'});
+    return;
+  }
+  log('loaded', {
+    model: model.id,
+    previous: previous ?? null,
+    bytes: model.size,
+    load_ms: Date.now() - t0,
+    n_ctx: modelStore.activeModelCaps.effectiveContextLength,
+  });
+  for (let run = 1; run <= request.runs; run++) {
+    const started = Date.now();
+    try {
+      const result = await oneRun(request.prompt);
+      log('run', {
+        model: model.id,
+        run,
+        chars: result?.content?.length ?? 0,
+        reasoning_chars: result?.reasoning_content?.length ?? 0,
+        tokens: result?.tokens_predicted,
+        tokens_per_second: result?.timings?.predicted_per_second,
+        ms: Date.now() - started,
+        eos: result?.stopped_eos,
+        limit: result?.stopped_limit,
+        word: result?.stopped_word,
+      });
+    } catch (e) {
+      log('run_failed', {model: model.id, run, reason: (e as Error)?.message});
+    }
+  }
+}
+
 /** The headless task `BackgroundProofService` starts. */
 export async function runBackgroundProof(data: unknown): Promise<void> {
   const request = parseProofRequest(data);
@@ -221,60 +323,24 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
     log('refused', {reason: 'no model named (extra "model")'});
     return;
   }
-  log('start', {model: request.model, runs: request.runs});
+  log('start', {models: request.models, runs: request.runs});
   modelStore.disableAutoRelease(AUTO_RELEASE_REASON);
+  const lastUsed = modelStore.lastUsedModelId;
   try {
     if (!(await waitFor(() => modelStore.libraryReady, LIBRARY_WAIT_MS))) {
       log('refused', {reason: 'model library not ready'});
       return;
     }
-    const model = findProofModel(modelStore.models, request.model);
-    if (!model) {
-      log('refused', {reason: 'no single downloaded model matches'});
-      return;
+    if (request.importPath) {
+      await registerImport(request.importPath);
     }
-    const t0 = Date.now();
-    if (modelStore.activeModelId !== model.id || !modelStore.context) {
-      try {
-        await modelStore.selectModel(model);
-      } catch (e) {
-        log('refused', {model: model.id, reason: (e as Error)?.message});
-        return;
-      }
-    }
-    if (modelStore.activeModelId !== model.id || !modelStore.context) {
-      log('refused', {model: model.id, reason: 'model did not load'});
-      return;
-    }
-    log('loaded', {
-      model: model.id,
-      bytes: model.size,
-      load_ms: Date.now() - t0,
-      n_ctx: modelStore.activeModelCaps.effectiveContextLength,
+    log('library', {
+      models: modelStore.models
+        .filter(m => m.isDownloaded && m.origin !== ModelOrigin.REMOTE)
+        .map(m => ({file: m.filename, bytes: m.size})),
     });
-    for (let run = 1; run <= request.runs; run++) {
-      const started = Date.now();
-      try {
-        const result = await oneRun(request.prompt);
-        log('run', {
-          model: model.id,
-          run,
-          chars: result?.content?.length ?? 0,
-          reasoning_chars: result?.reasoning_content?.length ?? 0,
-          tokens: result?.tokens_predicted,
-          tokens_per_second: result?.timings?.predicted_per_second,
-          ms: Date.now() - started,
-          eos: result?.stopped_eos,
-          limit: result?.stopped_limit,
-          word: result?.stopped_word,
-        });
-      } catch (e) {
-        log('run_failed', {
-          model: model.id,
-          run,
-          reason: (e as Error)?.message,
-        });
-      }
+    for (const needle of request.models) {
+      await proveModel(needle, request);
     }
   } finally {
     modelStore.enableAutoRelease(AUTO_RELEASE_REASON);
@@ -287,6 +353,10 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
         // Nothing was loaded.
       }
     }
-    log('done', {model: request.model});
+    // A test run never changes which model the app opens with.
+    runInAction(() => {
+      modelStore.lastUsedModelId = lastUsed;
+    });
+    log('done', {models: request.models});
   }
 }

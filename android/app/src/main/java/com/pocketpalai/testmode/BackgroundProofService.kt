@@ -56,6 +56,7 @@ class BackgroundProofService : HeadlessJsTaskService() {
             putString(EXTRA_MODEL, request.model)
             putInt(EXTRA_RUNS, request.runs)
             request.prompt?.let { putString(EXTRA_PROMPT, it) }
+            intent?.getStringExtra(EXTRA_IMPORT)?.let { putString(EXTRA_IMPORT, it) }
         }
         return HeadlessJsTaskConfig(TASK_KEY, data, 0L, true)
     }
@@ -112,13 +113,17 @@ class BackgroundProofService : HeadlessJsTaskService() {
         const val EXTRA_MODEL = "model"
         const val EXTRA_RUNS = "runs"
         const val EXTRA_PROMPT = "prompt"
+        const val EXTRA_IMPORT = "import"
         private const val TAG = "MimirProof"
         private const val CHANNEL_ID = "background_proof"
         private const val NOTIFICATION_ID = 0x4d50
     }
 }
 
-/** The validated request of 1 adb start: a model needle and 1 to 10 runs. */
+/**
+ * The validated request of 1 adb start: model needles (a comma list loads
+ * them in order) and 0 to 10 runs per model (0 loads only).
+ */
 data class BackgroundProofRequest(val model: String, val runs: Int, val prompt: String?) {
     companion object {
         const val DEFAULT_RUNS = 3
@@ -129,7 +134,7 @@ data class BackgroundProofRequest(val model: String, val runs: Int, val prompt: 
             if (needle.isEmpty()) return null
             return BackgroundProofRequest(
                 needle,
-                (runs ?: DEFAULT_RUNS).coerceIn(1, MAX_RUNS),
+                (runs ?: DEFAULT_RUNS).coerceIn(0, MAX_RUNS),
                 prompt?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
