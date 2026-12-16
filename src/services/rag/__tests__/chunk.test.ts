@@ -4,6 +4,7 @@ import {
   chunkDocumentPages,
   chunkPage,
   estimateTokenCount,
+  tokenizeWithSpans,
 } from '../chunk';
 
 const makeWords = (count: number, prefix = 'word'): string =>
@@ -115,5 +116,46 @@ describe('page-aware document chunker (#29)', () => {
       expect(chunks[i].charStart).toBeGreaterThan(chunks[i - 1].charStart);
     }
     expect(chunks[chunks.length - 1].charEnd).toBe(pageText.length);
+  });
+
+  it('falls back to defaults when targetTokens or overlapTokens is non-finite', () => {
+    const page = {page: 1, text: 'alpha beta gamma'};
+
+    const nanTarget = chunkPage('doc-6', page, {targetTokens: NaN});
+    expect(nanTarget).toHaveLength(1);
+    expect(nanTarget[0].text).toBe('alpha beta gamma');
+
+    const infTarget = chunkPage('doc-6', page, {targetTokens: Infinity});
+    expect(infTarget).toHaveLength(1);
+    expect(infTarget[0].text).toBe('alpha beta gamma');
+
+    const nanOverlap = chunkPage('doc-6', page, {
+      targetTokens: 2,
+      overlapTokens: NaN,
+    });
+    expect(nanOverlap.map(c => c.text)).toEqual(['alpha beta', 'beta gamma']);
+  });
+
+  it('does not split UTF-16 surrogate pairs inside long astral-plane tokens', () => {
+    // 1 BMP letter + 5 astral math letters = 11 UTF-16 code units; offset 8 lands mid-surrogate.
+    const text = 'a\u{1D400}\u{1D400}\u{1D400}\u{1D400}\u{1D400}';
+    const spans = tokenizeWithSpans(text);
+
+    expect(spans.length).toBeGreaterThan(1);
+    const slices = spans.map(s => text.slice(s.start, s.end));
+    expect(slices.join('')).toBe(text);
+    for (const slice of slices) {
+      // Every high surrogate must be paired with a low surrogate, and vice versa.
+      for (let i = 0; i < slice.length; i++) {
+        const code = slice.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = slice.charCodeAt(i + 1);
+          expect(next >= 0xdc00 && next <= 0xdfff).toBe(true);
+          i += 1;
+        } else {
+          expect(code >= 0xdc00 && code <= 0xdfff).toBe(false);
+        }
+      }
+    }
   });
 });

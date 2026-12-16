@@ -46,13 +46,22 @@ export function tokenizeWithSpans(text: string): TokenSpan[] {
     if (raw.length <= MAX_CHARS_PER_SUBTOKEN) {
       spans.push({start, end: start + raw.length});
     } else {
-      for (
-        let offset = 0;
-        offset < raw.length;
-        offset += MAX_CHARS_PER_SUBTOKEN
-      ) {
-        const subEnd = Math.min(offset + MAX_CHARS_PER_SUBTOKEN, raw.length);
+      for (let offset = 0; offset < raw.length; ) {
+        let subEnd = Math.min(offset + MAX_CHARS_PER_SUBTOKEN, raw.length);
+        if (subEnd < raw.length) {
+          const prev = raw.charCodeAt(subEnd - 1);
+          const next = raw.charCodeAt(subEnd);
+          if (
+            prev >= 0xd800 &&
+            prev <= 0xdbff &&
+            next >= 0xdc00 &&
+            next <= 0xdfff
+          ) {
+            subEnd = subEnd - 1 > offset ? subEnd - 1 : subEnd + 1;
+          }
+        }
         spans.push({start: start + offset, end: start + subEnd});
+        offset = subEnd;
       }
     }
   }
@@ -105,14 +114,18 @@ export function chunkPage(
   page: DocPage,
   options: ChunkOptions = {},
 ): DocChunk[] {
-  const targetTokens = Math.max(
-    1,
-    Math.floor(options.targetTokens ?? DEFAULT_CHUNK_TARGET_TOKENS),
-  );
-  const rawOverlap = Math.max(
-    0,
-    Math.floor(options.overlapTokens ?? DEFAULT_CHUNK_OVERLAP_TOKENS),
-  );
+  const rawTarget =
+    typeof options.targetTokens === 'number' &&
+    Number.isFinite(options.targetTokens)
+      ? options.targetTokens
+      : DEFAULT_CHUNK_TARGET_TOKENS;
+  const targetTokens = Math.max(1, Math.floor(rawTarget));
+  const rawOverlapInput =
+    typeof options.overlapTokens === 'number' &&
+    Number.isFinite(options.overlapTokens)
+      ? options.overlapTokens
+      : DEFAULT_CHUNK_OVERLAP_TOKENS;
+  const rawOverlap = Math.max(0, Math.floor(rawOverlapInput));
   const overlapTokens = Math.min(rawOverlap, Math.max(0, targetTokens - 1));
 
   const spans = tokenizeWithSpans(page.text);
