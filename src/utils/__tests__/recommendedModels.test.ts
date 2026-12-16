@@ -36,8 +36,17 @@ describe('recommendedModels (Small, Medium, Large uncensored defaults)', () => {
     expect(small.sizeBytes).toBeLessThan(1.5e9);
     expect(medium.sizeBytes).toBeGreaterThan(3.0e9);
     expect(medium.sizeBytes).toBeLessThan(5.0e9);
-    expect(large.hfFilename).toBe('Ornith-1.5-9B-uncensored.Q3_K_M.gguf');
-    expect(large.sizeBytes).toBe(4_623_525_024);
+    // Pin the exact file tested for visible answers. File size alone cannot
+    // distinguish a completed short answer from an interrupted generation.
+    expect(large.hfRepo).toBe(
+      'mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF',
+    );
+    expect(large.hfFilename).toBe('Huihui-Qwen3.5-9B-abliterated.Q3_K_M.gguf');
+    expect(large.id).toBe(`${large.hfRepo}/${large.hfFilename}`);
+    expect(large.sizeBytes).toBe(4_616_185_216);
+    expect(large.sha256).toBe(
+      '5a9dd2c815674a38ee8f1d8c5beddda609dd6ae8a3142e451de45333a074cfd0',
+    );
     expect(large.sizeBytes).toBeGreaterThan(medium.sizeBytes);
     expect(large.sizeBytes).toBeLessThan(5.0e9);
 
@@ -85,6 +94,7 @@ describe('recommendedModels (Small, Medium, Large uncensored defaults)', () => {
     const [, , large] = RECOMMENDED_DEFAULT_MODELS;
     const {hfModel, modelFile} = toRecommendedDownloadPair({
       ...large,
+      hfRepo: 'mradermacher/Ornith-1.5-9B-uncensored-GGUF',
       hfFilename: 'Ornith-1.5-9B-uncensored.Q6_K.gguf',
       sizeBytes: 7_359_259_808,
     });
