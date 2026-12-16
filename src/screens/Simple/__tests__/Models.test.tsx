@@ -79,7 +79,7 @@ it('shows 3 uncensored defaults with Small preselected and opens Small on finish
   );
   expect(view.getByText('Small · LFM3 1.7B Uncensored')).toBeTruthy();
   expect(view.getByText('Medium · Qwen3.5 4B Uncensored')).toBeTruthy();
-  expect(view.getByText('Large · Ornith 1.5 9B Uncensored')).toBeTruthy();
+  expect(view.getByText('Large · Huihui 9B Uncensored')).toBeTruthy();
   expect(view.getByText(smallItem.entry.summary)).toBeTruthy();
   expect(view.getByText(mediumItem.entry.summary)).toBeTruthy();
   expect(view.getByText(largeItem.entry.summary)).toBeTruthy();
