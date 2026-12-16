@@ -18,3 +18,10 @@ import App from './App';
 import {name as appName} from './app.json';
 
 AppRegistry.registerComponent(appName, () => App);
+
+// adb-only background proof run (#122): started only by BackgroundProofService,
+// which only the adb shell may start.
+AppRegistry.registerHeadlessTask(
+  'MimirBackgroundProof',
+  () => require('./src/services/backgroundProof').runBackgroundProof,
+);
