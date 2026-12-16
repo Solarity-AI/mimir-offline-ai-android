@@ -170,8 +170,11 @@ export class WhisperAsrEngine implements AsrEngine {
 
   async deleteModel(tier: AsrTier): Promise<void> {
     try {
-      if (this.loadedTier === tier) {
+      if (this.loadedTier === tier || this.loading?.tier === tier) {
+        const pendingLoad =
+          this.loading?.tier === tier ? this.loading.promise : null;
         await this.release();
+        await pendingLoad?.catch(() => {});
       }
       const tierDir = this.getTierDir(tier);
       if (await RNFS.exists(tierDir)) {
@@ -193,7 +196,12 @@ export class WhisperAsrEngine implements AsrEngine {
     const generation = this.generation;
     const promise = (async () => {
       await previous?.catch(() => {});
+      await this.stopTranscription?.().catch(() => {});
+      await this.inFlight?.catch(() => {});
       await this.releaseContext();
+      if (generation !== this.generation) {
+        throw new Error('ASR context released while loading');
+      }
       const context = await initWhisper({
         filePath: this.getModelPath(tier),
         // CoreML sidecar is an optional accelerator; absence degrades to the
@@ -251,8 +259,8 @@ export class WhisperAsrEngine implements AsrEngine {
             language: result.language ?? '',
           };
     } finally {
-      this.stopTranscription = null;
       if (this.inFlight === promise) {
+        this.stopTranscription = null;
         this.inFlight = null;
       }
     }
