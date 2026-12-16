@@ -28,6 +28,17 @@ describe('CI workflow native artifact skipping', () => {
     expect(installBlock).toMatch(/RNLLAMA_SKIP_POSTINSTALL:\s*['"]?1['"]?/);
   });
 
+  it('runs e2e script unit test suites in ci.yml', () => {
+    const ci = read(path.join('.github', 'workflows', 'ci.yml'));
+    const e2eTestBlock = ci
+      .split('- name: Unit tests (e2e scripts)')[1]
+      ?.split('\n      - name:')[0];
+    expect(e2eTestBlock).toBeDefined();
+    expect(e2eTestBlock).toContain('working-directory: e2e');
+    expect(e2eTestBlock).toContain('yarn test:run-e2e');
+    expect(e2eTestBlock).toContain('yarn test:analyze-tts-audio');
+  });
+
   it('keeps native llama.rn postinstall enabled in android-build.yml and release.yml', () => {
     for (const name of ['android-build.yml', 'release.yml']) {
       const wf = read(path.join('.github', 'workflows', name));
