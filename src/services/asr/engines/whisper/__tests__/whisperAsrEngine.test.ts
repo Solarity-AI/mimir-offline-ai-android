@@ -440,6 +440,125 @@ describe('WhisperAsrEngine', () => {
       expect(stop).not.toHaveBeenCalled();
       expect(release).toHaveBeenCalledTimes(1);
     });
+
+    it('stops and awaits an in-flight decode before releasing the prior context on tier switch', async () => {
+      markTierInstalled();
+      const events: string[] = [];
+      let finishBase: (r: object) => void = () => {};
+      const stopBase = jest.fn(async () => {
+        events.push('stop');
+        setTimeout(() => {
+          events.push('decode settled');
+          finishBase({result: '', isAborted: true});
+        }, 0);
+      });
+      const baseContext = {
+        transcribeData: jest.fn().mockReturnValue({
+          stop: stopBase,
+          promise: new Promise(resolve => {
+            finishBase = resolve;
+          }),
+        }),
+        release: jest.fn(async () => {
+          events.push('base released');
+        }),
+      };
+      const smallContext = whisperContext();
+      mockInitWhisper
+        .mockResolvedValueOnce(baseContext)
+        .mockImplementationOnce(async () => {
+          events.push('small init');
+          return smallContext;
+        });
+
+      const pending = engine.transcribe('pcm', {tier: 'base'});
+      await new Promise(resolve => setImmediate(resolve));
+      await engine.preload('small');
+
+      expect(events).toEqual([
+        'stop',
+        'decode settled',
+        'base released',
+        'small init',
+      ]);
+      await expect(pending).resolves.toEqual({text: '', language: ''});
+    });
+
+    it('releases an in-flight load for the deleted tier before unlinking its files', async () => {
+      markTierInstalled();
+      const events: string[] = [];
+      let finishLoad: (
+        ctx: ReturnType<typeof whisperContext>,
+      ) => void = () => {};
+      const lateContext = {
+        transcribeData: jest.fn(),
+        release: jest.fn(async () => {
+          events.push('late released');
+        }),
+      };
+      mockInitWhisper.mockReturnValueOnce(
+        new Promise(resolve => {
+          finishLoad = resolve;
+        }),
+      );
+      mockUnlink.mockImplementation(async () => {
+        events.push('unlinked');
+      });
+
+      const preloading = engine.preload('base');
+      await new Promise(resolve => setImmediate(resolve));
+
+      const deleting = engine.deleteModel('base');
+      await new Promise(resolve => setImmediate(resolve));
+      expect(mockUnlink).not.toHaveBeenCalled();
+
+      finishLoad(lateContext);
+      await deleting;
+      await expect(preloading).rejects.toThrow();
+
+      expect(lateContext.release).toHaveBeenCalledTimes(1);
+      expect(events).toEqual(['late released', 'unlinked']);
+    });
+
+    it('preserves the newer cancel handle when an earlier overlapping decode finishes', async () => {
+      markTierInstalled();
+      let finishFirst: (r: object) => void = () => {};
+      let finishSecond: (r: object) => void = () => {};
+      const stopFirst = jest.fn(async () => {});
+      const stopSecond = jest.fn(async () => {
+        finishSecond({result: '', isAborted: true});
+      });
+      const context = {
+        transcribeData: jest
+          .fn()
+          .mockReturnValueOnce({
+            stop: stopFirst,
+            promise: new Promise(resolve => {
+              finishFirst = resolve;
+            }),
+          })
+          .mockReturnValueOnce({
+            stop: stopSecond,
+            promise: new Promise(resolve => {
+              finishSecond = resolve;
+            }),
+          }),
+        release: jest.fn().mockResolvedValue(undefined),
+      };
+      mockInitWhisper.mockResolvedValue(context);
+
+      const first = engine.transcribe('pcm1', {tier: 'small'});
+      await new Promise(resolve => setImmediate(resolve));
+      const second = engine.transcribe('pcm2', {tier: 'small'});
+      await new Promise(resolve => setImmediate(resolve));
+
+      finishFirst({result: 'first', language: 'en', isAborted: false});
+      await expect(first).resolves.toEqual({text: 'first', language: 'en'});
+
+      await engine.cancelTranscription();
+      expect(stopSecond).toHaveBeenCalledTimes(1);
+      await expect(second).resolves.toEqual({text: '', language: ''});
+    });
   });
 });
 

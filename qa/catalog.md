@@ -18,6 +18,7 @@
 - S-10 (F-1, Common): `SettingsScreen.test.tsx` manages fake timers cleanly per test without leaking timer warnings or unwrapped `act(...)` errors. Acceptance criteria: 0 fake-timer mismatch warnings and all tests pass.
 - S-11 (F-1, Common): E2E script unit tests pass cross-platform and run automatically in CI. Acceptance criteria: `yarn test:run-e2e` and `yarn test:analyze-tts-audio` pass on Windows and POSIX and are wired into `.github/workflows/ci.yml`.
 - S-12 (F-1, Common): Static-audit Jest suites normalize `path.relative(...)` separators so `npm run check:push` and local unit tests pass on both POSIX and Windows. Acceptance criteria: `useNavigationBarAppearance.test.ts`, `phononSupportedWriter.test.ts`, and `ggml-vendor-names.test.js` pass on Windows and POSIX.
+- S-13 (F-1, Common): `WhisperAsrEngine` handles concurrent tier switches, delete-while-loading, and overlapping transcriptions without native use-after-free or dropped cancel handles. Acceptance criteria: all 3 lifecycle races are guarded and covered by regression tests.
 
 ## Tasks and Bugs
 
@@ -32,7 +33,8 @@
 - T-6 (S-9): Cover remaining `deviceSelection.ts`, `androidPermission.ts`, and `safeAlert.ts` paths (#170, completed in PR #171).
 - T-7 (S-10): Fix fake-timer lifecycle hygiene in `SettingsScreen.test.tsx` (#172, completed in PR #174).
 - T-8 (S-11): Fix Windows path/stub portability in `e2e/scripts/__tests__/run-e2e.test.ts` and wire e2e script unit tests into `.github/workflows/ci.yml` (#175, completed in PR #176).
-- B-4 (S-12, P2, blocks QA-12): Unnormalized `path.relative(...)` separators break `useNavigationBarAppearance.test.ts`, `phononSupportedWriter.test.ts`, and `ggml-vendor-names.test.js` on Windows.
+- B-4 (S-12, P2, blocks QA-12): Unnormalized `path.relative(...)` separators break `useNavigationBarAppearance.test.ts`, `phononSupportedWriter.test.ts`, and `ggml-vendor-names.test.js` on Windows (#179, fixed in PR #180).
+- B-5 (S-13, P1, blocks QA-13): `WhisperAsrEngine` in `src/services/asr/engines/whisper/index.ts` races on tier switch, delete-while-loading, and overlapping `transcribe()` cancel reset (#177).
 
 ## Test Cases
 
@@ -48,6 +50,7 @@
 - QA-10 (S-10, non-functional): `src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx` — runs cleanly with 0 fake-timer mismatch warnings and wrapped `act(...)` timer teardown.
 - QA-11 (S-11, bug regression + non-functional): `e2e/scripts/__tests__/run-e2e.test.ts`, `e2e/scripts/__tests__/analyze-tts-audio.test.ts`, and `scripts/__tests__/ci-workflow.test.js` — all 19 + 13 e2e script tests pass cross-platform and `.github/workflows/ci.yml` executes both suites.
 - QA-12 (S-12, bug regression): `src/hooks/__tests__/useNavigationBarAppearance.test.ts`, `src/store/__tests__/phononSupportedWriter.test.ts`, and `scripts/__tests__/ggml-vendor-names.test.js` — normalize relative paths to POSIX `/` before comparing against POSIX path lists/sets.
+- QA-13 (S-13, bug regression): `src/services/asr/engines/whisper/__tests__/whisperAsrEngine.test.ts` — verifies in-flight decode drain on tier switch, pending-load release on `deleteModel`, and guarded `stopTranscription` reset on overlapping decodes.
 
 ## Runs
 
@@ -66,4 +69,5 @@
 | QA-9 | partial (60.6% / 40.9% / 60.0%) | pass | #170 / PR #171 |
 | QA-10 | 45 timer warnings / 695 act errors | pass | #172 / PR #174 |
 | QA-11 | 5/19 failed on Windows / unexecuted in CI | pass | #175 / PR #176 |
-| QA-12 | 3/3 suites failed on Windows (`\` vs `/`) | pass | B-4 (Windows path.relative tests) |
+| QA-12 | 3/3 suites failed on Windows (`\` vs `/`) | pass | #179 / PR #180 |
+| QA-13 | 3/30 failed (tier-switch, delete-load, cancel races) | pass | #177 (WhisperAsrEngine races) |
