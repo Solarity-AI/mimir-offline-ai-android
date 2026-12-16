@@ -1,4 +1,5 @@
 import LocalPal from '../LocalPal';
+import {defaultCompletionParams} from '../../../utils/completionSettingsVersions';
 
 /**
  * LocalPal is a WatermelonDB model, but its `pact` / `greeting` round-trip
@@ -85,13 +86,82 @@ describe('LocalPal.toPal - pact / greeting round-trip', () => {
   });
 
   it('getters are defensive against malformed JSON', () => {
-    const pal = makePal({pact: 'not json', greeting: '{bad'});
+    const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const pal = makePal({
+      defaultModel: '{bad',
+      promptGenerationModel: '{bad',
+      color: '{bad',
+      capabilities: '{bad',
+      parameters: '{bad',
+      parameterSchema: '{bad',
+      creatorInfo: '{bad',
+      categories: '{bad',
+      tags: '{bad',
+      generationSettings: '{bad',
+      pact: 'not json',
+      greeting: '{bad',
+    });
+
+    expect(pal.defaultModelObject).toBeUndefined();
+    expect(pal.promptGenerationModelObject).toBeUndefined();
+    expect(pal.colorArray).toBeUndefined();
+    expect(pal.capabilitiesObject).toEqual({});
+    expect(pal.parametersObject).toEqual({});
+    expect(pal.parameterSchemaArray).toEqual([]);
+    expect(pal.creatorInfoObject).toBeUndefined();
+    expect(pal.categoriesArray).toEqual([]);
+    expect(pal.tagsArray).toEqual([]);
+    expect(pal.generationSettingsObject).toBeUndefined();
+    expect(pal.completionSettingsObject).toBeUndefined();
     expect(pal.pactObject).toBeUndefined();
     expect(pal.greetingObject).toBeUndefined();
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 
-  it('safeStringifyArray always returns a string (never undefined)', () => {
+  it('parses valid JSON fields and merges partial completionSettings with defaults', () => {
+    const pal = makePal({
+      defaultModel: JSON.stringify({id: 'm1'}),
+      promptGenerationModel: JSON.stringify({id: 'm2'}),
+      color: JSON.stringify(['#111', '#222']),
+      capabilities: JSON.stringify({video: true}),
+      parameters: JSON.stringify({role: 'guide'}),
+      parameterSchema: JSON.stringify([
+        {key: 'role', type: 'text', label: 'Role', required: true},
+      ]),
+      creatorInfo: JSON.stringify({id: 'c1', name: 'Maker'}),
+      categories: JSON.stringify(['helper']),
+      tags: JSON.stringify(['local']),
+      generationSettings: JSON.stringify({temperature: 0.42}),
+    });
+
+    expect(pal.defaultModelObject).toEqual({id: 'm1'});
+    expect(pal.promptGenerationModelObject).toEqual({id: 'm2'});
+    expect(pal.colorArray).toEqual(['#111', '#222']);
+    expect(pal.capabilitiesObject).toEqual({video: true});
+    expect(pal.parametersObject).toEqual({role: 'guide'});
+    expect(pal.parameterSchemaArray).toHaveLength(1);
+    expect(pal.creatorInfoObject).toEqual({id: 'c1', name: 'Maker'});
+    expect(pal.categoriesArray).toEqual(['helper']);
+    expect(pal.tagsArray).toEqual(['local']);
+    expect(pal.generationSettingsObject).toEqual({temperature: 0.42});
+    expect(pal.completionSettingsObject).toEqual({
+      ...defaultCompletionParams,
+      temperature: 0.42,
+    });
+
+    const nonObjectSettings = makePal({generationSettings: '"scalar"'});
+    expect(nonObjectSettings.completionSettingsObject).toBeUndefined();
+  });
+
+  it('safeStringifyArray always returns a string and both helpers guard circular objects', () => {
     expect(LocalPal.safeStringifyArray([])).toBe('[]');
     expect(LocalPal.safeStringifyArray(['a', 'b'])).toBe('["a","b"]');
+    expect(LocalPal.safeStringifyArray(undefined as any)).toBe('[]');
+
+    const circular: any = {};
+    circular.self = circular;
+    expect(LocalPal.safeStringify(circular)).toBe('{}');
+    expect(LocalPal.safeStringifyArray([circular])).toBe('[]');
   });
 });

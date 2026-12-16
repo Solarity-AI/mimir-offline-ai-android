@@ -13,6 +13,7 @@
 - S-5 (F-1, Occasional): Legacy Pal records migrate cleanly and map back to UI templates. Acceptance criteria: `migrateLegacyPalToNew`, `detectLegacyPalType`, `getLegacyPalTypeForUI`, `getSchemaForLegacyType`, and `getDefaultTemplateForPalType` are 100% unit-tested.
 - S-6 (F-1, Common): PalRepository persists, queries, migrates, and updates Pal records reliably. Acceptance criteria: `PalRepository` migration, CRUD, filtering, reset, and completion settings helpers have >=95% test coverage.
 - S-7 (F-1, Occasional): DeepLinkService and DeepLinkStore handle iOS deep links and pending requests safely. Acceptance criteria: platform gating, subscription deduplication, listener error isolation, initial URL parsing, and store actions have >=95% test coverage.
+- S-8 (F-1, Common): Non-chat WatermelonDB models parse, migrate, and guard persisted JSON safely. Acceptance criteria: `CachedPal`, `CompletionSetting`, `GlobalSetting`, `SyncStatus`, `UserLibrary`, and `LocalPal` have >=95% test coverage.
 
 ## Tasks and Bugs
 
@@ -22,7 +23,8 @@
 - B-3 (S-4, P2, blocks QA-4): `src/utils/colorUtils.ts` misclassifies `rgb(0, 0, 0)` and `#fff` and returns `NaN` RGBA strings for `rgb()` and 3-digit hex (#159, fixed in PR #160).
 - T-2 (S-5): Add unit tests for `src/utils/pal-migration.ts` and `src/types/pal.ts` legacy schema helpers (#161, completed in PR #162).
 - T-3 (S-6): Expand `src/repositories/__tests__/PalRepository.test.ts` across migration, CRUD, queries, reset, and completion settings (#163, completed in PR #164).
-- T-4 (S-7): Add unit tests for `src/services/DeepLinkService.ts` and `src/store/DeepLinkStore.ts`.
+- T-4 (S-7): Add unit tests for `src/services/DeepLinkService.ts` and `src/store/DeepLinkStore.ts` (#166, completed in PR #167).
+- T-5 (S-8): Add unit tests for 5 untested non-chat WatermelonDB models and `LocalPal` gaps.
 
 ## Test Cases
 
@@ -33,6 +35,7 @@
 - QA-5 (S-5, regression): `src/utils/__tests__/pal-migration.test.ts` — covers legacy roleplay, assistant, video, and fallback Pal migration plus `detectLegacyPalType`, `getLegacyPalTypeForUI`, `getSchemaForLegacyType`, and `getDefaultTemplateForPalType`.
 - QA-6 (S-6, regression): `src/repositories/__tests__/PalRepository.test.ts` — covers JSON/AsyncStorage migration, CRUD, query filters, migration reset, and per-Pal completion settings.
 - QA-7 (S-7, regression): `src/services/__tests__/DeepLinkService.test.ts` and `src/store/__tests__/DeepLinkStore.test.ts` — cover platform gating, subscription deduplication, initial URL parsing, listener error isolation, and MobX deep-link actions.
+- QA-8 (S-8, regression): `src/database/models/__tests__/nonChatModels.test.ts` and `src/database/models/__tests__/LocalPal.test.ts` — cover JSON getters, malformed fallbacks, settings migrations, staleness/status helpers, and circular stringify guards.
 
 ## Runs
 
@@ -46,4 +49,5 @@
 | QA-4 | fail | pass | #159 / PR #160 |
 | QA-5 | untested (0%) | pass | #161 / PR #162 |
 | QA-6 | partial (22.6%) | pass | #163 / PR #164 |
-| QA-7 | partial (30.4% / 33.3%) | pass | T-4 (DeepLink) |
+| QA-7 | partial (30.4% / 33.3%) | pass | #166 / PR #167 |
+| QA-8 | untested (0%) / partial (69.1%) | pass | T-5 (DB models) |
