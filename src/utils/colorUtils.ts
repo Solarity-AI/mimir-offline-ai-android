@@ -1,66 +1,84 @@
+const parseHex = (raw: string): [number, number, number] | null => {
+  const cleaned = raw.trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(cleaned)) {
+    return [
+      parseInt(cleaned[0] + cleaned[0], 16),
+      parseInt(cleaned[1] + cleaned[1], 16),
+      parseInt(cleaned[2] + cleaned[2], 16),
+    ];
+  }
+  if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(cleaned)) {
+    return [
+      parseInt(cleaned.substring(0, 2), 16),
+      parseInt(cleaned.substring(2, 4), 16),
+      parseInt(cleaned.substring(4, 6), 16),
+    ];
+  }
+  return null;
+};
+
+const parseRgb = (raw: string): [number, number, number] | null => {
+  const matches = raw
+    .trim()
+    .match(
+      /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*[\d.]+)?\s*\)$/i,
+    );
+  if (!matches) {
+    return null;
+  }
+  return [Number(matches[1]), Number(matches[2]), Number(matches[3])];
+};
+
 /**
  * Converts a hex color to RGBA
  */
 export const hexToRGBA = (hex: string, alpha: number = 1): string => {
-  // Safety check for undefined hex
   if (!hex || typeof hex !== 'string') {
     return `rgba(0, 0, 0, ${alpha})`; // Default to black
   }
 
-  // Remove the hash if it exists
-  hex = hex.replace('#', '');
+  const rgb = parseHex(hex);
+  if (!rgb) {
+    return `rgba(0, 0, 0, ${alpha})`;
+  }
 
-  // Parse the hex values
-  const r = parseInt(hex.substring(0, 2), 16);
-  const g = parseInt(hex.substring(2, 4), 16);
-  const b = parseInt(hex.substring(4, 6), 16);
-
-  // Return the rgba string
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
 };
 
 /**
- * Applies opacity to a color (works with both hex and rgba)
+ * Applies opacity to a color (works with hex, rgb, and rgba)
  */
 export const withOpacity = (color: string, opacity: number): string => {
-  // Safety check for undefined color
   if (!color || typeof color !== 'string') {
     return `rgba(0, 0, 0, ${opacity})`; // Default to black with opacity
   }
 
-  if (color.startsWith('rgba')) {
-    // If it's already rgba, just modify the opacity
-    return color.replace(/[\d.]+\)$/g, `${opacity})`);
+  const trimmed = color.trim();
+  if (/^rgba?\(/i.test(trimmed)) {
+    const rgb = parseRgb(trimmed);
+    if (!rgb) {
+      return `rgba(0, 0, 0, ${opacity})`;
+    }
+    return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${opacity})`;
   }
-  return hexToRGBA(color, opacity);
+  return hexToRGBA(trimmed, opacity);
 };
 
 /**
  * Determines if a color is light or dark
  */
 export const isLightColor = (color: string): boolean => {
-  // Safety check for undefined color
   if (!color || typeof color !== 'string') {
     return true; // Default to light for undefined colors
   }
 
-  let r: number, g: number, b: number;
-
-  if (color.startsWith('#')) {
-    const hex = color.replace('#', '');
-    r = parseInt(hex.substring(0, 2), 16);
-    g = parseInt(hex.substring(2, 4), 16);
-    b = parseInt(hex.substring(4, 6), 16);
-  } else if (color.startsWith('rgba')) {
-    const matches = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-    if (!matches) {
-      return true;
-    }
-    [, r, g, b] = matches.map(Number);
-  } else {
-    return true; // Default to light for unknown formats
+  const trimmed = color.trim();
+  const rgb = trimmed.startsWith('#') ? parseHex(trimmed) : parseRgb(trimmed);
+  if (!rgb) {
+    return true; // Default to light for unknown or invalid formats
   }
 
+  const [r, g, b] = rgb;
   // Calculate relative luminance
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.5;
@@ -70,7 +88,6 @@ export const isLightColor = (color: string): boolean => {
  * Gets a contrasting color (black or white) based on background
  */
 export const getContrastColor = (backgroundColor: string): string => {
-  // Safety check for undefined backgroundColor
   if (!backgroundColor || typeof backgroundColor !== 'string') {
     return '#FFFFFF'; // Default to white for undefined backgrounds
   }
