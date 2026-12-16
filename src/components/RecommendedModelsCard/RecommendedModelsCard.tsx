@@ -10,11 +10,15 @@ import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {formatBytes, L10nContext} from '../../utils';
 import {
   getRecommendedModelsForDevice,
+  getVerifiedModelsForDevice,
+  canFitInStorage,
   RecommendedModelEntry,
   toRecommendedDownloadPair,
 } from '../../utils/recommendedModels';
 
 import {createStyles} from './styles';
+import {useFreeStorage, useSpaceLabel} from './downloadSpace';
+import {VerifiedCatalog} from './VerifiedCatalog';
 
 interface RecommendedModelsCardProps {
   deviceMemoryBytes?: number;
@@ -22,7 +26,7 @@ interface RecommendedModelsCardProps {
 
 /**
  * Short curated list ("Runs well on this phone") for 12 GB devices showing
- * 3 current models verified to load cleanly, each with its real size and
+ * the current defaults, each with its size and
  * 1-tap download action.
  */
 export const RecommendedModelsCard: React.FC<RecommendedModelsCardProps> =
@@ -32,16 +36,35 @@ export const RecommendedModelsCard: React.FC<RecommendedModelsCardProps> =
     const styles = createStyles(theme);
 
     const memory = useDownloadMemory(providedMemoryBytes);
+    const free = useFreeStorage();
+    const spaceLabel = useSpaceLabel();
+    const verified = getVerifiedModelsForDevice(
+      memory?.deviceMemoryBytes,
+      free ?? undefined,
+    );
     const recommended = getRecommendedModelsForDevice(
       memory?.deviceMemoryBytes,
     ).filter(entry => {
-      const {hfModel, modelFile} = toRecommendedDownloadPair(entry);
+      const {hfModel, modelFile} = toRecommendedDownloadPair(
+        entry,
+        free ?? undefined,
+      );
       return evaluatePreDownloadFit(modelFile, hfModel, {
         ...memory,
         contextInitParams: modelStore.contextInitParams,
         includeVisionProjector: false,
       }).canOneTapDownload;
     });
+    if (verified.models.length) {
+      return (
+        <VerifiedCatalog
+          models={verified.models}
+          recommended={verified.recommendedClass}
+          free={free}
+          ram={memory?.deviceMemoryBytes}
+        />
+      );
+    }
     if (recommended.length === 0) {
       return null;
     }
@@ -49,7 +72,13 @@ export const RecommendedModelsCard: React.FC<RecommendedModelsCardProps> =
     const copy = l10n.models.recommended;
 
     const handleDownload = (entry: RecommendedModelEntry) => {
-      const {hfModel, modelFile} = toRecommendedDownloadPair(entry);
+      const {hfModel, modelFile} = toRecommendedDownloadPair(
+        entry,
+        free ?? undefined,
+      );
+      if (!canFitInStorage(entry.sizeBytes, free ?? undefined)) {
+        return;
+      }
       modelStore.downloadHFModel(hfModel, modelFile, {enableVision: false});
     };
 
@@ -94,12 +123,20 @@ export const RecommendedModelsCard: React.FC<RecommendedModelsCardProps> =
                   <Text variant="labelSmall" style={styles.summaryText}>
                     {entry.summary}
                   </Text>
+                  <Text variant="labelSmall" style={styles.summaryText}>
+                    {l10n.models.notVerified.title} ·{' '}
+                    {spaceLabel(entry.sizeBytes, free)}
+                  </Text>
                 </View>
               </View>
               <Button
                 mode={isDownloaded ? 'outlined' : 'contained-tonal'}
                 compact
-                disabled={isDownloaded || isDownloading}
+                disabled={
+                  isDownloaded ||
+                  isDownloading ||
+                  !canFitInStorage(entry.sizeBytes, free ?? undefined)
+                }
                 onPress={() => handleDownload(entry)}
                 testID={`recommended-download-${entry.hfFilename}`}>
                 {isDownloaded

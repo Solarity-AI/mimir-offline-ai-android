@@ -32,6 +32,7 @@ import {
 import {isDraftOnlyFilename} from './mtp';
 import {classifyGGUFModel} from './ggufClassification';
 import {getModelFileTotalSize} from './hf';
+import {canFitInStorage} from './modelStorage';
 
 export const L10nContext = React.createContext<
   (typeof l10n)[keyof typeof l10n]
@@ -357,9 +358,7 @@ export async function hasEnoughSpace(model: Model): Promise<boolean> {
     }
 
     const freeDiskBytes = await DeviceInfo.getFreeDiskStorage('important');
-    // console.log('Free disk space:', freeDiskBytes);
-
-    return requiredSpaceBytes <= freeDiskBytes;
+    return canFitInStorage(requiredSpaceBytes, freeDiskBytes);
   } catch (error) {
     console.error('Error fetching free disk space:', error);
     return false;

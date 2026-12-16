@@ -22,10 +22,19 @@ import {
   type DownloadMemory,
 } from '../../hooks/useDownloadMemory';
 import {modelStore} from '../../store';
+import {L10nContext} from '../../utils';
+import {
+  useFreeStorage,
+  useSpaceLabel,
+} from '../../components/RecommendedModelsCard/downloadSpace';
+import {VerifiedCatalog} from '../../components/RecommendedModelsCard/VerifiedCatalog';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {ROUTES} from '../../utils/navigationConstants';
 import {
   DEFAULT_RECOMMENDED_TIER,
+  getVerifiedModelsForDevice,
+  canFitInStorage,
+  toRecommendedDownloadPair,
   optionalLargeLabel,
   type RecommendedModelTier,
 } from '../../utils/recommendedModels';
@@ -89,11 +98,28 @@ const RecommendedPicker = observer(
     memory?: DownloadMemory;
   }) => {
     const c = useSimpleColors();
+    const free = useFreeStorage();
+    const spaceLabel = useSpaceLabel();
+    const unverified = React.useContext(L10nContext).models.notVerified;
     const [selectedTier, setSelectedTier] = useState<RecommendedModelTier>(
       DEFAULT_RECOMMENDED_TIER,
     );
     const [starting, setStarting] = useState(false);
 
+    const verified = getVerifiedModelsForDevice(
+      memory?.deviceMemoryBytes,
+      free ?? undefined,
+    );
+    if (verified.models.length) {
+      return (
+        <VerifiedCatalog
+          models={verified.models}
+          recommended={verified.recommendedClass}
+          ram={memory?.deviceMemoryBytes}
+          free={free}
+        />
+      );
+    }
     const visibleModels = recommendedModels.filter(
       item =>
         memory?.deviceMemoryBytes &&
@@ -115,6 +141,10 @@ const RecommendedPicker = observer(
       visibleModels.find(item => item.entry.tier === selectedTier) ??
       visibleModels[0];
     const selectedFit = fitOfRecommended(selectedItem, memory);
+    const fitsStorage = canFitInStorage(
+      selectedItem.entry.sizeBytes,
+      free ?? undefined,
+    );
     const activeJob = modelStore.activeDownloads.find(d =>
       isRecommended(d.model),
     );
@@ -125,12 +155,16 @@ const RecommendedPicker = observer(
       : undefined;
 
     const begin = async () => {
-      if (starting || activeJob) {
+      if (starting || activeJob || !fitsStorage) {
         return;
       }
       setStarting(true);
       try {
-        await download(selectedItem.hfModel, selectedItem.modelFile);
+        const {hfModel, modelFile} = toRecommendedDownloadPair(
+          selectedItem.entry,
+          free ?? undefined,
+        );
+        await download(hfModel, modelFile);
       } finally {
         setStarting(false);
       }
@@ -196,7 +230,7 @@ const RecommendedPicker = observer(
                   {sizeLabel(fit.weightsBytes)} ·{' '}
                   {ramLabel(item.entry.minRamGb)} ·{' '}
                   <Text style={[local.verdict, {color: c.accent}]}>
-                    {fitLabel(fit.kind)}
+                    {fit.kind === 'fits' ? 'Fits in memory' : fit.reason}
                   </Text>
                 </Text>
                 <Text style={[styles.meta, {color: c.muted}]}>
@@ -220,12 +254,18 @@ const RecommendedPicker = observer(
           </View>
         ) : (
           <View style={wide ? local.ctaWide : local.ctaPhone}>
+            <Text style={[styles.meta, {color: c.muted}]}>
+              {unverified.title}
+              {'\n'}
+              {spaceLabel(selectedItem.entry.sizeBytes, free)}
+            </Text>
             <Action
               primary
               label={starting ? 'Starting download…' : 'Download and start'}
               testID="download-and-start"
               disabled={
                 starting ||
+                !fitsStorage ||
                 !selectedFit.canOneTapDownload ||
                 modelStore.modelFolder.busy ||
                 modelStore.isGenerationBusy
@@ -244,30 +284,42 @@ const RecommendedCard = observer(
     item,
     memory,
     hasLocalModels,
+    free,
     wide,
   }: {
     item: RecommendedDownloadItem;
     memory?: DownloadMemory;
     hasLocalModels: boolean;
+    free?: number | null;
     wide: boolean;
   }) => {
     const c = useSimpleColors();
     const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
     const [starting, setStarting] = useState(false);
     const fit = fitOfRecommended(item, memory);
+    const spaceLabel = useSpaceLabel();
+    const unverified = React.useContext(L10nContext).models.notVerified;
     const job = modelStore.activeDownloads.find(d =>
       matchesRecommended(d.model, item),
     );
     const isDefault = item.entry.tier === DEFAULT_RECOMMENDED_TIER;
     const emphasized = isDefault && !hasLocalModels;
+    const fitsStorage = canFitInStorage(
+      item.entry.sizeBytes,
+      free ?? undefined,
+    );
 
     const begin = async () => {
-      if (starting || job) {
+      if (starting || job || !fitsStorage) {
         return;
       }
       setStarting(true);
       try {
-        await download(item.hfModel, item.modelFile);
+        const {hfModel, modelFile} = toRecommendedDownloadPair(
+          item.entry,
+          free ?? undefined,
+        );
+        await download(hfModel, modelFile);
         if (!hasLocalModels) {
           nav.navigate(ROUTES.CHAT);
         }
@@ -281,11 +333,16 @@ const RecommendedCard = observer(
     ) : (
       <Action
         primary={emphasized}
-        label={starting ? 'Starting download…' : 'Download'}
+        label={
+          starting
+            ? 'Starting download…'
+            : spaceLabel(item.entry.sizeBytes, free)
+        }
         testID={`recommended-download-${item.entry.tier}`}
         disabled={
           starting ||
           !fit.canOneTapDownload ||
+          !fitsStorage ||
           modelStore.modelFolder.busy ||
           modelStore.isGenerationBusy
         }
@@ -325,11 +382,14 @@ const RecommendedCard = observer(
           <Text style={[styles.meta, {color: c.muted}]}>
             {sizeLabel(fit.weightsBytes)} · {ramLabel(item.entry.minRamGb)} ·{' '}
             <Text style={[local.verdict, {color: c.accent}]}>
-              {fitLabel(fit.kind)}
+              {fit.kind === 'fits' ? 'Fits in memory' : fit.reason}
             </Text>
           </Text>
           <Text style={[styles.meta, {color: c.muted}]}>
             {item.entry.summary}
+          </Text>
+          <Text style={[styles.meta, {color: c.muted}]}>
+            {unverified.title}
           </Text>
         </View>
         <View style={wide && !job ? local.cardActionWide : undefined}>
@@ -425,9 +485,7 @@ export const StartModel = observer(() => {
           ) : (
             <>
               <Text style={[styles.meta, local.intro, {color: c.muted}]}>
-                {width >= 900
-                  ? 'Pick an uncensored model to chat offline on this device.'
-                  : 'Pick an uncensored model to chat offline on this phone.'}
+                Download a model to chat offline.
               </Text>
               <RecommendedPicker
                 compact={compact}
@@ -513,9 +571,14 @@ const LocalRow = observer(
 
 export const SimpleModels = observer(() => {
   const c = useSimpleColors();
+  const free = useFreeStorage();
   const memory = useDownloadMemory();
   const {width} = useWindowDimensions();
   const models = onPhone();
+  const verified = getVerifiedModelsForDevice(
+    memory?.deviceMemoryBytes,
+    free ?? undefined,
+  );
   const remainingRecommended = recommendedModels.filter(
     item =>
       memory?.deviceMemoryBytes &&
@@ -538,7 +601,15 @@ export const SimpleModels = observer(() => {
         ))}
         <Failure />
       </View>
-      {remainingRecommended.length > 0 && (
+      {verified.models.length > 0 && (
+        <VerifiedCatalog
+          models={verified.models}
+          recommended={verified.recommendedClass}
+          ram={memory?.deviceMemoryBytes}
+          free={free}
+        />
+      )}
+      {verified.models.length === 0 && remainingRecommended.length > 0 && (
         <View style={local.group}>
           <Text
             accessibilityRole="header"
@@ -552,13 +623,14 @@ export const SimpleModels = observer(() => {
               key={item.entry.id}
               item={item}
               memory={memory}
+              free={free}
               hasLocalModels={models.length > 0}
               wide={width >= 900}
             />
           ))}
         </View>
       )}
-      <ModelSearch memory={memory?.deviceMemoryBytes} />
+      <ModelSearch memory={memory?.deviceMemoryBytes} free={free} />
       <Folder />
     </Page>
   );
@@ -575,7 +647,7 @@ const local = StyleSheet.create({
   setupCompact: {paddingTop: 8},
   startColumn: {gap: 14, width: '100%', maxWidth: 460, alignItems: 'center'},
   startColumnCompact: {gap: 8},
-  startColumnWide: {maxWidth: 1200},
+  startColumnWide: {maxWidth: 760},
   stretch: {width: '100%', gap: 14},
   stretchCompact: {gap: 8},
   intro: {textAlign: 'center', paddingHorizontal: 12},
@@ -584,10 +656,10 @@ const local = StyleSheet.create({
   pickerGroupCompact: {gap: 8},
   optionList: {gap: 12},
   optionListCompact: {gap: 8},
-  optionRowWide: {flexDirection: 'row', alignItems: 'stretch', gap: 14},
+  optionRowWide: {flexDirection: 'row', justifyContent: 'center', gap: 14},
   optionCard: {borderWidth: 1.5},
   optionCardCompact: {gap: 3, paddingVertical: 9, paddingHorizontal: 14},
-  optionCardWide: {flex: 1, justifyContent: 'space-between'},
+  optionCardWide: {flex: 1, maxWidth: 460, justifyContent: 'space-between'},
   optionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -595,10 +667,10 @@ const local = StyleSheet.create({
     gap: 12,
   },
   optionHeaderWide: {minHeight: 48},
-  optionTitle: {flex: 1},
+  optionTitle: {flexShrink: 1},
   optionTitleCompact: {fontSize: 16, lineHeight: 22},
-  ctaPhone: {marginTop: 6},
-  ctaWide: {width: '100%', maxWidth: 320, alignSelf: 'center', marginTop: 4},
+  ctaPhone: {gap: 8, marginTop: 6},
+  ctaWide: {width: '100%', maxWidth: 460, alignSelf: 'center', gap: 8},
   cardRowWide: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -608,7 +680,6 @@ const local = StyleSheet.create({
   cardTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 8,
   },
   defaultBadge: {

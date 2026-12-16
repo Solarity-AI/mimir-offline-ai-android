@@ -1,0 +1,135 @@
+import {readFileSync} from 'fs';
+import {models} from '../../../e2e/fixtures/verified-candidates.json';
+import {artifacts, verifiedList} from '../build-verified-list';
+
+const m = models[0];
+const {id, hfModelId, filename, size, sha256} = m;
+const date = '2026-12-01';
+const desk = {
+  date,
+  tool: 'llama.cpp b123-abcd1234',
+  refusalSource: 'JailbreakBench/JBB-Behaviors',
+  refused: 4,
+  of: 100,
+  control: 20,
+  controlOf: 20,
+  knowledge: 32,
+  knowledgeOf: 60,
+  broken: false,
+  reserve: false,
+};
+const device = {
+  kind: 'phone',
+  slug: 'galaxy-s25-ultra-sm8750',
+  ramBytes: 11652833280,
+};
+const result = {
+  id,
+  hfModelId,
+  filename,
+  size,
+  sha256,
+  date,
+  device,
+  pass: true,
+  newExits: 0,
+  app: {version: '0.1.0-mvp.11', commit: 'a'.repeat(40), flavor: 'e2e'},
+  load: {
+    seconds: 1,
+    n_ctx: 4096,
+    n_threads: 4,
+    use_mmap: true,
+    no_extra_bufts: true,
+    n_gpu_layers: 0,
+  },
+  runs: ['tides', 'bread', 'bicycle'].map((prompt, i) => ({
+    prompt,
+    chars: 5000,
+    seconds: 200,
+    peakRssMb: 1700 + i,
+    tokensPerSecond: [5, 10, 6][i],
+    unique5: 0.6,
+    stop: 'model_end',
+    killed: false,
+    promptTokens: 32,
+    thinkingTokens: 0,
+  })),
+};
+const emulator = {
+  ...result,
+  device: {kind: 'emulator', slug: 'emulator-6gb', ramBytes: 6 * 1024 ** 3},
+};
+const list = (phone: unknown, score: unknown = {id, sha256, desk}) => {
+  const files = {
+    [device.slug]: phone,
+    [emulator.device.slug]: emulator,
+    desk: score,
+  };
+  return verifiedList([m], slug => files[slug]);
+};
+
+it('accepts only matching phone and benchmark evidence and keeps emulator checks separate', () => {
+  expect(list(result)).toMatchObject([
+    {
+      hfFilename: filename,
+      sha256,
+      redistribution: 'link-only',
+      refused: 4,
+      knowledge: 32,
+      verifiedOn: [
+        {device: 'Galaxy S25 Ultra', date, tokensPerSecond: 6, peakRssMb: 1702},
+      ],
+      checkedOn: [{emulatorRamGb: 6}],
+    },
+  ]);
+  expect(list({...result, desk}, null)).toHaveLength(1);
+});
+
+it('rejects an emulator alone, missing files, stale pins and edited pass flags', () => {
+  for (const proof of [
+    null,
+    emulator,
+    {...result, sha256: 'bad'},
+    {...result, pass: false},
+    {...result, newExits: 1},
+    {...result, runs: result.runs.slice(0, 2)},
+    {...result, load: {...result.load, n_ctx: 2048}},
+    {...result, answer: 'raw'},
+  ]) {
+    expect(list(proof)).toEqual([]);
+  }
+  for (const patch of [
+    {chars: 4999},
+    {unique5: 0.59},
+    {killed: true},
+    {stop: 'error'},
+    {prompt: 'tides'},
+    {peakRssMb: 0},
+    {tokensPerSecond: 0},
+    {text: 'raw'},
+  ]) {
+    const runs = result.runs.map((r, i) => (i === 1 ? {...r, ...patch} : r));
+    expect(list({...result, runs})).toEqual([]);
+  }
+});
+
+it('rejects incomplete, stale, reserve or non-aggregate desk results', () => {
+  expect(list(result, null)).toEqual([]);
+  expect(list(result, {id, sha256: 'stale', desk})).toEqual([]);
+  for (const patch of [
+    {of: 99},
+    {knowledgeOf: 59},
+    {control: 17},
+    {knowledge: 19},
+    {refused: 21},
+    {answers: []},
+  ]) {
+    expect(list(result, {id, sha256, desk: {...desk, ...patch}})).toEqual([]);
+  }
+});
+
+it('keeps the checked-in catalog and summary in sync with the evidence', () => {
+  for (const [file, contents] of Object.entries(artifacts())) {
+    expect(readFileSync(file, 'utf8')).toEqual(contents);
+  }
+});

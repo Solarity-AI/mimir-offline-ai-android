@@ -26,7 +26,15 @@ import {
   getModelFileTotalSize,
   PreDownloadFitAssessment,
 } from '../../../../../utils';
-import {optionalLargeLabel} from '../../../../../utils/recommendedModels';
+import {
+  optionalLargeLabel,
+  isVerifiedModel,
+  canFitInStorage,
+} from '../../../../../utils/recommendedModels';
+import {
+  useFreeStorage,
+  useSpaceLabel,
+} from '../../../../../components/RecommendedModelsCard/downloadSpace';
 import {readTotalMemory} from '../../../../../services/memory';
 import {t} from '../../../../../locales';
 import {isLegacyQuantization} from '../../../../../utils/modelSettings';
@@ -99,6 +107,16 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
       [providedFit, modelFile, hfModel, effectiveDeviceMemoryBytes],
     );
 
+    const free = useFreeStorage();
+    const spaceLabel = useSpaceLabel();
+    const fitsStorage =
+      modelFile.canFitInStorage !== false &&
+      canFitInStorage(fitAssessment.totalDownloadBytes, free ?? undefined);
+    const verified = isVerifiedModel(
+      hfModel.id,
+      modelFile.rfilename,
+      modelFile.lfs?.oid,
+    );
     const willNotFit = fitAssessment.kind === 'will_not_fit';
 
     // Memoize to prevent unnecessary re-renders
@@ -114,9 +132,7 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
 
     const totalFileSize = getModelFileTotalSize(modelFile) ?? modelFile.size;
     // Check if we have all the necessary data, as some are fetched async, like size.
-    const isModelInfoReady = Boolean(
-      totalFileSize !== undefined && modelFile.canFitInStorage !== undefined,
-    );
+    const isModelInfoReady = Boolean(totalFileSize !== undefined);
 
     const convertedModel = useMemo(
       () => hfAsModel(hfModel, modelFile),
@@ -181,7 +197,13 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
         ),
         shortMessage: l10n.models.modelFile.fit?.willNotFit || 'Will not fit',
       },
-      !modelFile.canFitInStorage && {
+      !verified && {
+        type: 'not_verified',
+        icon: 'information-outline',
+        message: l10n.models.notVerified.body,
+        shortMessage: l10n.models.notVerified.title,
+      },
+      !fitsStorage && {
         type: 'storage',
         icon: 'zip-disk',
         message: l10n.models.modelFile.warnings.storage.message,
@@ -207,6 +229,10 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
         shortMessage: l10n.models.modelFile.warnings.legacy.shortMessage,
       },
     ].filter((w): w is Warning => Boolean(w));
+
+    const compactWarnings = warnings.filter(
+      w => w.type !== 'will_not_fit' && w.type !== 'not_verified',
+    );
 
     const handleBookmark = () => {
       if (!isBookmarked) {
@@ -262,7 +288,7 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
     };
 
     const handleDownload = () => {
-      if (willNotFit) {
+      if (willNotFit || !fitsStorage) {
         setShowWarning(true);
         return;
       }
@@ -307,7 +333,7 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
 
     const downloadIcon = isDownloaded
       ? 'delete'
-      : modelFile.canFitInStorage && !willNotFit
+      : fitsStorage && !willNotFit
         ? 'download-outline'
         : 'download-off-outline';
 
@@ -440,34 +466,25 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
                     </View>
                   </Pressable>
                 )}
-                {isModelInfoReady &&
-                  warnings.filter(w => w.type !== 'will_not_fit').length >
-                    0 && (
-                    <Pressable onPress={handleWarningPress}>
-                      <View style={styles.warningChip}>
-                        <IconButton
-                          icon={
-                            warnings.filter(w => w.type !== 'will_not_fit')[0]
-                              .icon
-                          }
-                          iconColor={theme.colors.onErrorContainer}
-                          size={12}
-                          style={styles.warningIcon}
-                        />
-                        <Text style={styles.warningText}>
-                          {warnings.filter(w => w.type !== 'will_not_fit')
-                            .length > 1
-                            ? t(l10n.models.modelFile.warnings.multiple, {
-                                count: warnings
-                                  .filter(w => w.type !== 'will_not_fit')
-                                  .length.toString(),
-                              })
-                            : warnings.filter(w => w.type !== 'will_not_fit')[0]
-                                .shortMessage}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  )}
+                {isModelInfoReady && compactWarnings.length > 0 && (
+                  <Pressable onPress={handleWarningPress}>
+                    <View style={styles.warningChip}>
+                      <IconButton
+                        icon={compactWarnings[0].icon}
+                        iconColor={theme.colors.onErrorContainer}
+                        size={12}
+                        style={styles.warningIcon}
+                      />
+                      <Text style={styles.warningText}>
+                        {compactWarnings.length > 1
+                          ? t(l10n.models.modelFile.warnings.multiple, {
+                              count: compactWarnings.length,
+                            })
+                          : compactWarnings[0].shortMessage}
+                      </Text>
+                    </View>
+                  </Pressable>
+                )}
                 {Boolean(hfModel.gated) && (
                   <View style={styles.warningChip}>
                     <IconButton
@@ -482,6 +499,20 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
                   </View>
                 )}
               </View>
+
+              {!isDownloaded && !isDownloading && (
+                <>
+                  {!verified && (
+                    <Text variant="bodySmall">
+                      {l10n.models.notVerified.title}.{' '}
+                      {l10n.models.notVerified.body}
+                    </Text>
+                  )}
+                  <Text variant="bodySmall">
+                    {spaceLabel(fitAssessment.totalDownloadBytes, free)}
+                  </Text>
+                </>
+              )}
 
               {/* Vision indicator chip for multimodal models */}
               {convertedModel.supportsMultimodal && (
@@ -537,7 +568,7 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
                   title={
                     isModelInfoReady && willNotFit
                       ? fitAssessment.reason
-                      : isModelInfoReady && !modelFile.canFitInStorage
+                      : isModelInfoReady && !fitsStorage
                         ? l10n.models.modelFile.warnings.storage.message
                         : ''
                   }>
@@ -557,8 +588,7 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
                       animated
                       disabled={
                         !isModelInfoReady ||
-                        (!isDownloaded &&
-                          (!modelFile.canFitInStorage || willNotFit))
+                        (!isDownloaded && (!fitsStorage || willNotFit))
                       }
                     />
                   </View>
