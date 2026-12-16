@@ -4,7 +4,7 @@ import {Q} from '@nozbe/watermelondb';
 
 const mockFind = jest.fn();
 const mockFetch = jest.fn();
-const mockQuery = jest.fn(() => ({fetch: mockFetch}));
+const mockQuery = jest.fn((..._args: unknown[]) => ({fetch: mockFetch}));
 const mockCreate = jest.fn();
 const mockWrite = jest.fn((callback: () => Promise<unknown>) => callback());
 
@@ -297,7 +297,7 @@ describe('PalRepository', () => {
         systemPrompt: 'Updated',
         isSystemPromptChanged: true,
         useAIPrompt: true,
-        promptGenerationModel: null,
+        promptGenerationModel: {id: 'pm-1'} as any,
         generatingPrompt: 'Prompt',
         color: ['#aaaaaa', '#bbbbbb'],
         capabilities: {video: true},
