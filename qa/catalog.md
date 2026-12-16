@@ -15,6 +15,7 @@
 - S-7 (F-1, Occasional): DeepLinkService and DeepLinkStore handle iOS deep links and pending requests safely. Acceptance criteria: platform gating, subscription deduplication, listener error isolation, initial URL parsing, and store actions have >=95% test coverage.
 - S-8 (F-1, Common): Non-chat WatermelonDB models parse, migrate, and guard persisted JSON safely. Acceptance criteria: `CachedPal`, `CompletionSetting`, `GlobalSetting`, `SyncStatus`, `UserLibrary`, and `LocalPal` have >=95% test coverage.
 - S-9 (F-1, Common): Android/iOS device selection, legacy storage permissions, and safe alert utilities handle every platform branch reliably. Acceptance criteria: `deviceSelection.ts`, `androidPermission.ts`, and `safeAlert.ts` have >=95% test coverage.
+- S-10 (F-1, Common): `SettingsScreen.test.tsx` manages fake timers cleanly per test without leaking timer warnings or unwrapped `act(...)` errors. Acceptance criteria: 0 fake-timer mismatch warnings and all tests pass.
 
 ## Tasks and Bugs
 
@@ -26,7 +27,8 @@
 - T-3 (S-6): Expand `src/repositories/__tests__/PalRepository.test.ts` across migration, CRUD, queries, reset, and completion settings (#163, completed in PR #164).
 - T-4 (S-7): Add unit tests for `src/services/DeepLinkService.ts` and `src/store/DeepLinkStore.ts` (#166, completed in PR #167).
 - T-5 (S-8): Add unit tests for 5 untested non-chat WatermelonDB models and `LocalPal` gaps (#168, completed in PR #169).
-- T-6 (S-9): Cover remaining `deviceSelection.ts`, `androidPermission.ts`, and `safeAlert.ts` paths.
+- T-6 (S-9): Cover remaining `deviceSelection.ts`, `androidPermission.ts`, and `safeAlert.ts` paths (#170, completed in PR #171).
+- T-7 (S-10): Fix fake-timer lifecycle hygiene in `SettingsScreen.test.tsx`.
 
 ## Test Cases
 
@@ -39,6 +41,7 @@
 - QA-7 (S-7, regression): `src/services/__tests__/DeepLinkService.test.ts` and `src/store/__tests__/DeepLinkStore.test.ts` — cover platform gating, subscription deduplication, initial URL parsing, listener error isolation, and MobX deep-link actions.
 - QA-8 (S-8, regression): `src/database/models/__tests__/nonChatModels.test.ts` and `src/database/models/__tests__/LocalPal.test.ts` — cover JSON getters, malformed fallbacks, settings migrations, staleness/status helpers, and circular stringify guards.
 - QA-9 (S-9, regression): `src/utils/__tests__/deviceSelection.test.ts`, `src/utils/__tests__/androidPermission.test.ts`, and `src/utils/__tests__/safeAlert.test.ts` — cover quantization detection/OpenCL validation, default configs, Hexagon/GPU availability, legacy storage permission prompts, and iOS/Android alert deferral.
+- QA-10 (S-10, non-functional): `src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx` — runs cleanly with 0 fake-timer mismatch warnings and wrapped `act(...)` timer teardown.
 
 ## Runs
 
@@ -54,4 +57,5 @@
 | QA-6 | partial (22.6%) | pass | #163 / PR #164 |
 | QA-7 | partial (30.4% / 33.3%) | pass | #166 / PR #167 |
 | QA-8 | untested (0%) / partial (69.1%) | pass | #168 / PR #169 |
-| QA-9 | partial (60.6% / 40.9% / 60.0%) | pass | T-6 (device utils) |
+| QA-9 | partial (60.6% / 40.9% / 60.0%) | pass | #170 / PR #171 |
+| QA-10 | 45 timer warnings / 695 act errors | pass | T-7 (SettingsScreen timers) |
