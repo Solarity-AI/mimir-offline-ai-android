@@ -32,20 +32,21 @@ import {deriveLogSignals} from '../../src/__automation__/logSignals';
  * is all the merge script ever needs. Avoids depending on the transitive
  * `glob` package.
  */
-function expandGlob(pattern: string): string[] {
-  const star = pattern.lastIndexOf('*');
-  if (star < 0) {
+export function expandGlob(pattern: string): string[] {
+  if (!pattern.includes('*')) {
     return fs.existsSync(pattern) ? [pattern] : [];
   }
-  const dir = path.dirname(pattern.slice(0, star) + 'x');
+  const dir = path.dirname(pattern);
   const base = path.basename(pattern);
-  const [prefix, suffix] = base.split('*');
   if (!fs.existsSync(dir)) {
     return [];
   }
+  const regex = new RegExp(
+    '^' + base.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '.*') + '$',
+  );
   return fs
     .readdirSync(dir)
-    .filter(f => f.startsWith(prefix ?? '') && f.endsWith(suffix ?? ''))
+    .filter(f => regex.test(f))
     .map(f => path.join(dir, f));
 }
 

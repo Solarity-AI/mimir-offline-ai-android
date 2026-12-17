@@ -151,4 +151,29 @@ describe('migrateReport', () => {
     expect(out.version).toBe('1.1');
     expect(out.runs).toEqual([]);
   });
+
+  it('expandGlob supports multiple wildcards and avoids overlapping prefix/suffix matches', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const {
+      expandGlob,
+    } = require('../../e2e/scripts/migrate-baseline-v1-to-v1_1');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mig-glob-'));
+    try {
+      fs.writeFileSync(path.join(tmp, 'a'), '');
+      fs.writeFileSync(path.join(tmp, 'aa'), '');
+      fs.writeFileSync(path.join(tmp, 'old-v1-a.json'), '');
+      fs.writeFileSync(path.join(tmp, 'old-v2-b.json'), '');
+
+      expect(expandGlob(path.join(tmp, 'a*a')).sort()).toEqual([
+        path.join(tmp, 'aa'),
+      ]);
+      expect(expandGlob(path.join(tmp, 'old-*-a*.json')).sort()).toEqual([
+        path.join(tmp, 'old-v1-a.json'),
+      ]);
+    } finally {
+      fs.rmSync(tmp, {recursive: true, force: true});
+    }
+  });
 });

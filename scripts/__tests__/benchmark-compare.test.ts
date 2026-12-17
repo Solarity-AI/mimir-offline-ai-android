@@ -625,3 +625,24 @@ describe('checkPlatforms', () => {
     expect(checkPlatforms({platform: 'ios'}, {platform: 'ios'})).toBeNull();
   });
 });
+
+describe('CLI output path and threshold validation', () => {
+  it('never overwrites uppercase .JSON or extensionless current report paths', () => {
+    const {
+      defaultComparisonOutputPath,
+    } = require('../../e2e/scripts/benchmark-compare');
+    expect(defaultComparisonOutputPath('cur.json')).toBe('cur-comparison.json');
+    expect(defaultComparisonOutputPath('cur.JSON')).toBe('cur-comparison.json');
+    expect(defaultComparisonOutputPath('cur.report')).toBe(
+      'cur.report-comparison.json',
+    );
+  });
+
+  it('rejects non-numeric or negative threshold flags', () => {
+    const {parseThresholdFlag} = require('../../e2e/scripts/benchmark-compare');
+    expect(parseThresholdFlag('--pct', '15')).toBe(15);
+    expect(() => parseThresholdFlag('--pct', '15%')).toThrow(/invalid --pct/i);
+    expect(() => parseThresholdFlag('--pct', '')).toThrow(/invalid --pct/i);
+    expect(() => parseThresholdFlag('--pct', '-5')).toThrow(/invalid --pct/i);
+  });
+});

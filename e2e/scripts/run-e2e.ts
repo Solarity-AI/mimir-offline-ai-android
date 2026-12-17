@@ -377,17 +377,21 @@ function loadDevices(): DeviceConfig[] {
   return inventory.devices;
 }
 
+export function parseAdbDevicesOutput(output: string): Set<string> {
+  const udids = new Set<string>();
+  for (const line of output.split(/\r?\n/)) {
+    const match = line.match(/^(\S+)\s+device$/);
+    if (match) {
+      udids.add(match[1]);
+    }
+  }
+  return udids;
+}
+
 function getConnectedAndroidUdids(): Set<string> {
   try {
     const output = execSync('adb devices', {encoding: 'utf8', timeout: 5000});
-    const udids = new Set<string>();
-    for (const line of output.split('\n')) {
-      const match = line.match(/^(\S+)\s+device$/);
-      if (match) {
-        udids.add(match[1]);
-      }
-    }
-    return udids;
+    return parseAdbDevicesOutput(output);
   } catch {
     return new Set();
   }
@@ -613,13 +617,17 @@ function getWdioConfig(
 // Test Execution
 // ---------------------------------------------------------------------------
 
-function getRunSubdir(
+export function getRunSubdir(
   device: DeviceConfig | null,
   model: ModelTestConfig | null,
+  platform?: 'ios' | 'android',
+  multiPlatform = false,
 ): string {
   const parts: string[] = [];
   if (device) {
     parts.push(device.id);
+  } else if (multiPlatform && platform) {
+    parts.push(platform);
   }
   if (model) {
     parts.push(model.id);
@@ -667,7 +675,10 @@ function findFiles(dir: string, matches: (name: string) => boolean): string[] {
 function findJunitFiles(dir: string): string[] {
   return findFiles(
     dir,
-    name => name.startsWith('junit-') && name.endsWith('.xml'),
+    name =>
+      name.startsWith('junit-') &&
+      name.endsWith('.xml') &&
+      name !== MERGED_JUNIT_FILE,
   );
 }
 
@@ -679,8 +690,18 @@ function runSingleTest(opts: {
   device: DeviceConfig | null;
   appiumPort: number;
   reportDir: string;
+  multiPlatform?: boolean;
 }): TestRunResult {
-  const {spec, platform, mode, model, device, appiumPort, reportDir} = opts;
+  const {
+    spec,
+    platform,
+    mode,
+    model,
+    device,
+    appiumPort,
+    reportDir,
+    multiPlatform = false,
+  } = opts;
   const startTime = Date.now();
 
   const configFile = getWdioConfig(platform, mode);
@@ -688,7 +709,7 @@ function runSingleTest(opts: {
   const label = getRunLabel(device, model, platform);
 
   // Per-run report subdirectory
-  const subdir = getRunSubdir(device, model);
+  const subdir = getRunSubdir(device, model, platform, multiPlatform);
   const runReportDir =
     subdir === '.' ? reportDir : path.join(reportDir, subdir);
   fs.mkdirSync(runReportDir, {recursive: true});
@@ -883,7 +904,7 @@ export function classifyCleanRun(counts: JunitCounts | null): RunStatus {
   return 'passed';
 }
 
-function mergeJUnitReports(reportDir: string): void {
+export function mergeJUnitReports(reportDir: string): void {
   const junitFiles = findJunitFiles(reportDir);
 
   if (junitFiles.length === 0) {
@@ -1277,6 +1298,7 @@ async function main(): Promise<void> {
           device,
           appiumPort,
           reportDir,
+          multiPlatform: platforms.length > 1,
         });
         results.push(result);
       }

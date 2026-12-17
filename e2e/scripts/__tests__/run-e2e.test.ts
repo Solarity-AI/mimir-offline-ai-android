@@ -613,3 +613,99 @@ test('diagnostics specs run only when named', async () => {
     );
   }
 });
+
+test('mergeJUnitReports ignores an existing junit-results.xml in reportDir', async () => {
+  const mod = (await import('../run-e2e')) as Record<string, unknown>;
+  assert.equal(typeof mod.mergeJUnitReports, 'function');
+  const mergeJUnitReports = mod.mergeJUnitReports as (dir: string) => void;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-e2e-merge-'));
+  try {
+    fs.writeFileSync(
+      path.join(dir, 'junit-results.xml'),
+      report({tests: 9, skipped: 0, failures: 1}),
+    );
+    fs.writeFileSync(
+      path.join(dir, 'junit-model-a.xml'),
+      report({tests: 2, skipped: 0}),
+    );
+    mergeJUnitReports(dir);
+    const merged = fs.readFileSync(path.join(dir, 'junit-results.xml'), 'utf8');
+    const {counts} = parseJunitSuites(merged);
+    assert.deepEqual(counts, {tests: 2, failures: 0, errors: 0, skipped: 0});
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('parseAdbDevicesOutput handles Windows CRLF line endings', async () => {
+  const mod = (await import('../run-e2e')) as Record<string, unknown>;
+  assert.equal(typeof mod.parseAdbDevicesOutput, 'function');
+  const parseAdbDevicesOutput = mod.parseAdbDevicesOutput as (
+    out: string,
+  ) => Set<string>;
+  const udids = parseAdbDevicesOutput(
+    'List of devices attached\r\nemulator-5554\tdevice\r\nR5CX1234\toffline\r\nR5CX9999\tdevice\r\n',
+  );
+  assert.deepEqual([...udids].sort(), ['R5CX9999', 'emulator-5554']);
+});
+
+test('getRunSubdir separates platforms when running both platforms without a device', async () => {
+  const mod = (await import('../run-e2e')) as Record<string, unknown>;
+  assert.equal(typeof mod.getRunSubdir, 'function');
+  const getRunSubdir = mod.getRunSubdir as (
+    device: null,
+    model: {id: string} | null,
+    platform?: 'ios' | 'android',
+    multiPlatform?: boolean,
+  ) => string;
+  assert.equal(
+    getRunSubdir(null, {id: 'm1'}, 'ios', true),
+    path.join('ios', 'm1'),
+  );
+  assert.equal(
+    getRunSubdir(null, {id: 'm1'}, 'android', true),
+    path.join('android', 'm1'),
+  );
+  assert.equal(getRunSubdir(null, {id: 'm1'}, 'android', false), 'm1');
+});
+
+test('run-aws-device-farm applies --all-models after --var substitution and skips testsuites wrapper', async () => {
+  const df = (await import('../run-aws-device-farm')) as Record<string, unknown>;
+  assert.equal(typeof df.applyTestSpecTransforms, 'function');
+  assert.equal(typeof df.mergeDeviceFarmJunitXml, 'function');
+  const applyTestSpecTransforms = df.applyTestSpecTransforms as (
+    content: string,
+    vars: Record<string, string>,
+    useAllModels: boolean,
+  ) => string;
+  const mergeDeviceFarmJunitXml = df.mergeDeviceFarmJunitXml as (
+    xmlContents: string[],
+  ) => {
+    xml: string;
+    totalTests: number;
+    totalFailures: number;
+    totalErrors: number;
+    totalSkipped: number;
+  };
+
+  const transformed = applyTestSpecTransforms(
+    'env: __TAG__\ncmd: npx ts-node scripts/run-e2e.ts --platform android --each-model --mode device-farm\n',
+    {TAG: 'smoke'},
+    true,
+  );
+  assert.ok(transformed.includes('env: smoke'));
+  assert.ok(
+    transformed.includes(
+      'npx ts-node scripts/run-e2e.ts --platform android --each-model --all-models --mode device-farm',
+    ),
+  );
+
+  const merged = mergeDeviceFarmJunitXml([
+    report({tests: 2, skipped: 1}, {tests: 3, skipped: 0, failures: 1}),
+  ]);
+  assert.equal(merged.totalTests, 5);
+  assert.equal(merged.totalFailures, 1);
+  assert.equal(merged.totalSkipped, 1);
+  assert.ok(!merged.xml.includes('<testsuites><testsuites'));
+  assert.equal((merged.xml.match(/<testsuites\b/g) || []).length, 1);
+});
