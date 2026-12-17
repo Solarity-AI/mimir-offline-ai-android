@@ -99,6 +99,21 @@ describe('cacheUtils', () => {
         totalSizeBytes: 0,
       });
     });
+
+    it('should count only regular files and exclude subdirectories', async () => {
+      mockRNFS.exists.mockResolvedValue(true);
+      mockRNFS.readDir.mockResolvedValue([
+        {name: 'pal1.session', isFile: () => true, size: 1024},
+        {name: 'nested-dir', isFile: () => false, size: 4096},
+      ] as any);
+
+      const result = await getSessionCacheInfo();
+
+      expect(result).toEqual({
+        fileCount: 1,
+        totalSizeBytes: 1024,
+      });
+    });
   });
 
   describe('clearAllSessionCaches', () => {
@@ -222,5 +237,16 @@ describe('cacheUtils', () => {
         'Delete failed',
       );
     });
+
+    it.each(['../escape', '../../etc/passwd', 'a/b', '', '.'])(
+      'should reject unsafe palId %j without touching disk',
+      async badId => {
+        const result = await clearSessionCacheForPal(badId);
+
+        expect(result).toBe(false);
+        expect(mockRNFS.exists).not.toHaveBeenCalled();
+        expect(mockRNFS.unlink).not.toHaveBeenCalled();
+      },
+    );
   });
 });

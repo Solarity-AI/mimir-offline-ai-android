@@ -66,7 +66,12 @@ export function resolveBannerVariant(
   if (snapshot && modelLoaded) {
     const used = snapshot.used;
 
-    if (effectiveNCtx !== undefined && used !== undefined) {
+    if (
+      effectiveNCtx !== undefined &&
+      Number.isFinite(effectiveNCtx) &&
+      effectiveNCtx > 0 &&
+      used !== undefined
+    ) {
       const nCtx = effectiveNCtx;
 
       const ratio = Math.min(1, Math.max(0, used / nCtx));

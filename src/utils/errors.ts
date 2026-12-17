@@ -136,11 +136,21 @@ export function createErrorState(
     // Check URL to determine service if not explicitly provided
     if (!errorService) {
       const url = error.config?.url || '';
-      if (
-        url.includes('huggingface.co') ||
-        url.includes('hf.co') ||
-        url.startsWith(`${getHfBaseUrl()}/`)
-      ) {
+      const hfBase = getHfBaseUrl().replace(/\/+$/, '');
+      let isHfUrl = url === hfBase || url.startsWith(`${hfBase}/`);
+      if (!isHfUrl && url) {
+        try {
+          const host = new URL(url).hostname.toLowerCase();
+          isHfUrl =
+            host === 'huggingface.co' ||
+            host.endsWith('.huggingface.co') ||
+            host === 'hf.co' ||
+            host.endsWith('.hf.co');
+        } catch {
+          isHfUrl = false;
+        }
+      }
+      if (isHfUrl) {
         errorService = 'huggingface';
       }
     }
