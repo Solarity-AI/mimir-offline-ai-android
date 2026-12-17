@@ -151,4 +151,29 @@ describe('DeepLinkService', () => {
 
     errSpy.mockRestore();
   });
+
+  it('buffers cold-launch deep links emitted before addListener and flushes them on subscribe', async () => {
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const service = loadService({os: 'ios', hasModule: true});
+    const payload = {
+      url: 'pocketpal://hub/run?repo_id=a/b',
+      scheme: 'pocketpal',
+      host: 'hub',
+      queryParams: {repo_id: 'a/b'},
+    };
+    mockAddListener.mockImplementationOnce((_event: string, cb: any) => {
+      cb(payload);
+      return {remove: mockRemove};
+    });
+    mockGetInitialURL.mockResolvedValueOnce(null);
+
+    // initialize() runs before addListener()
+    service.initialize();
+    const handler = jest.fn();
+    service.addListener(handler);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith(payload);
+    logSpy.mockRestore();
+  });
 });

@@ -319,4 +319,39 @@ describe('useDeepLinking — deep-link routing', () => {
     });
     expect(chatSessionStore.setActivePal).toHaveBeenCalledWith('p1');
   });
+
+  it('registers deepLinkService listener before calling initialize', () => {
+    const order: string[] = [];
+    (deepLinkService.addListener as jest.Mock).mockImplementationOnce(() => {
+      order.push('addListener');
+      return jest.fn();
+    });
+    (deepLinkService.initialize as jest.Mock).mockImplementationOnce(() => {
+      order.push('initialize');
+    });
+
+    renderHook(() => useDeepLinking());
+
+    expect(order).toEqual(['addListener', 'initialize']);
+  });
+
+  it('does not leak pendingMessage when setActivePal rejects', async () => {
+    const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const {deepLinkStore} = require('../../store');
+    (palStore as any).pals = [{id: 'p1'}];
+    (chatSessionStore.setActivePal as jest.Mock).mockRejectedValueOnce(
+      new Error('db write failed'),
+    );
+
+    renderHook(() => useDeepLinking());
+    await getHandler()({
+      url: 'pocketpal://chat?palId=p1&message=hello',
+      scheme: 'pocketpal',
+      host: 'chat',
+      queryParams: {palId: 'p1', message: 'hello'},
+    });
+
+    expect(deepLinkStore.setPendingMessage).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
 });
