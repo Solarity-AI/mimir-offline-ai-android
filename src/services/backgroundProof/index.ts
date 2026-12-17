@@ -345,7 +345,11 @@ async function registerImport(path: string): Promise<void> {
   log('imported', {file: path.split('/').pop()});
 }
 
-async function proveModel(needle: string, request: ProofRequest) {
+async function proveModel(
+  needle: string,
+  request: ProofRequest,
+  touchedModelIds: Set<string>,
+) {
   const model = findProofModel(modelStore.models, needle);
   if (!model) {
     log('refused', {
@@ -361,12 +365,15 @@ async function proveModel(needle: string, request: ProofRequest) {
     await modelStore.manualReleaseContext();
   }
   if (modelStore.activeModelId !== model.id || !modelStore.context) {
+    touchedModelIds.add(model.id);
     try {
       await modelStore.selectModel(model);
     } catch (e) {
       log('refused', {model: model.id, reason: (e as Error)?.message});
       return;
     }
+  } else {
+    touchedModelIds.add(model.id);
   }
   if (modelStore.activeModelId !== model.id || !modelStore.context) {
     log('refused', {model: model.id, reason: 'model did not load'});
@@ -417,6 +424,7 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
   const request = parseProofRequest(data);
   if (!request) {
     log('refused', {reason: 'no model named (extra "model")'});
+    await logWrites;
     return;
   }
   log('start', {
@@ -429,6 +437,7 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
     modelStore.threadOverride = request.threads;
   });
   const lastUsed = modelStore.lastUsedModelId;
+  const touchedModelIds = new Set<string>();
   let proofModelId: string | undefined;
   try {
     if (!(await waitFor(() => modelStore.libraryReady, LIBRARY_WAIT_MS))) {
@@ -444,7 +453,7 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
         .map(m => ({file: m.filename, bytes: m.size})),
     });
     for (const needle of request.models) {
-      const outcome = await proveModel(needle, request);
+      const outcome = await proveModel(needle, request, touchedModelIds);
       if (outcome) {
         proofModelId = outcome.id;
         if (outcome.failed) {
@@ -459,6 +468,9 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
     modelStore.enableAutoRelease(AUTO_RELEASE_REASON);
     // In the background the app frees its model, as auto-release would have,
     // and shows no model as loaded.
+    const userTookOver =
+      !!modelStore.activeModelId &&
+      !touchedModelIds.has(modelStore.activeModelId);
     const ownsModel =
       !!proofModelId && modelStore.activeModelId === proofModelId;
     if (
@@ -472,10 +484,15 @@ export async function runBackgroundProof(data: unknown): Promise<void> {
         // Nothing was loaded.
       }
     }
-    // A test run never changes which model the app opens with.
+    // A test run never changes which model the app opens with, unless the user
+    // replaced the active model mid-run.
     if (
-      ownsModel &&
-      (!modelStore.activeModelId || modelStore.activeModelId === proofModelId)
+      !userTookOver &&
+      touchedModelIds.size > 0 &&
+      (!modelStore.activeModelId ||
+        touchedModelIds.has(modelStore.activeModelId)) &&
+      (modelStore.lastUsedModelId == null ||
+        touchedModelIds.has(modelStore.lastUsedModelId))
     ) {
       runInAction(() => {
         modelStore.lastUsedModelId = lastUsed;

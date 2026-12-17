@@ -27,6 +27,7 @@ class DeepLinkService {
     onDeepLink: [DeepLinkParams];
   }> | null = null;
   private listeners: DeepLinkHandler[] = [];
+  private pendingEvents: DeepLinkParams[] = [];
   private subscription: any = null;
 
   constructor() {
@@ -75,6 +76,7 @@ class DeepLinkService {
       this.subscription = null;
     }
     this.listeners = [];
+    this.pendingEvents = [];
   }
 
   /**
@@ -82,6 +84,11 @@ class DeepLinkService {
    */
   addListener(handler: DeepLinkHandler) {
     this.listeners.push(handler);
+
+    if (this.pendingEvents.length > 0) {
+      const queued = this.pendingEvents.splice(0);
+      queued.forEach(params => this.notifyListeners(params));
+    }
 
     // Return a function to remove the listener
     return () => {
@@ -139,6 +146,10 @@ class DeepLinkService {
    * Notify all registered listeners
    */
   private notifyListeners(params: DeepLinkParams) {
+    if (this.listeners.length === 0) {
+      this.pendingEvents.push(params);
+      return;
+    }
     this.listeners.forEach(handler => {
       try {
         handler(params);

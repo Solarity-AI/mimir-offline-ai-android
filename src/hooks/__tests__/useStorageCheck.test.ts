@@ -38,4 +38,28 @@ describe('useStorageCheck', () => {
     // After unmount, the result should remain at the initial value
     expect(result.current).toEqual(initialValue);
   });
+
+  it('clears a low-storage warning and skips periodic intervals once model becomes downloaded', async () => {
+    const intervalSpy = jest.spyOn(global, 'setInterval');
+    try {
+      const {result, rerender} = renderHook(
+        (props: {model: typeof largeDiskModel}) => useStorageCheck(props.model),
+        {initialProps: {model: largeDiskModel}},
+      );
+
+      await waitFor(() => {
+        expect(result.current.isOk).toBe(false);
+      });
+
+      intervalSpy.mockClear();
+      rerender({model: {...largeDiskModel, isDownloaded: true}});
+
+      await waitFor(() => {
+        expect(result.current).toEqual({isOk: true, message: ''});
+      });
+      expect(intervalSpy).not.toHaveBeenCalledWith(expect.any(Function), 10000);
+    } finally {
+      intervalSpy.mockRestore();
+    }
+  });
 });
