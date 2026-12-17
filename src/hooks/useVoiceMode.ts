@@ -115,6 +115,7 @@ class VoiceModeController {
   port: VoiceTurnPort;
   focused = false;
   private open = false;
+  private entryToken = 0;
   private setupWait = 0;
   private setupPending = false;
   private disposed = false;
@@ -157,23 +158,37 @@ class VoiceModeController {
     this.port = port;
   }
 
+  private isEntryActive(token: number): boolean {
+    return (
+      token === this.entryToken && this.focused && !this.disposed && !this.open
+    );
+  }
+
   async requestEntry(actions: VoiceEntryActions): Promise<void> {
-    if (this.open || this.disposed || this.setupPending) {
+    if (this.open || this.disposed || this.setupPending || !this.focused) {
       return;
     }
     this.actions = actions;
     if (this.entryBlocked()) {
       return;
     }
+    const token = ++this.entryToken;
     if (!(await isSetupComplete())) {
+      if (!this.isEntryActive(token)) {
+        return;
+      }
       this.showSheet({kind: 'setup'});
       return;
     }
-    await this.checkMemoryAndEnter();
+    if (!this.isEntryActive(token)) {
+      return;
+    }
+    await this.checkMemoryAndEnter(token);
   }
 
   async setupDone(): Promise<void> {
     const wait = ++this.setupWait;
+    this.entryToken++;
     this.setupPending = true;
     this.showSheet(null);
     let timedOut = false;
@@ -197,28 +212,38 @@ class VoiceModeController {
       warn(uiStore.l10n.voiceMode.startFailed);
       return;
     }
-    await this.checkMemoryAndEnter();
+    await this.checkMemoryAndEnter(++this.entryToken);
   }
 
-  async checkMemoryAndEnter(): Promise<void> {
+  async checkMemoryAndEnter(token = ++this.entryToken): Promise<void> {
     await this.exiting;
-    if (this.entryBlocked()) {
+    if (!this.isEntryActive(token) || this.entryBlocked()) {
       return;
     }
     const voice = ttsStore.currentVoice;
     if (!isVoiceModeVoice(voice) || !(await hasVoiceFile(voice))) {
+      if (!this.isEntryActive(token)) {
+        return;
+      }
       this.showSheet({kind: 'setup'});
       return;
     }
+    if (!this.isEntryActive(token)) {
+      return;
+    }
     const tier = asrStore.selectedTier;
+    const memory = await readDeviceMemory(modelStore);
+    if (!this.isEntryActive(token) || this.entryBlocked()) {
+      return;
+    }
     const fit = voiceMemoryFit({
-      memory: await readDeviceMemory(modelStore),
+      memory,
       chatBytes: modelStore.loadedModelBytes ?? 0,
       sttTier: tier,
       ttsBytes: TTS_ENGINE_RUNTIME_BYTES[voice.engine],
     });
     if (fit.status === 'fits') {
-      await this.enter(tier);
+      await this.enter(tier, token);
     } else {
       this.showSheet({kind: 'memory', fit});
     }
@@ -226,7 +251,11 @@ class VoiceModeController {
 
   /** Enters with the tier the memory sheet counted, or re-runs entry if it changed. */
   async continueAnyway(tier: AsrTier): Promise<void> {
+    const token = ++this.entryToken;
     await this.exiting;
+    if (!this.isEntryActive(token)) {
+      return;
+    }
     this.showSheet(null);
     if (this.entryBlocked()) {
       return;
@@ -235,7 +264,7 @@ class VoiceModeController {
       await this.requestEntry(this.actions);
       return;
     }
-    await this.enter(tier);
+    await this.enter(tier, token);
   }
 
   private entryBlocked(): boolean {
@@ -277,9 +306,14 @@ class VoiceModeController {
     this.actions.openModelPicker();
   }
 
-  async enter(tier: AsrTier): Promise<void> {
+  async enter(tier: AsrTier, token?: number): Promise<void> {
     await this.exiting;
-    if (this.open || this.disposed) {
+    if (
+      this.open ||
+      this.disposed ||
+      !this.focused ||
+      (token !== undefined && token !== this.entryToken)
+    ) {
       return;
     }
     this.showSheet(null);
@@ -322,6 +356,7 @@ class VoiceModeController {
   }
 
   exit(reason: string): Promise<void> {
+    this.entryToken++;
     if (!this.open) {
       return this.exiting ?? Promise.resolve();
     }
