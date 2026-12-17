@@ -164,7 +164,7 @@ const validateSingleSession = (session: any): ImportedChatSession => {
       msg.type = 'text';
     }
 
-    if (!msg.createdAt) {
+    if (typeof msg.createdAt !== 'number' || !Number.isFinite(msg.createdAt)) {
       msg.createdAt = Date.now();
     }
 
@@ -564,7 +564,7 @@ const validateSinglePal = (pal: any): ImportedPal => {
     pal.isSystemPromptChanged = false;
   }
 
-  if (!pal.parameters || typeof pal.parameters !== 'object') {
+  if (!isPlainObject(pal.parameters)) {
     pal.parameters = {};
   }
 
@@ -590,10 +590,16 @@ const saveBase64Image = async (
   base64Data: string,
   palId: string,
 ): Promise<string> => {
-  // Extract extension and base64 content from data URL
-  const extensionMatch = base64Data.match(/^data:image\/([a-z]+);base64,/);
-  const fileExtension = extensionMatch ? extensionMatch[1] : 'jpg'; // Fallback to jpg
-  const base64Content = base64Data.replace(/^data:image\/[a-z]+;base64,/, '');
+  // Extract extension and base64 content from data URL (case-insensitive MIME)
+  const extensionMatch = base64Data.match(
+    /^data:image\/([a-z0-9.+-]+);base64,/i,
+  );
+  const rawExtension = extensionMatch ? extensionMatch[1].toLowerCase() : 'jpg';
+  const fileExtension = /^[a-z0-9]+$/.test(rawExtension) ? rawExtension : 'jpg';
+  const base64Content = base64Data.replace(
+    /^data:image\/[a-z0-9.+-]+;base64,/i,
+    '',
+  );
 
   // Use same directory and naming convention as imageUtils.ts
   const PAL_IMAGES_DIR = `${RNFS.DocumentDirectoryPath}/pal-images`;

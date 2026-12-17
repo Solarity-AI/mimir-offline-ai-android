@@ -568,6 +568,19 @@ describe('exportUtils', () => {
         expect(exportedData.pact).toEqual(palWithTalents.pact);
         expect(exportedData.greeting).toEqual(palWithTalents.greeting);
       });
+
+      it('falls back to jpg without leaking local directory paths when thumbnail has no extension', async () => {
+        palStore.pals = [{...mockPal, thumbnail_url: 'avatar'} as any];
+
+        await exportPal('pal-1');
+
+        const writeCall = (RNFS.writeFile as jest.Mock).mock.calls[0];
+        const exportedData = JSON.parse(writeCall[1]);
+        expect(exportedData.thumbnail_data).toBe(
+          'data:image/jpg;base64,base64content',
+        );
+        expect(exportedData.thumbnail_data).not.toContain('/mock/');
+      });
     });
 
     describe('exportAllPals', () => {
@@ -930,6 +943,33 @@ describe('exportUtils', () => {
       expect(Share.open).toHaveBeenCalledWith(
         expect.objectContaining({type: 'application/json'}),
       );
+    });
+
+    it('falls back to empty objects when stored metadata or completionSettings JSON is malformed', async () => {
+      const brokenMsg = makeTextMessage('m-bad', userId, 'Still exportable');
+      brokenMsg.metadata = '{not valid json';
+      (chatSessionRepository.getSessionById as jest.Mock).mockResolvedValue({
+        session: {
+          id: 'session-bad-json',
+          title: 'Corrupt Metadata',
+          date: '2024-01-01T00:00:00Z',
+          activePalId: null,
+        },
+        messages: [brokenMsg],
+        completionSettings: {settings: '{not valid json'},
+      } as any);
+
+      await exportChatSession('session-bad-json');
+      const jsonWrite = (RNFS.writeFile as jest.Mock).mock.calls.find(c =>
+        String(c[0]).endsWith('.json'),
+      );
+      const parsed = JSON.parse(jsonWrite[1]);
+      expect(parsed.messages[0].metadata).toEqual({});
+      expect(parsed.completionSettings).toEqual({});
+
+      await exportChatSessionAsMarkdown('session-bad-json');
+      const {content} = writtenMarkdown();
+      expect(content).toContain('Still exportable');
     });
   });
 });

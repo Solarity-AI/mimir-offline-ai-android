@@ -14,6 +14,22 @@ import {getAbsoluteThumbnailPath, isLocalThumbnailPath} from './imageUtils';
 import type {Pal} from '../types/pal';
 import type {Message} from '../database';
 
+const safeParseJsonObject = (
+  raw: string | undefined | null,
+): Record<string, any> => {
+  if (!raw) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, any>)
+      : {};
+  } catch {
+    return {};
+  }
+};
+
 /**
  * Project a WatermelonDB Message into the export DTO. For
  * `assistant_turn` rows the `text` column is empty by design — we
@@ -27,7 +43,7 @@ const toExportedMessage = (msg: Message) => {
     author: msg.author,
     text: derivedText(inMemory),
     type: msg.type,
-    metadata: msg.metadata ? JSON.parse(msg.metadata) : {},
+    metadata: safeParseJsonObject(msg.metadata),
     createdAt: msg.createdAt,
   };
 };
@@ -52,7 +68,7 @@ export const exportChatSession = async (sessionId: string): Promise<void> => {
       date: session.date,
       messages: messages.map(toExportedMessage),
       completionSettings: completionSettings
-        ? JSON.parse(completionSettings.settings)
+        ? safeParseJsonObject(completionSettings.settings)
         : {},
       activePalId: session.activePalId,
     };
@@ -104,7 +120,7 @@ export const exportAllChatSessions = async (): Promise<void> => {
           date: sessionInfo.date,
           messages: messages.map(toExportedMessage),
           completionSettings: completionSettings
-            ? JSON.parse(completionSettings.settings)
+            ? safeParseJsonObject(completionSettings.settings)
             : {},
           activePalId: sessionInfo.activePalId,
         });
@@ -150,7 +166,7 @@ export const exportMimirBackup = async (): Promise<void> => {
           date: sessionInfo.date,
           messages: messages.map(toExportedMessage),
           completionSettings: completionSettings
-            ? JSON.parse(completionSettings.settings)
+            ? safeParseJsonObject(completionSettings.settings)
             : {},
           activePalId: sessionInfo.activePalId,
         });
@@ -236,9 +252,12 @@ const transformExportPal = async (pal: Pal) => {
       }
       const base64Content = await RNFS.readFile(absolutePath, 'base64');
 
-      // Get file extension from original file (fallback to jpg)
-      const fileExtension =
-        absolutePath.toLowerCase().split('.').pop() || 'jpg';
+      // Get file extension from the basename only (never from directory segments)
+      const baseName = pal.thumbnail_url.split(/[\\/]/).pop() || '';
+      const dotIndex = baseName.lastIndexOf('.');
+      const rawExt =
+        dotIndex > 0 ? baseName.slice(dotIndex + 1).toLowerCase() : '';
+      const fileExtension = /^[a-z0-9]+$/.test(rawExt) ? rawExt : 'jpg';
 
       thumbnailData = `data:image/${fileExtension};base64,${base64Content}`;
       thumbnailUrl = undefined; // Don't export local file paths
