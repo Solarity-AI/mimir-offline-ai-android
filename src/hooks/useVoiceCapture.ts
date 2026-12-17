@@ -204,7 +204,16 @@ export function useVoiceCapture(
       },
     );
     (async () => {
-      const fit = await asrStore.captureMemoryFit();
+      let fit;
+      try {
+        fit = await asrStore.captureMemoryFit();
+      } catch (err) {
+        console.warn('[useVoiceCapture] memory check failed:', err);
+        if (session === sessionRef.current) {
+          asrStore.setError('transcribe_failed');
+        }
+        return;
+      }
       if (session !== sessionRef.current) {
         return;
       }
@@ -290,7 +299,17 @@ export function useVoiceCapture(
           }
         }
       });
-      AudioRecord.start();
+      try {
+        AudioRecord.start();
+      } catch (err) {
+        console.warn('[useVoiceCapture] audio start failed:', err);
+        teardownCapture();
+        segmenterRef.current = null;
+        if (session === sessionRef.current) {
+          asrStore.setError('mic_unavailable');
+        }
+        return;
+      }
       asrStore.setCaptureState('recording');
       maxTimerRef.current = setTimeout(() => {
         // Reaching the cap ends capture as if the user tapped stop.

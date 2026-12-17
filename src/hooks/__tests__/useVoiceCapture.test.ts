@@ -1034,4 +1034,66 @@ describe('useVoiceCapture', () => {
     expect(asrStore.resetCapture).not.toHaveBeenCalled();
     expect(asrStore.captureState).toBe('recording');
   });
+
+  it('recovers from captureMemoryFit rejection instead of wedging in requesting_perm', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      mockMemoryFit.mockRejectedValueOnce(new Error('memory probe failed'));
+      const {result} = renderHook(() =>
+        useVoiceCapture({onTranscript: jest.fn()}),
+      );
+
+      await act(async () => {
+        result.current.start();
+      });
+      await waitFor(() =>
+        expect(asrStore.setError).toHaveBeenCalledWith('transcribe_failed'),
+      );
+      expect(asrStore.captureState).toBe('error');
+
+      // A subsequent retry succeeds instead of being ignored.
+      await act(async () => {
+        result.current.start();
+      });
+      await waitFor(() => expect(asrStore.captureState).toBe('recording'));
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('tears down listener and recovers when AudioRecord.start throws synchronously', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const removeMock = jest.fn();
+    mockAudioOn.mockImplementationOnce(
+      (_event: string, cb: (c: string) => void) => {
+        dataCallback = cb;
+        return {remove: removeMock};
+      },
+    );
+    mockAudioStart.mockImplementationOnce(() => {
+      throw new Error('mic busy');
+    });
+    try {
+      const {result} = renderHook(() =>
+        useVoiceCapture({onTranscript: jest.fn()}),
+      );
+
+      await act(async () => {
+        result.current.start();
+      });
+      await waitFor(() =>
+        expect(asrStore.setError).toHaveBeenCalledWith('mic_unavailable'),
+      );
+      expect(removeMock).toHaveBeenCalledTimes(1);
+      expect(asrStore.captureState).toBe('error');
+
+      // A retry starts cleanly after teardown.
+      await act(async () => {
+        result.current.start();
+      });
+      await waitFor(() => expect(asrStore.captureState).toBe('recording'));
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });

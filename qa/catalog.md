@@ -42,6 +42,7 @@
 - S-36 (F-1, Common): `LocalEmbedder` releases superseded native contexts on concurrent `release()` or overlapping `load()`, reloads when `candidateId` changes for the same model path, and L2-normalizes extreme-magnitude vectors without overflow/underflow. Acceptance criteria: `src/services/rag/__tests__/embed.test.ts` passes all 4 new regression checks.
 - S-37 (F-1, Common): Backup bundle parsing/merging rejects non-finite timestamps and tracks `activePalId`-only updates, Pal import coerces non-object `parameters` and strips case-insensitive base64 data-URI headers, and Pal/session export derives thumbnail extensions from basenames only and guards malformed stored JSON. Acceptance criteria: `backupBundle.test.ts`, `importUtils.test.ts`, and `exportUtils.test.ts` pass all 6 new regression checks.
 - S-38 (F-1, Common): Voice cascade `prepare()`/`release()` and interruptible idle wait prevent leaked native runtimes and hung turns, `TTSStore` re-checks state after `stop()` before releasing, `TTSRuntime.invalidate()` covers in-flight `loadInto()`, and TTS/Whisper model downloads keep progress in `[0, 1]` when RNFS reports `contentLength === -1`. Acceptance criteria: all 7 voice/TTS/ASR test suites pass the 11 new regression checks.
+- S-39 (F-1, Common): `VoiceModeController` cancels stale async entry flows on screen blur, dispose, or exit instead of opening the mic or showing sheets off-screen, and `useVoiceCapture` recovers cleanly with teardown when `captureMemoryFit()` rejects or `AudioRecord.start()` throws. Acceptance criteria: `useVoiceMode.test.ts` and `useVoiceCapture.test.ts` pass all 5 new regression checks.
 
 ## Tasks and Bugs
 
@@ -80,7 +81,8 @@
 - B-27 (S-35, P1, blocks QA-35): `toCompletion` in `src/services/localApiServer/wire.ts:291` leaks raw `<think>` text when `content` is omitted, `LocalApiServerStore` in `src/store/LocalApiServerStore.ts` accepts late events on failed listeners and stale Keychain continuations, `ServerStore.fetchModelsForServer` overwrites `error` on overtaken failures and clears `isLoading` early, and `RouterStore` leaves stale stream handles open and mixes rapid foreground read counts (#232, fixed in PR #233).
 - B-28 (S-36, P1, blocks QA-36): `LocalEmbedder` in `src/services/rag/embed.ts:78-93,134-199` leaks native embedding contexts (140–240 MB) when `release()` or another `load()` races `initContext()`, ignores `candidateId` changes on cache hits, and overflows `normalizeVector` on large/tiny finite magnitudes (#236, fixed in PR #237).
 - B-29 (S-37, P2, blocks QA-37): `backupBundle.ts` accepts non-finite `createdAt` and drops `activePalId`-only session updates, `importUtils.ts` keeps array `parameters` and fails on uppercase `data:image/PNG;base64,`, and `exportUtils.ts` leaks local directory paths for extensionless thumbnails and crashes on malformed stored JSON (#238, fixed in PR #239).
-- B-30 (S-38, P1, blocks QA-38): `CascadeVoiceEngine` leaks Whisper/TTS runtimes on concurrent `release()` or failed `preload()` and hangs on `interrupt()` when TTS stays non-idle, `TTSStore` releases after toggling back on or foregrounding, `TTSRuntime.invalidate()` drops mid-load invalidations, and Kokoro/Kitten/Supertonic/Whisper emit negative progress for `contentLength === -1` (#240).
+- B-30 (S-38, P1, blocks QA-38): `CascadeVoiceEngine` leaks Whisper/TTS runtimes on concurrent `release()` or failed `preload()` and hangs on `interrupt()` when TTS stays non-idle, `TTSStore` releases after toggling back on or foregrounding, `TTSRuntime.invalidate()` drops mid-load invalidations, and Kokoro/Kitten/Supertonic/Whisper emit negative progress for `contentLength === -1` (#240, fixed in PR #241).
+- B-31 (S-39, P1, blocks QA-39): `VoiceModeController` in `src/hooks/useVoiceMode.ts:160-311` lacks an entry token and focus/open/dispose re-checks across `await` boundaries, and `useVoiceCapture` in `src/hooks/useVoiceCapture.ts:206-295` leaves `captureState` wedged in `'requesting_perm'` with a leaked listener if `captureMemoryFit()` rejects or `AudioRecord.start()` throws (#242).
 
 ## Test Cases
 
@@ -120,6 +122,7 @@
 - QA-36 (S-36, bug regression): `src/services/rag/__tests__/embed.test.ts` — verifies `release()`-during-`load()`, overlapping `load()` calls, same-path `candidateId` change reload, and max-abs scaled `normalizeVector` on extreme and non-finite inputs.
 - QA-37 (S-37, bug regression): `src/utils/__tests__/{backupBundle,importUtils,exportUtils}.test.ts` — verify finite `createdAt`, `activePalId`-only merge, plain-object `parameters`, case-insensitive base64 header stripping, basename-only thumbnail extension, and safe JSON fallback during export.
 - QA-38 (S-38, bug regression): `cascadeEngine.test.ts`, `runtime.test.ts`, `TTSStore.test.ts`, `KokoroEngine.test.ts`, `KittenEngine.test.ts`, `SupertonicEngine.test.ts`, and `whisperAsrEngine.test.ts` — verify `prepareEpoch`, interruptible idle wait, post-`stop()` release guards, in-flight `invalidate()`, and non-negative `contentLength === -1` download progress.
+- QA-39 (S-39, bug regression): `src/hooks/__tests__/useVoiceMode.test.ts` and `src/hooks/__tests__/useVoiceCapture.test.ts` — verify blur/dispose cancellation across async setup/voice-file/memory checks and recovery plus listener cleanup on `captureMemoryFit()` rejection or `AudioRecord.start()` throw.
 
 ## Runs
 
@@ -172,4 +175,5 @@
 | QA-35 | 7/251 failed (raw `<think>` leak, failed-listener 200 & zombie running, Keychain races, overtaken `error` & early `isLoading=false`, stale router handle & foreground cycle race) | pass | #232 / PR #233 |
 | QA-36 | 4/10 failed (native context leak on concurrent release/load, stale `candidateId` cache hit, `normalizeVector` overflow/underflow) | pass | #236 / PR #237 |
 | QA-37 | 6/82 failed (non-finite `createdAt`, dropped `activePalId` merge, array `parameters`, uppercase base64 MIME, extensionless thumbnail path leak, unguarded export `JSON.parse`) | pass | #238 / PR #239 |
-| QA-38 | 11/375 failed (cascade prepare/release/interrupt races, TTSStore post-stop release races, TTSRuntime mid-load invalidate, negative `contentLength === -1` progress) | pass | #240 |
+| QA-38 | 11/375 failed (cascade prepare/release/interrupt races, TTSStore post-stop release races, TTSRuntime mid-load invalidate, negative `contentLength === -1` progress) | pass | #240 / PR #241 |
+| QA-39 | 4/176 failed (voice mode opened mic/sheet after blur during async entry; capture wedged in `requesting_perm` on memory probe or `AudioRecord.start` failure) | pass | #242 |
