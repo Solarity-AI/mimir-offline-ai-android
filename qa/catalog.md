@@ -131,7 +131,7 @@
 - QA-24 (S-24, bug regression): `src/utils/__tests__/network.test.ts` — verifies `isLocalHost` accepts `localhost`, valid RFC-1918/loopback IPv4, and IPv6 loopback while rejecting prefix-spoofed public domains and invalid IPv4 octets.
 - QA-25 (S-25, bug regression): `src/utils/__tests__/serverTypes.test.ts` — verifies `seedServerType` matches only exact `api.openai.com` and `.api.openai.com` subdomains case-insensitively and covers `toServerType` and `SERVER_TYPE_DROPDOWN_OPTIONS`.
 - QA-26 (S-26, bug regression): `src/services/tts/engines/phonon/__tests__/manifest.test.ts` — verifies `parseManifest` rejects leading/trailing tabs, padded paths/hashes, and empty/whitespace/hex/scientific/signed/unsafe sizes while passing the pinned CoreML manifest fixture.
-- QA-27 (S-27, bug regression): `src/services/search/providers/__tests__/firecrawl.test.ts` — verifies `FirecrawlProvider.read` throws `'scrape failed'` on `null`/primitive/array/non-object `data` bodies and `search` throws `'unexpected response'` on non-object `data` or non-array `data.web`.
+- QA-27 (S-27, bug regression): `src/services/search/providers/__tests__/firecrawl.test.ts` — verifies `FirecrawlProvider.read` throws `'scrape failed'` on `null`/primitive/array/non-object `data` bodies and `search` throws `'unexpected response'` on non-object `data` or non-array `data.web`, skips non-object hits, blanks non-string hit fields, and ignores malformed `metadata` or non-string `markdown`.
 - QA-28 (S-28, bug regression): `scripts/__tests__/android-build-workers.test.js` — verifies `run-release-container.sh` default and over-cap checks pass when ambient host worker env vars (`GRADLE_MAX_WORKERS=10`, `ANDROID_NDK_MAX_JOBS=10`, `RELEASE_CONTAINER_MAX_CPUS=10`, etc.) are set, and `.gitattributes` pins `*.sh` to LF.
 - QA-29 (S-29, bug regression): `src/utils/__tests__/formatters.test.ts` — verifies `formatBytes` and `formatNumber` handle sub-byte, negative, non-finite, huge, and `fractionDigits=0` values cleanly.
 - QA-30 (S-30, bug regression): `src/store/__tests__/SearchProviderStore.test.ts` and `src/store/__tests__/ASRStore.test.ts` — verify `setResultCount`, `setConsent`, `acceptCaptureMemory`, and `pushInputLevel` ignore non-finite, negative, or non-boolean runtime inputs.
@@ -190,7 +190,7 @@
 | QA-24 | 7/30 failed (prefix-spoof domains accepted, IPv6 loopback rejected) | pass | #207 / PR #215 |
 | QA-25 | 3/26 failed (suffix-spoofed hosts misclassified as OpenAI) | pass | #208 / PR #216 |
 | QA-26 | 12/27 failed (extra tab columns, padded fields, non-decimal sizes accepted) | pass | #209 |
-| QA-27 | 2/18 failed (raw `TypeError` on `null` scrape body, malformed `data` accepted) | pass | #210 / PR #219 |
+| QA-27 | 4/20 failed (raw `TypeError` on `null` scrape body, malformed `data`, hits and metadata accepted) | pass | #210 / PR #219 |
 
 ### Run 2026-12-17-03-49-8799
 

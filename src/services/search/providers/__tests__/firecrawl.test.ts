@@ -72,6 +72,26 @@ describe('FirecrawlProvider', () => {
       }
     });
 
+    it('skips non-object hits and blanks non-string fields', async () => {
+      (global.fetch as jest.Mock).mockReturnValue(
+        okJson({
+          success: true,
+          data: {
+            web: [
+              null,
+              'x',
+              [],
+              {title: 7, url: 'https://e.com/a', description: {}},
+            ],
+          },
+        }),
+      );
+      const provider = new FirecrawlProvider(() => 'key');
+      await expect(provider.search('q', {maxResults: 3})).resolves.toEqual([
+        {title: '', url: 'https://e.com/a', snippet: ''},
+      ]);
+    });
+
     it('returns [] for a successful envelope with no web hits', async () => {
       const provider = new FirecrawlProvider(() => 'key');
       for (const body of [
@@ -262,6 +282,23 @@ describe('FirecrawlProvider', () => {
         await expect(provider.read('https://e.com/p')).rejects.toThrow(
           new Error('scrape failed'),
         );
+      }
+    });
+
+    it('ignores malformed metadata and non-string markdown', async () => {
+      const provider = new FirecrawlProvider(() => 'key');
+      for (const data of [
+        {markdown: 5, metadata: null},
+        {markdown: null, metadata: 'oops'},
+        {metadata: {title: 3, statusCode: null}},
+      ]) {
+        (global.fetch as jest.Mock).mockReturnValue(
+          okJson({success: true, data}),
+        );
+        await expect(provider.read('https://e.com/p')).resolves.toEqual({
+          url: 'https://e.com/p',
+          text: '',
+        });
       }
     });
 
