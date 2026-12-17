@@ -357,7 +357,11 @@ describe('generate', () => {
     writeSources();
     const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'app-icons-link-'));
     try {
-      fs.symlinkSync(root, path.join(elsewhere, 'repo'), 'dir');
+      fs.symlinkSync(
+        root,
+        path.join(elsewhere, 'repo'),
+        process.platform === 'win32' ? 'junction' : 'dir',
+      );
       for (const previewDir of [
         path.join(elsewhere, 'repo'),
         path.join(elsewhere, 'repo', 'previews'),
