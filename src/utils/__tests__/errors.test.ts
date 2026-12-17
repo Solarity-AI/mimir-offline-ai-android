@@ -246,6 +246,35 @@ describe('errors.ts', () => {
 
       expect(errorState.severity).toBe('warning');
     });
+
+    it('should not misclassify look-alike hosts or query strings as huggingface', () => {
+      jest.spyOn(axios, 'isAxiosError').mockReturnValue(true);
+
+      for (const url of [
+        'https://evil-hf.co/api/models',
+        'https://nothuggingface.co/api/models',
+        'https://example.com/?ref=huggingface.co',
+      ]) {
+        const errorState = createErrorState(
+          {isAxiosError: true, response: {status: 401}, config: {url}},
+          'search',
+        );
+        expect(errorState.service).toBeUndefined();
+        expect(errorState.message).toBe('Authentication error');
+      }
+
+      for (const url of [
+        'https://huggingface.co/api/models',
+        'https://cdn-lfs.huggingface.co/file',
+        'https://hf.co/api/models',
+      ]) {
+        const errorState = createErrorState(
+          {isAxiosError: true, response: {status: 401}, config: {url}},
+          'search',
+        );
+        expect(errorState.service).toBe('huggingface');
+      }
+    });
   });
 
   describe('createMultimodalWarning', () => {

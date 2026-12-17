@@ -205,6 +205,18 @@ You are {{characterName}}.`;
       expect(result.parameterSchema).toHaveLength(0);
       expect(result.defaultParameters).toEqual({});
     });
+
+    it.each(['[{"type":"text","label":"Bad"}]', 'null', '"text"', '42'])(
+      'should ignore non-object JSON schema %s',
+      schemaLiteral => {
+        const template = `{{! json-schema-start ${schemaLiteral} json-schema-end }}Hello`;
+        const result = parsePalsHubTemplate(template);
+
+        expect(result.cleanSystemPrompt).toBe('Hello');
+        expect(result.parameterSchema).toEqual([]);
+        expect(result.defaultParameters).toEqual({});
+      },
+    );
   });
 
   describe('generateFinalSystemPrompt', () => {

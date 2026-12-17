@@ -226,6 +226,23 @@ describe('migrateCompletionSettings', () => {
     expect(settings).toEqual(originalSettings);
     expect(migrated).not.toBe(settings);
   });
+
+  it.each([NaN, 'bad', null, Infinity, -Infinity])(
+    'should migrate from v0 when version is non-finite or non-numeric (%p)',
+    badVersion => {
+      const migrated = migrateCompletionSettings({
+        version: badVersion,
+        n_predict: 1024,
+      });
+
+      expect(migrated.version).toBe(CURRENT_COMPLETION_SETTINGS_VERSION);
+      expect(migrated.n_predict).toBe(-1);
+      expect(migrated.jinja).toBe(defaultCompletionParams.jinja);
+      expect(migrated.enable_thinking).toBe(
+        defaultCompletionParams.enable_thinking,
+      );
+    },
+  );
 });
 
 describe('defaultCompletionParams', () => {

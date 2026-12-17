@@ -1,6 +1,8 @@
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import {Platform} from 'react-native';
 
+import {isSafePathSegment} from './pathGuard';
+
 /**
  * Utility functions for managing KV cache files used for inference optimization
  *
@@ -56,16 +58,18 @@ export const getSessionCacheInfo = async (): Promise<{
     }
 
     const files = await RNFS.readDir(cacheDir);
+    let fileCount = 0;
     let totalSize = 0;
 
     for (const file of files) {
       if (file.isFile()) {
+        fileCount++;
         totalSize += file.size;
       }
     }
 
     return {
-      fileCount: files.length,
+      fileCount,
       totalSizeBytes: totalSize,
     };
   } catch (error) {
@@ -129,6 +133,9 @@ export const clearAllSessionCaches = async (): Promise<number> => {
 export const clearSessionCacheForPal = async (
   palId: string,
 ): Promise<boolean> => {
+  if (!isSafePathSegment(palId)) {
+    return false;
+  }
   try {
     const cacheDir = getSessionCacheDirectory();
     const sessionFile = `${cacheDir}/${palId}.session`;

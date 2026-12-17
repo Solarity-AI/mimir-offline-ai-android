@@ -39,7 +39,15 @@ function extractJsonSchema(
 
   try {
     const schemaJson = match[1].trim();
-    return JSON.parse(schemaJson);
+    const parsed = JSON.parse(schemaJson);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return null;
+    }
+    return parsed as Record<string, MustacheSchemaDefinition>;
   } catch (error) {
     console.warn('Failed to parse JSON schema from template:', error);
     return null;

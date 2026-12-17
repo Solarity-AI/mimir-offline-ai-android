@@ -322,6 +322,13 @@ describe('contextInitParamsVersions', () => {
 
       expect(validateContextInitParams(incompleteSettings)).toBe(false);
     });
+
+    it.each([null, undefined, 'string', 42, true, []])(
+      'should return false without throwing for non-object input %j',
+      input => {
+        expect(validateContextInitParams(input)).toBe(false);
+      },
+    );
   });
 
   describe('createDefaultContextInitParams', () => {
