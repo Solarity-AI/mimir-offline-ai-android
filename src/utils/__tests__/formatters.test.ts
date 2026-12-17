@@ -12,6 +12,26 @@ describe('formatBytes', () => {
     expect(formatBytes(1024)).toBe('1.02 kB');
     expect(formatBytes(1048576)).toBe('1.05 MB');
   });
+
+  it('returns 0 B for negative and non-finite inputs', () => {
+    expect(formatBytes(-512)).toBe('0 B');
+    expect(formatBytes(NaN)).toBe('0 B');
+    expect(formatBytes(Infinity)).toBe('0 B');
+    expect(formatBytes(-Infinity)).toBe('0 B');
+  });
+
+  it('clamps sub-byte positive sizes to B instead of undefined units', () => {
+    expect(formatBytes(0.5)).toBe('0.5 B');
+    expect(formatBytes(0.5, 2, true)).toBe('0.5 B');
+    expect(formatBytes(0.5, 2, false, true)).toBe('0.50 B');
+    expect(formatBytes(0.001)).toBe('0 B');
+  });
+
+  it('clamps huge byte counts to the largest unit instead of undefined', () => {
+    expect(formatBytes(1e27)).toBe('1000 YB');
+    expect(formatBytes(Math.pow(1024, 9), 2, true)).toBe('1024 YiB');
+    expect(formatBytes(1e27, 2, false, true)).toBe('1000 YB');
+  });
 });
 
 describe('formatNumber', () => {
@@ -19,6 +39,19 @@ describe('formatNumber', () => {
     expect(formatNumber(500)).toBe('500');
     expect(formatNumber(1500)).toBe('1.5k');
     expect(formatNumber(1500000)).toBe('1.5m');
+  });
+
+  it('guards non-finite numbers instead of appending unit suffixes', () => {
+    expect(formatNumber(NaN)).toBe('0');
+    expect(formatNumber(Infinity)).toBe('0');
+    expect(formatNumber(-Infinity)).toBe('0');
+  });
+
+  it('preserves trailing integer zeros when fractionDigits is 0', () => {
+    expect(formatNumber(10_000, 0)).toBe('10k');
+    expect(formatNumber(100_000, 0, true)).toBe('100K');
+    expect(formatNumber(20_000_000, 0, true)).toBe('20M');
+    expect(formatNumber(30_000_000_000, 0, true)).toBe('30B');
   });
 });
 

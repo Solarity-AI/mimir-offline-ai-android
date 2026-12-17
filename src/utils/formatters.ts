@@ -19,16 +19,21 @@ export const formatBytes = (
   useBinary = false,
   threeDigits = false,
 ) => {
-  if (size <= 0) {
+  if (!Number.isFinite(size) || size <= 0) {
     return '0 B';
   }
 
   const base = useBinary ? 1024 : 1000;
-  const multiple = Math.floor(Math.log(size) / Math.log(base));
-
   const units = useBinary
     ? ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB', 'ZiB', 'YiB']
     : ['B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+  const multiple = Math.min(
+    units.length - 1,
+    Math.max(0, Math.floor(Math.log(size) / Math.log(base))),
+  );
+  const safeDigits = Number.isFinite(fractionDigits)
+    ? Math.min(100, Math.max(0, Math.trunc(fractionDigits)))
+    : 2;
 
   const value = size / Math.pow(base, multiple);
 
@@ -37,8 +42,11 @@ export const formatBytes = (
     return value.toFixed(digits) + ' ' + units[multiple];
   }
 
-  return parseFloat(value.toFixed(fractionDigits)) + ' ' + units[multiple];
+  return parseFloat(value.toFixed(safeDigits)) + ' ' + units[multiple];
 };
+
+const formatScaledNumber = (scaled: number, digits: number): string =>
+  parseFloat(scaled.toFixed(digits)).toString();
 
 export function formatNumber(
   num: number,
@@ -46,25 +54,25 @@ export function formatNumber(
   uppercase = false,
   withSpace = false,
 ): string {
+  if (!Number.isFinite(num)) {
+    return '0';
+  }
   const space = withSpace ? ' ' : '';
+  const safeDigits = Number.isFinite(fractionDigits)
+    ? Math.min(100, Math.max(0, Math.trunc(fractionDigits)))
+    : 2;
 
   if (num < 1000) {
     return num.toString();
   } else if (num < 1_000_000) {
     const suffix = uppercase ? 'K' : 'k';
-    return `${(num / 1_000)
-      .toFixed(fractionDigits)
-      .replace(/\.?0+$/, '')}${space}${suffix}`;
+    return `${formatScaledNumber(num / 1_000, safeDigits)}${space}${suffix}`;
   } else if (num < 1_000_000_000) {
     const suffix = uppercase ? 'M' : 'm';
-    return `${(num / 1_000_000)
-      .toFixed(fractionDigits)
-      .replace(/\.?0+$/, '')}${space}${suffix}`;
+    return `${formatScaledNumber(num / 1_000_000, safeDigits)}${space}${suffix}`;
   } else {
     const suffix = uppercase ? 'B' : 'b';
-    return `${(num / 1_000_000_000)
-      .toFixed(fractionDigits)
-      .replace(/\.?0+$/, '')}${space}${suffix}`;
+    return `${formatScaledNumber(num / 1_000_000_000, safeDigits)}${space}${suffix}`;
   }
 }
 
