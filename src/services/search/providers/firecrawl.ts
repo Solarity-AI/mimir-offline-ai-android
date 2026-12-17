@@ -27,6 +27,9 @@ interface FirecrawlScrapeResponse {
 
 const SCRAPE_SERVER_TIMEOUT_MS = 10000;
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 export class FirecrawlProvider implements SearchProvider {
   readonly id = 'firecrawl' as const;
 
@@ -42,10 +45,14 @@ export class FirecrawlProvider implements SearchProvider {
       {query, limit: opts.maxResults},
       {retryOn429: true, signal},
     );
-    if (res?.success !== true || !res.data) {
+    if (res?.success !== true || !isPlainObject(res.data)) {
       throw new Error('unexpected response');
     }
-    return (res.data.web ?? []).map(r => ({
+    const web = res.data.web ?? [];
+    if (!Array.isArray(web)) {
+      throw new Error('unexpected response');
+    }
+    return web.map(r => ({
       title: r.title ?? '',
       url: r.url ?? '',
       snippet: r.description ?? '',
@@ -53,7 +60,7 @@ export class FirecrawlProvider implements SearchProvider {
   }
 
   async read(url: string, signal?: AbortSignal): Promise<PageContent> {
-    const res = await this.post<FirecrawlScrapeResponse>(
+    const res = await this.post<FirecrawlScrapeResponse | null>(
       '/scrape',
       {
         url,
@@ -63,7 +70,7 @@ export class FirecrawlProvider implements SearchProvider {
       },
       {signal},
     );
-    if (res.success !== true || !res.data) {
+    if (res?.success !== true || !isPlainObject(res.data)) {
       throw new Error('scrape failed');
     }
     const code = res.data.metadata?.statusCode;

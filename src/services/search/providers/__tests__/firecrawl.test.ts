@@ -62,6 +62,8 @@ describe('FirecrawlProvider', () => {
         {success: false, error: 'upstream detail', data: {web: []}},
         {success: true},
         {success: true, data: null},
+        {success: true, data: []},
+        {success: true, data: {web: 'not-an-array'}},
       ]) {
         (global.fetch as jest.Mock).mockReturnValue(okJson(body));
         await expect(provider.search('q', {maxResults: 3})).rejects.toThrow(
@@ -246,7 +248,16 @@ describe('FirecrawlProvider', () => {
 
     it('throws when the body has no success flag or no data', async () => {
       const provider = new FirecrawlProvider(() => 'key');
-      for (const body of [{error: 'x'}, {success: true, data: null}, {}]) {
+      for (const body of [
+        null,
+        'oops',
+        [],
+        {error: 'x'},
+        {success: true, data: null},
+        {success: true, data: []},
+        {success: true, data: 'not-an-object'},
+        {},
+      ]) {
         (global.fetch as jest.Mock).mockReturnValue(okJson(body));
         await expect(provider.read('https://e.com/p')).rejects.toThrow(
           new Error('scrape failed'),
