@@ -7,6 +7,7 @@
  */
 
 import {urls} from '../config';
+import en from '../locales/en.json';
 import {canFitInStorage, MAX_FILE_BYTES} from './modelStorage';
 import {VERIFIED_MODELS} from './verifiedModels';
 import type {HuggingFaceModel, ModelFile} from './types';
@@ -17,6 +18,7 @@ export {
   MAX_FILE_BYTES,
 } from './modelStorage';
 export {VERIFIED_MODELS} from './verifiedModels';
+export {candidateDetails} from './modelDescriptions';
 
 /** 12 GB class phones report ~11.4–12.0 GB usable physical RAM (e.g. 11.65 GB on Galaxy S25 Ultra). */
 export const RAM_12GB_THRESHOLD_BYTES = 10 * 1e9;
@@ -42,6 +44,8 @@ export interface RecommendedModelEntry {
   params: number;
   sha256: string;
   summary: string;
+  description: string;
+  cardUrl: string;
 }
 
 export interface VerifiedModelEntry extends RecommendedModelEntry {
@@ -71,6 +75,8 @@ export const RECOMMENDED_DEFAULT_MODELS: readonly RecommendedModelEntry[] = [
     id: 'AtomicChat/LFM3-1.7B-Uncensored-GGUF/LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf',
     tier: 'small',
     tierLabel: 'Small',
+    description: en.models.descriptions.defaultSmall,
+    cardUrl: 'https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF',
     displayName: 'LFM3 1.7B Uncensored',
     author: 'AtomicChat',
     hfRepo: 'AtomicChat/LFM3-1.7B-Uncensored-GGUF',
@@ -86,6 +92,9 @@ export const RECOMMENDED_DEFAULT_MODELS: readonly RecommendedModelEntry[] = [
     id: 'HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf',
     tier: 'medium',
     tierLabel: 'Medium',
+    description: en.models.descriptions.defaultMedium,
+    cardUrl:
+      'https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive',
     displayName: 'Qwen3.5 4B Uncensored',
     author: 'HauhauCS',
     hfRepo: 'HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive',
@@ -101,6 +110,9 @@ export const RECOMMENDED_DEFAULT_MODELS: readonly RecommendedModelEntry[] = [
     id: 'mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF/Huihui-Qwen3.5-9B-abliterated.Q3_K_M.gguf',
     tier: 'large',
     tierLabel: 'Large',
+    description: en.models.descriptions.defaultLarge,
+    cardUrl:
+      'https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF',
     displayName: 'Huihui 9B Uncensored',
     author: 'mradermacher',
     hfRepo: 'mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF',
