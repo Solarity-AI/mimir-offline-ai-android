@@ -86,6 +86,7 @@ class LocalApiServerStore {
 
   private apiKey: string | undefined = undefined;
   private epoch = 0;
+  private keyEpoch = 0;
   private wentToBackground = false;
   private listener: Listener | undefined = undefined;
   private readonly openConnections = new Set<OpenConnection>();
@@ -96,6 +97,7 @@ class LocalApiServerStore {
       LocalApiServerStore,
       | 'apiKey'
       | 'epoch'
+      | 'keyEpoch'
       | 'wentToBackground'
       | 'listener'
       | 'openConnections'
@@ -103,6 +105,7 @@ class LocalApiServerStore {
     >(this, {
       apiKey: false,
       epoch: false,
+      keyEpoch: false,
       wentToBackground: false,
       listener: false,
       openConnections: false,
@@ -207,6 +210,7 @@ class LocalApiServerStore {
       return undefined;
     }
     runInAction(() => {
+      this.keyEpoch += 1;
       if (this.status === 'running' || this.status === 'starting') {
         this.apiKey = nextKey;
       }
@@ -243,6 +247,7 @@ class LocalApiServerStore {
     }
     this.epoch += 1;
     const epoch = this.epoch;
+    const keyEpoch = this.keyEpoch;
     this.status = 'starting';
     this.lastError = undefined;
 
@@ -250,28 +255,30 @@ class LocalApiServerStore {
     if (epoch !== this.epoch) {
       return;
     }
-    if (keyRead.kind === 'error') {
-      this.fail(epoch, 'key_unavailable');
-      return;
-    }
-    let apiKey: string;
+    let apiKey: string | undefined;
     let newlyGenerated = false;
-    if (keyRead.kind === 'found') {
-      apiKey = keyRead.key;
-    } else {
-      try {
-        apiKey = generateLocalApiToken();
-        await Keychain.setGenericPassword('apiKey', apiKey, {
-          service: KEYCHAIN_SERVICE,
-        });
-        newlyGenerated = true;
-      } catch {
-        console.warn('[LocalApiServerStore] could not create an API key');
+    if (this.keyEpoch === keyEpoch) {
+      if (keyRead.kind === 'error') {
         this.fail(epoch, 'key_unavailable');
         return;
       }
-      if (epoch !== this.epoch) {
-        return;
+      if (keyRead.kind === 'found') {
+        apiKey = keyRead.key;
+      } else {
+        try {
+          apiKey = generateLocalApiToken();
+          await Keychain.setGenericPassword('apiKey', apiKey, {
+            service: KEYCHAIN_SERVICE,
+          });
+          newlyGenerated = true;
+        } catch {
+          console.warn('[LocalApiServerStore] could not create an API key');
+          this.fail(epoch, 'key_unavailable');
+          return;
+        }
+        if (epoch !== this.epoch) {
+          return;
+        }
       }
     }
     const lanAddress = this.lanEnabled
@@ -281,11 +288,13 @@ class LocalApiServerStore {
       return;
     }
     runInAction(() => {
-      this.apiKey = apiKey;
-      this.hasApiKey = true;
-      if (newlyGenerated) {
-        this.revealedApiKey = apiKey;
+      if (this.keyEpoch === keyEpoch && apiKey !== undefined) {
+        this.apiKey = apiKey;
+        if (newlyGenerated) {
+          this.revealedApiKey = apiKey;
+        }
       }
+      this.hasApiKey = true;
       this.lanAddress = lanAddress;
       this.listen(epoch);
     });
