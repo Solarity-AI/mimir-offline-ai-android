@@ -34,7 +34,9 @@ Download the APK from [Releases](https://github.com/Solarity-AI/mimir-offline-ai
 
 Pre-releases are test builds. Update an existing Mimir installation in place to keep its chats and models.
 
-Open Mimir and tap **Download and start** for Gemma 3 1B (806 MB). Tap any example to send it, or type your own message. Tap the model name to switch models. The drawer contains your conversations, Models and Settings.
+Open Mimir and choose a model. Check the download size and free storage before starting. Mimir reserves an extra 5% of the remaining download plus 500 MiB. Tap a suggested message or type your own once the model is ready. Use **Models** to download or switch models.
+
+See the [model verification results](docs/verified-models.md) for the exact files tested. A phone result requires 3 answers of at least 5,000 visible characters each without a process interruption. An emulator check estimates fit on a smaller device. If a file says **Not verified with Mimir**, it may fail to load or stop early.
 
 On Android 11 and later, open **Models → Open folder** to find `Download/Mimir/models`. Existing private downloads move there automatically after verification. Files in this shared folder can survive uninstall. Conversations remain private to the app and are removed on uninstall.
 
