@@ -818,4 +818,77 @@ describe('LocalApiServerStore lifecycle', () => {
       store.setEnabled(false);
     }
   });
+
+  it('keeps a rotated API key when rotateApiKey finishes while LAN lookup is pending in start', async () => {
+    getPassword.mockResolvedValueOnce({username: 'apiKey', password: 'k1'});
+    store.setLanEnabled(true);
+    let resolveWifi!: (ip: string | null) => void;
+    getWifiIPv4.mockImplementationOnce(
+      () =>
+        new Promise<string | null>(resolve => {
+          resolveWifi = resolve;
+        }),
+    );
+
+    store.setEnabled(true);
+    await flush();
+
+    const rotatedKey = await store.rotateApiKey();
+    expect(rotatedKey).toMatch(/^mimir_[0-9a-f]{48}$/);
+
+    resolveWifi('192.168.1.23');
+    await flush();
+    const server = lastServer();
+    server.emitListening();
+
+    const fresh = server.connect();
+    fresh.receive(
+      MODELS.replace(
+        '\r\n\r\n',
+        `\r\nAuthorization: Bearer ${rotatedKey}\r\n\r\n`,
+      ),
+    );
+    await flush();
+    expect(fresh.output).toMatch(/^HTTP\/1\.1 200 /);
+
+    const stale = server.connect();
+    stale.receive(
+      MODELS.replace('\r\n\r\n', '\r\nAuthorization: Bearer k1\r\n\r\n'),
+    );
+    await flush();
+    expect(stale.output).toMatch(/^HTTP\/1\.1 401 /);
+    expect(store.revealedApiKey).toBe(rotatedKey);
+  });
+
+  it('keeps a rotated API key when rotateApiKey finishes while readApiKey is pending in start', async () => {
+    let resolveKey!: (value: false) => void;
+    getPassword.mockImplementationOnce(
+      () =>
+        new Promise<false>(resolve => {
+          resolveKey = resolve;
+        }),
+    );
+
+    store.setEnabled(true);
+    await flush();
+
+    const rotatedKey = await store.rotateApiKey();
+    expect(rotatedKey).toMatch(/^mimir_[0-9a-f]{48}$/);
+
+    resolveKey(false);
+    await flush();
+    const server = lastServer();
+    server.emitListening();
+
+    const fresh = server.connect();
+    fresh.receive(
+      MODELS.replace(
+        '\r\n\r\n',
+        `\r\nAuthorization: Bearer ${rotatedKey}\r\n\r\n`,
+      ),
+    );
+    await flush();
+    expect(fresh.output).toMatch(/^HTTP\/1\.1 200 /);
+    expect(store.revealedApiKey).toBe(rotatedKey);
+  });
 });
