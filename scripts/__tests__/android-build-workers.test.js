@@ -63,16 +63,24 @@ describe('Android build worker and container processor caps', () => {
     expect(gradle).toContain('CMAKE_BUILD_PARALLEL_LEVEL');
   });
 
-  it('passes bounded worker flags and native job env vars in Android CI and release workflows', () => {
+  it('uses fallback defaults instead of overriding host worker env vars in Android workflows', () => {
     for (const name of ['android-build.yml', 'release.yml']) {
       const wf = read(path.join('.github', 'workflows', name));
-      expect(wf).toContain('CMAKE_BUILD_PARALLEL_LEVEL');
-      expect(wf).toContain('ANDROID_NDK_MAX_JOBS');
-      expect(wf).toContain('--max-workers=');
+      expect(wf).not.toMatch(/^\s+ANDROID_NDK_MAX_JOBS:\s*/m);
+      expect(wf).not.toMatch(/^\s+ANDROID_NDK_LINK_JOBS:\s*/m);
+      expect(wf).not.toMatch(/^\s+CMAKE_BUILD_PARALLEL_LEVEL:\s*/m);
+      expect(wf).toContain('ANDROID_NDK_MAX_JOBS="${ANDROID_NDK_MAX_JOBS:-2}"');
+      expect(wf).toContain(
+        'ANDROID_NDK_LINK_JOBS="${ANDROID_NDK_LINK_JOBS:-1}"',
+      );
+      expect(wf).toContain(
+        'CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$ANDROID_NDK_MAX_JOBS}"',
+      );
+      expect(wf).toContain('--max-workers="${GRADLE_MAX_WORKERS:-3}"');
     }
   });
 
-  it('provides a capped release container launcher that enforces CPU, memory and PID limits', () => {
+  it('honors requested and host parallelism in run-release-container.sh while keeping memory and PID safeguards', () => {
     const scriptPath = path.join(
       ROOT,
       'scripts',
@@ -85,7 +93,7 @@ describe('Android build worker and container processor caps', () => {
     const syntax = spawnSync(BASH, ['-n', scriptPath], {encoding: 'utf8'});
     expect(syntax.status).toBe(0);
 
-    const ok = spawnSync(
+    const defaults = spawnSync(
       BASH,
       [scriptPath, '--dry-run', '--name', 'release-runner', 'ubuntu:22.04'],
       {
@@ -93,23 +101,75 @@ describe('Android build worker and container processor caps', () => {
         env: cleanContainerEnv(process.env, {DOCKER_BIN: '/usr/bin/docker'}),
       },
     );
-    expect(ok.status).toBe(0);
-    expect(ok.stdout).toMatch(/--cpus 3\b/);
-    expect(ok.stdout).toMatch(/--memory 8g\b/);
-    expect(ok.stdout).toMatch(/--pids-limit 1024\b/);
-    expect(ok.stdout).toContain('CMAKE_BUILD_PARALLEL_LEVEL=2');
-    expect(ok.stdout).toContain('GRADLE_MAX_WORKERS=3');
+    expect(defaults.status).toBe(0);
+    expect(defaults.stdout).toMatch(/--cpus 3\b/);
+    expect(defaults.stdout).toMatch(/--memory 8g\b/);
+    expect(defaults.stdout).toMatch(/--pids-limit 1024\b/);
+    expect(defaults.stdout).toContain('CMAKE_BUILD_PARALLEL_LEVEL=2');
+    expect(defaults.stdout).toContain('GRADLE_MAX_WORKERS=3');
 
-    const refused = spawnSync(
+    const tenCores = spawnSync(
       BASH,
-      [scriptPath, '--dry-run', '--cpus', '6', 'ubuntu:22.04'],
+      [scriptPath, '--dry-run', '--cpus', '10', 'ubuntu:22.04'],
       {
         encoding: 'utf8',
         env: cleanContainerEnv(process.env, {DOCKER_BIN: '/usr/bin/docker'}),
       },
     );
-    expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toMatch(/exceeds|cap|limit/i);
+    expect(tenCores.status).toBe(0);
+    expect(tenCores.stdout).toMatch(/--cpus 10\b/);
+    expect(tenCores.stdout).toMatch(/--memory 8g\b/);
+    expect(tenCores.stdout).toMatch(/--pids-limit 1024\b/);
+
+    const hostOverrides = spawnSync(
+      BASH,
+      [scriptPath, '--dry-run', 'ubuntu:22.04'],
+      {
+        encoding: 'utf8',
+        env: cleanContainerEnv(process.env, {
+          DOCKER_BIN: '/usr/bin/docker',
+          RELEASE_CONTAINER_MAX_CPUS: '10',
+          GRADLE_MAX_WORKERS: '10',
+          ANDROID_NDK_MAX_JOBS: '10',
+          ANDROID_NDK_LINK_JOBS: '4',
+          CMAKE_BUILD_PARALLEL_LEVEL: '8',
+        }),
+      },
+    );
+    expect(hostOverrides.status).toBe(0);
+    expect(hostOverrides.stdout).toMatch(/--cpus 10\b/);
+    expect(hostOverrides.stdout).toMatch(/--memory 8g\b/);
+    expect(hostOverrides.stdout).toMatch(/--pids-limit 1024\b/);
+    expect(hostOverrides.stdout).toContain('GRADLE_MAX_WORKERS=10');
+    expect(hostOverrides.stdout).toContain('ANDROID_NDK_MAX_JOBS=10');
+    expect(hostOverrides.stdout).toContain('ANDROID_NDK_LINK_JOBS=4');
+    expect(hostOverrides.stdout).toContain('CMAKE_BUILD_PARALLEL_LEVEL=8');
+
+    const capped = spawnSync(
+      BASH,
+      [scriptPath, '--dry-run', '--cpus', '6', 'ubuntu:22.04'],
+      {
+        encoding: 'utf8',
+        env: cleanContainerEnv(process.env, {
+          DOCKER_BIN: '/usr/bin/docker',
+          RELEASE_CONTAINER_MAX_CPUS: '3',
+        }),
+      },
+    );
+    expect(capped.status).not.toBe(0);
+    expect(capped.stderr).toMatch(/exceeds|cap|limit/i);
+
+    for (const bad of ['0', '-2', 'abc']) {
+      const invalid = spawnSync(
+        BASH,
+        [scriptPath, '--dry-run', '--cpus', bad, 'ubuntu:22.04'],
+        {
+          encoding: 'utf8',
+          env: cleanContainerEnv(process.env, {DOCKER_BIN: '/usr/bin/docker'}),
+        },
+      );
+      expect(invalid.status).not.toBe(0);
+    }
   });
 
   it('ignores ambient host worker env vars when testing release container defaults', () => {
@@ -145,13 +205,16 @@ describe('Android build worker and container processor caps', () => {
     expect(ok.stdout).toContain('CMAKE_BUILD_PARALLEL_LEVEL=2');
     expect(ok.stdout).toContain('GRADLE_MAX_WORKERS=3');
 
-    const refused = spawnSync(
+    const capped = spawnSync(
       BASH,
       [scriptPath, '--dry-run', '--cpus', '6', 'ubuntu:22.04'],
-      {encoding: 'utf8', env: isolated},
+      {
+        encoding: 'utf8',
+        env: {...isolated, RELEASE_CONTAINER_MAX_CPUS: '3'},
+      },
     );
-    expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toMatch(/exceeds|cap|limit/i);
+    expect(capped.status).not.toBe(0);
+    expect(capped.stderr).toMatch(/exceeds|cap|limit/i);
   });
 
   it('pins shell scripts to LF line endings in .gitattributes', () => {
