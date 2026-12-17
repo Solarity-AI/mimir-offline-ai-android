@@ -31,6 +31,7 @@
 - S-24 (F-1, Common): `isLocalHost` recognizes only `localhost`, valid RFC-1918/loopback IPv4 addresses, and IPv6 loopback `::1` so plaintext-HTTP warnings are never suppressed for public hostnames starting with private IP prefixes. Acceptance criteria: `src/utils/__tests__/network.test.ts` passes all IPv4, IPv6 loopback, and prefix-spoof domain checks.
 - S-25 (F-1, Common): `seedServerType` seeds `OpenAI` only for exact `api.openai.com` or its subdomains (`*.api.openai.com`), case-insensitively, so look-alike suffix hostnames like `notapi.openai.com` stay `unknown`. Acceptance criteria: `src/utils/__tests__/serverTypes.test.ts` covers `toServerType`, `SERVER_TYPE_DROPDOWN_OPTIONS`, and `seedServerType` host boundaries.
 - S-26 (F-1, Common): Phonon `parseManifest` preserves tab delimiters on non-blank lines and accepts only unsigned base-10 safe-integer byte sizes and untrimmed-free paths/hashes. Acceptance criteria: `src/services/tts/engines/phonon/__tests__/manifest.test.ts` rejects extra tab columns, padded fields, empty/hex/scientific/unsafe sizes, and still passes the pinned manifest fixture.
+- S-28 (F-1, Common): `android-build-workers.test.js` isolates ambient host worker env vars when testing `run-release-container.sh` defaults, and `.gitattributes` enforces LF line endings for `*.sh` scripts across platforms. Acceptance criteria: `scripts/__tests__/android-build-workers.test.js` passes even when runner env vars such as `GRADLE_MAX_WORKERS=10` and `RELEASE_CONTAINER_MAX_CPUS=10` are exported.
 
 ## Tasks and Bugs
 
@@ -59,6 +60,7 @@
 - B-16 (S-24, P2, blocks QA-24): `isLocalHost` in `src/utils/network.ts:22-35` uses prefix matching (`10.`, `127.`, `192.168.`, `172.16-31.`) so public domains like `http://10.example.com` are treated as local/LAN and IPv6 loopback `http://[::1]:8080` is rejected (#207, fixed in PR #215).
 - B-17 (S-25, P3, blocks QA-25): `seedServerType` in `src/utils/serverTypes.ts:56` matches `.endsWith('api.openai.com')` without a label boundary or lowercasing, misclassifying hosts like `notapi.openai.com` as `OpenAI` (#208, fixed in PR #216).
 - B-18 (S-26, P2, blocks QA-26): `parseManifest` in `src/services/tts/engines/phonon/manifest.ts:13-27` strips leading/trailing tabs via `raw.trim()` before splitting and uses `Number(sizeStr)`, accepting extra tab columns, padded fields, and empty/hex/scientific/non-safe-integer sizes (#209).
+- B-20 (S-28, P0, blocks QA-28): `scripts/__tests__/android-build-workers.test.js:69-88` forwards ambient `process.env` worker/container overrides into `run-release-container.sh` default tests, breaking CI whenever runners export host worker env vars, and missing `.gitattributes` `*.sh text eol=lf` breaks Windows checkouts (#220).
 
 ## Test Cases
 
@@ -87,6 +89,7 @@
 - QA-24 (S-24, bug regression): `src/utils/__tests__/network.test.ts` — verifies `isLocalHost` accepts `localhost`, valid RFC-1918/loopback IPv4, and IPv6 loopback while rejecting prefix-spoofed public domains and invalid IPv4 octets.
 - QA-25 (S-25, bug regression): `src/utils/__tests__/serverTypes.test.ts` — verifies `seedServerType` matches only exact `api.openai.com` and `.api.openai.com` subdomains case-insensitively and covers `toServerType` and `SERVER_TYPE_DROPDOWN_OPTIONS`.
 - QA-26 (S-26, bug regression): `src/services/tts/engines/phonon/__tests__/manifest.test.ts` — verifies `parseManifest` rejects leading/trailing tabs, padded paths/hashes, and empty/whitespace/hex/scientific/signed/unsafe sizes while passing the pinned CoreML manifest fixture.
+- QA-28 (S-28, bug regression): `scripts/__tests__/android-build-workers.test.js` — verifies `run-release-container.sh` default and over-cap checks pass when ambient host worker env vars (`GRADLE_MAX_WORKERS=10`, `ANDROID_NDK_MAX_JOBS=10`, `RELEASE_CONTAINER_MAX_CPUS=10`, etc.) are set, and `.gitattributes` pins `*.sh` to LF.
 
 ## Runs
 
@@ -124,3 +127,9 @@
 | QA-24 | 7/30 failed (prefix-spoof domains accepted, IPv6 loopback rejected) | pass | #207 / PR #215 |
 | QA-25 | 3/26 failed (suffix-spoofed hosts misclassified as OpenAI) | pass | #208 / PR #216 |
 | QA-26 | 12/27 failed (extra tab columns, padded fields, non-decimal sizes accepted) | pass | #209 |
+
+### Run 2026-12-17-03-49-8799
+
+| Case | Before | After | Work item |
+|---|---|---|---|
+| QA-28 | 1/4 failed (host worker env vars broke default assertions; CRLF on Windows) | pass | #220 |

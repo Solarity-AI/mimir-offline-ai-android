@@ -16,6 +16,25 @@ const BASH =
       : 'bash'
     : 'bash';
 
+const CONTAINER_ENV_KEYS = [
+  'RELEASE_CONTAINER_MAX_CPUS',
+  'RELEASE_CONTAINER_MEMORY',
+  'RELEASE_CONTAINER_PIDS_LIMIT',
+  'GRADLE_MAX_WORKERS',
+  'ANDROID_NDK_MAX_JOBS',
+  'ANDROID_NDK_LINK_JOBS',
+  'CMAKE_BUILD_PARALLEL_LEVEL',
+  'DOCKER_BIN',
+];
+
+const cleanContainerEnv = (baseEnv, overrides = {}) => {
+  const env = {...baseEnv};
+  for (const key of CONTAINER_ENV_KEYS) {
+    delete env[key];
+  }
+  return {...env, ...overrides};
+};
+
 describe('Android build worker and container processor caps', () => {
   it('sets bounded Gradle and native build worker defaults in android/gradle.properties', () => {
     const props = read('android/gradle.properties');
@@ -71,7 +90,7 @@ describe('Android build worker and container processor caps', () => {
       [scriptPath, '--dry-run', '--name', 'release-runner', 'ubuntu:22.04'],
       {
         encoding: 'utf8',
-        env: {...process.env, DOCKER_BIN: '/usr/bin/docker'},
+        env: cleanContainerEnv(process.env, {DOCKER_BIN: '/usr/bin/docker'}),
       },
     );
     expect(ok.status).toBe(0);
@@ -84,9 +103,59 @@ describe('Android build worker and container processor caps', () => {
     const refused = spawnSync(
       BASH,
       [scriptPath, '--dry-run', '--cpus', '6', 'ubuntu:22.04'],
-      {encoding: 'utf8'},
+      {
+        encoding: 'utf8',
+        env: cleanContainerEnv(process.env, {DOCKER_BIN: '/usr/bin/docker'}),
+      },
     );
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toMatch(/exceeds|cap|limit/i);
+  });
+
+  it('ignores ambient host worker env vars when testing release container defaults', () => {
+    const scriptPath = path.join(
+      ROOT,
+      'scripts',
+      'ci',
+      'run-release-container.sh',
+    );
+    const pollutedEnv = {
+      ...process.env,
+      GRADLE_MAX_WORKERS: '10',
+      ANDROID_NDK_MAX_JOBS: '10',
+      ANDROID_NDK_LINK_JOBS: '10',
+      CMAKE_BUILD_PARALLEL_LEVEL: '10',
+      RELEASE_CONTAINER_MAX_CPUS: '10',
+      RELEASE_CONTAINER_MEMORY: '32g',
+      RELEASE_CONTAINER_PIDS_LIMIT: '4096',
+    };
+    const isolated = cleanContainerEnv(pollutedEnv, {
+      DOCKER_BIN: '/usr/bin/docker',
+    });
+
+    const ok = spawnSync(
+      BASH,
+      [scriptPath, '--dry-run', '--name', 'release-runner', 'ubuntu:22.04'],
+      {encoding: 'utf8', env: isolated},
+    );
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toMatch(/--cpus 3\b/);
+    expect(ok.stdout).toMatch(/--memory 8g\b/);
+    expect(ok.stdout).toMatch(/--pids-limit 1024\b/);
+    expect(ok.stdout).toContain('CMAKE_BUILD_PARALLEL_LEVEL=2');
+    expect(ok.stdout).toContain('GRADLE_MAX_WORKERS=3');
+
+    const refused = spawnSync(
+      BASH,
+      [scriptPath, '--dry-run', '--cpus', '6', 'ubuntu:22.04'],
+      {encoding: 'utf8', env: isolated},
+    );
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toMatch(/exceeds|cap|limit/i);
+  });
+
+  it('pins shell scripts to LF line endings in .gitattributes', () => {
+    const gitattributes = read('.gitattributes');
+    expect(gitattributes).toMatch(/^\*\.sh\s+text\s+eol=lf$/m);
   });
 });
