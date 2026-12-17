@@ -134,10 +134,26 @@ describe('SearchProviderStore', () => {
       expect(store.resultCount).toBe(4);
     });
 
-    it('records consent', async () => {
+    it('ignores non-finite result counts instead of persisting NaN', async () => {
+      const store = await newStore();
+      store.setResultCount(4);
+      for (const bad of [
+        NaN,
+        Infinity,
+        -Infinity,
+        'bad' as unknown as number,
+      ]) {
+        store.setResultCount(bad);
+        expect(store.resultCount).toBe(4);
+      }
+    });
+
+    it('records consent and rejects non-boolean truthy values', async () => {
       const store = await newStore();
       store.setConsent(true);
       expect(store.hasConsentedToSearch).toBe(true);
+      store.setConsent('false' as unknown as boolean);
+      expect(store.hasConsentedToSearch).toBe(false);
     });
   });
 

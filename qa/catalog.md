@@ -33,6 +33,7 @@
 - S-26 (F-1, Common): Phonon `parseManifest` preserves tab delimiters on non-blank lines and accepts only unsigned base-10 safe-integer byte sizes and untrimmed-free paths/hashes. Acceptance criteria: `src/services/tts/engines/phonon/__tests__/manifest.test.ts` rejects extra tab columns, padded fields, empty/hex/scientific/unsafe sizes, and still passes the pinned manifest fixture.
 - S-28 (F-1, Common): `android-build-workers.test.js` isolates ambient host worker env vars when testing `run-release-container.sh` defaults, and `.gitattributes` enforces LF line endings for `*.sh` scripts across platforms. Acceptance criteria: `scripts/__tests__/android-build-workers.test.js` passes even when runner env vars such as `GRADLE_MAX_WORKERS=10` and `RELEASE_CONTAINER_MAX_CPUS=10` are exported.
 - S-29 (F-1, Common): `formatBytes` and `formatNumber` in `src/utils/formatters.ts` format byte counts and scaled numbers safely without `undefined` units, `NaN` suffixes, or stripped integer zeros. Acceptance criteria: `src/utils/__tests__/formatters.test.ts` covers sub-byte, negative, non-finite, huge, and `fractionDigits=0` inputs.
+- S-30 (F-1, Common): Store numeric and boolean setters (`SearchProviderStore.setResultCount`, `SearchProviderStore.setConsent`, `ASRStore.acceptCaptureMemory`, `ASRStore.pushInputLevel`) reject non-finite or invalid runtime values instead of persisting corrupted state. Acceptance criteria: `SearchProviderStore.test.ts` and `ASRStore.test.ts` pass regression tests for `NaN`, `Infinity`, `-Infinity`, negative memory budgets, and non-boolean consent.
 
 ## Tasks and Bugs
 
@@ -63,6 +64,7 @@
 - B-18 (S-26, P2, blocks QA-26): `parseManifest` in `src/services/tts/engines/phonon/manifest.ts:13-27` strips leading/trailing tabs via `raw.trim()` before splitting and uses `Number(sizeStr)`, accepting extra tab columns, padded fields, and empty/hex/scientific/non-safe-integer sizes (#209).
 - B-20 (S-28, P0, blocks QA-28): `scripts/__tests__/android-build-workers.test.js:69-88` forwards ambient `process.env` worker/container overrides into `run-release-container.sh` default tests, breaking CI whenever runners export host worker env vars, and missing `.gitattributes` `*.sh text eol=lf` breaks Windows checkouts (#220).
 - B-21 (S-29, P2, blocks QA-29): `formatBytes` in `src/utils/formatters.ts:16-41` renders `undefined` units for sub-byte, non-finite, or huge byte counts, and `formatNumber` in `src/utils/formatters.ts:43-69` returns `NaNb`/`Infinityb` and strips trailing integer zeros when `fractionDigits` is `0` (#212; UI sibling in `UsageStats.tsx` tracked in #222).
+- B-22 (S-30, P2, blocks QA-30): `SearchProviderStore.setResultCount` in `src/store/SearchProviderStore.ts:136-144` persists `NaN` on non-finite input, `setConsent` accepts non-boolean truthy values, and sibling setters `ASRStore.acceptCaptureMemory` and `ASRStore.pushInputLevel` in `src/store/ASRStore.ts:139-141,396-402` store non-finite or negative values (#211).
 
 ## Test Cases
 
@@ -93,6 +95,7 @@
 - QA-26 (S-26, bug regression): `src/services/tts/engines/phonon/__tests__/manifest.test.ts` — verifies `parseManifest` rejects leading/trailing tabs, padded paths/hashes, and empty/whitespace/hex/scientific/signed/unsafe sizes while passing the pinned CoreML manifest fixture.
 - QA-28 (S-28, bug regression): `scripts/__tests__/android-build-workers.test.js` — verifies `run-release-container.sh` default and over-cap checks pass when ambient host worker env vars (`GRADLE_MAX_WORKERS=10`, `ANDROID_NDK_MAX_JOBS=10`, `RELEASE_CONTAINER_MAX_CPUS=10`, etc.) are set, and `.gitattributes` pins `*.sh` to LF.
 - QA-29 (S-29, bug regression): `src/utils/__tests__/formatters.test.ts` — verifies `formatBytes` and `formatNumber` handle sub-byte, negative, non-finite, huge, and `fractionDigits=0` values cleanly.
+- QA-30 (S-30, bug regression): `src/store/__tests__/SearchProviderStore.test.ts` and `src/store/__tests__/ASRStore.test.ts` — verify `setResultCount`, `setConsent`, `acceptCaptureMemory`, and `pushInputLevel` ignore non-finite, negative, or non-boolean runtime inputs.
 
 ## Runs
 
@@ -136,4 +139,5 @@
 | Case | Before | After | Work item |
 |---|---|---|---|
 | QA-28 | 1/4 failed (host worker env vars broke default assertions; CRLF on Windows) | pass | #220 / PR #221 |
-| QA-29 | 5/15 failed (`undefined` units in `formatBytes`, `NaNb` and `10k->1k` in `formatNumber`) | pass | #212 |
+| QA-29 | 5/15 failed (`undefined` units in `formatBytes`, `NaNb` and `10k->1k` in `formatNumber`) | pass | #212 / PR #223 |
+| QA-30 | 4/92 failed (`NaN` persisted in `setResultCount`, non-boolean `setConsent`, non-finite/negative values in `ASRStore`) | pass | #211 |
