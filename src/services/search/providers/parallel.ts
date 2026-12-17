@@ -1,16 +1,5 @@
 import type {SearchProvider, SearchHit, SearchOptions} from '../types';
-import {fetchJson, requireKey} from './http';
-
-interface ParallelExcerpt {
-  title?: string;
-  url?: string;
-  excerpts?: string[];
-  published_date?: string;
-}
-
-interface ParallelResponse {
-  results?: ParallelExcerpt[];
-}
+import {asString, asStringArray, fetchJson, isRecord, requireKey} from './http';
 
 /**
  * Ships gated (SearchProviderStore `selectable: false`) — listed but not
@@ -27,7 +16,7 @@ export class ParallelProvider implements SearchProvider {
     signal?: AbortSignal,
   ): Promise<SearchHit[]> {
     const key = requireKey(this.getKey(), 'Parallel');
-    const data = await fetchJson<ParallelResponse | null>(
+    const data = await fetchJson<unknown>(
       'https://api.parallel.ai/v1/search',
       {
         method: 'POST',
@@ -40,15 +29,18 @@ export class ParallelProvider implements SearchProvider {
       },
       {retryOn429: true},
     );
-    const results = data?.results;
+    const results = isRecord(data) ? data.results : undefined;
     if (!Array.isArray(results)) {
       throw new Error('unexpected response');
     }
-    return results.map(r => ({
-      title: r.title ?? '',
-      url: r.url ?? '',
-      snippet: (r.excerpts ?? []).join(' '),
-      ...(r.published_date ? {publishedAt: r.published_date} : {}),
-    }));
+    return results.filter(isRecord).map(r => {
+      const publishedDate = asString(r.published_date);
+      return {
+        title: asString(r.title),
+        url: asString(r.url),
+        snippet: asStringArray(r.excerpts).join(' '),
+        ...(publishedDate ? {publishedAt: publishedDate} : {}),
+      };
+    });
   }
 }

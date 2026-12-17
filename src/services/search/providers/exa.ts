@@ -4,27 +4,15 @@ import type {
   SearchOptions,
   PageContent,
 } from '../types';
-import {fetchJson, requireKey} from './http';
-
-interface ExaResult {
-  title?: string;
-  url?: string;
-  highlights?: string[];
-  summary?: string;
-  text?: string;
-  publishedDate?: string;
-}
-
-interface ExaResponse {
-  results?: ExaResult[];
-}
+import {asString, asStringArray, fetchJson, isRecord, requireKey} from './http';
 
 /** Pick Exa's smallest faithful body field: highlights → summary → text. */
-const exaSnippet = (r: ExaResult): string => {
-  if (r.highlights && r.highlights.length > 0) {
-    return r.highlights.join(' ');
+const exaSnippet = (r: Record<string, unknown>): string => {
+  const highlights = asStringArray(r.highlights);
+  if (highlights.length > 0) {
+    return highlights.join(' ');
   }
-  return r.summary ?? r.text ?? '';
+  return typeof r.summary === 'string' ? r.summary : asString(r.text);
 };
 
 export class ExaProvider implements SearchProvider {
@@ -38,7 +26,7 @@ export class ExaProvider implements SearchProvider {
     signal?: AbortSignal,
   ): Promise<SearchHit[]> {
     const key = requireKey(this.getKey(), 'Exa');
-    const data = await fetchJson<ExaResponse | null>(
+    const data = await fetchJson<unknown>(
       'https://api.exa.ai/search',
       {
         method: 'POST',
@@ -52,38 +40,39 @@ export class ExaProvider implements SearchProvider {
       },
       {retryOn429: true},
     );
-    const results = data?.results;
+    const results = isRecord(data) ? data.results : undefined;
     if (!Array.isArray(results)) {
       throw new Error('unexpected response');
     }
-    return results.map(r => ({
-      title: r.title ?? '',
-      url: r.url ?? '',
-      snippet: exaSnippet(r),
-      ...(r.publishedDate ? {publishedAt: r.publishedDate} : {}),
-    }));
+    return results.filter(isRecord).map(r => {
+      const publishedDate = asString(r.publishedDate);
+      return {
+        title: asString(r.title),
+        url: asString(r.url),
+        snippet: exaSnippet(r),
+        ...(publishedDate ? {publishedAt: publishedDate} : {}),
+      };
+    });
   }
 
   async read(url: string, signal?: AbortSignal): Promise<PageContent> {
     const key = requireKey(this.getKey(), 'Exa');
-    const data = await fetchJson<ExaResponse | null>(
-      'https://api.exa.ai/contents',
-      {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'x-api-key': key},
-        body: JSON.stringify({urls: [url], text: true}),
-        signal,
-      },
-    );
-    const results = data?.results;
+    const data = await fetchJson<unknown>('https://api.exa.ai/contents', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'x-api-key': key},
+      body: JSON.stringify({urls: [url], text: true}),
+      signal,
+    });
+    const results = isRecord(data) ? data.results : undefined;
     if (!Array.isArray(results)) {
       throw new Error('unexpected response');
     }
-    const first = results[0];
+    const first = isRecord(results[0]) ? results[0] : undefined;
+    const title = asString(first?.title);
     return {
       url,
-      ...(first?.title ? {title: first.title} : {}),
-      text: first?.text ?? '',
+      ...(title ? {title} : {}),
+      text: asString(first?.text),
     };
   }
 }

@@ -7,6 +7,17 @@ const DEFAULT_TIMEOUT_MS = 12000;
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export const asString = (value: unknown): string =>
+  typeof value === 'string' ? value : '';
+
+export const asStringArray = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+
 export const requireKey = (key: string, providerLabel: string): string => {
   if (!key || key.trim().length === 0) {
     throw new Error(`${providerLabel} key not set`);
