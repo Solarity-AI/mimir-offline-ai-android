@@ -137,6 +137,13 @@ export class ASRStore {
   }
 
   acceptCaptureMemory(neededBytes: number): void {
+    if (
+      typeof neededBytes !== 'number' ||
+      !Number.isFinite(neededBytes) ||
+      neededBytes < 0
+    ) {
+      return;
+    }
     this.acceptedCaptureBytes = neededBytes;
   }
 
@@ -394,6 +401,9 @@ export class ASRStore {
   }
 
   pushInputLevel(level: number): void {
+    if (typeof level !== 'number' || !Number.isFinite(level)) {
+      return;
+    }
     const levels = this.inputLevels.concat(level);
     this.inputLevels =
       levels.length > ASR_LEVEL_HISTORY

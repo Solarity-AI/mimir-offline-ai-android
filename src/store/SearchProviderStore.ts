@@ -134,6 +134,9 @@ class SearchProviderStore {
   }
 
   setResultCount(count: number) {
+    if (typeof count !== 'number' || !Number.isFinite(count)) {
+      return;
+    }
     const clamped = Math.min(
       MAX_RESULT_COUNT,
       Math.max(MIN_RESULT_COUNT, Math.round(count)),
@@ -145,7 +148,7 @@ class SearchProviderStore {
 
   setConsent(consented: boolean) {
     runInAction(() => {
-      this.hasConsentedToSearch = consented;
+      this.hasConsentedToSearch = consented === true;
     });
     resetSearchCache();
   }
