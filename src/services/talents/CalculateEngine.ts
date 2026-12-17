@@ -2,15 +2,30 @@ import {Parser} from 'expr-eval';
 
 import {TalentEngine, TalentResult, ToolDefinition} from './types';
 
+const MAX_EXPRESSION_LENGTH = 2000;
+
 export class CalculateEngine implements TalentEngine {
   readonly name = 'calculate';
   // allowMemberAccess: false blocks the `(0).constructor.constructor("…")()`
   // sandbox-escape on RN runtimes where Hermes is disabled and a JIT lives
-  // behind the Function constructor. Math operators and the standard
-  // library still resolve through expr-eval's evaluator without member
-  // access, so this only removes a privilege the model never legitimately
-  // needs.
-  private parser = new Parser({allowMemberAccess: false});
+  // behind the Function constructor. Disabling fndef/assignment/concatenate
+  // also blocks recursive-function ANRs and exponential string-doubling OOMs.
+  private parser: Parser;
+
+  constructor() {
+    this.parser = new Parser({
+      allowMemberAccess: false,
+      operators: {
+        fndef: false,
+        assignment: false,
+        concatenate: false,
+      },
+    });
+    // Support lowercase pi/e alongside expr-eval's built-in PI/E to match
+    // the tool definition examples (e.g. "sin(pi/2)").
+    this.parser.consts.pi = Math.PI;
+    this.parser.consts.e = Math.E;
+  }
 
   async execute(args: Record<string, any>): Promise<TalentResult> {
     const expression =
@@ -21,6 +36,13 @@ export class CalculateEngine implements TalentEngine {
         summary: 'calculate: missing or empty "expression" argument',
         errorMessage:
           'expression argument is required and must be a non-empty string',
+      };
+    }
+    if (expression.length > MAX_EXPRESSION_LENGTH) {
+      return {
+        type: 'error',
+        summary: 'calculate: expression exceeds maximum length',
+        errorMessage: `expression is too long (maximum ${MAX_EXPRESSION_LENGTH} characters)`,
       };
     }
 
