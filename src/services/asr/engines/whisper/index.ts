@@ -133,8 +133,10 @@ export class WhisperAsrEngine implements AsrEngine {
           if (!onProgress) {
             return;
           }
-          const contentLength = res.contentLength || manifest.estimatedBytes;
-          onProgress(Math.min(1, res.bytesWritten / contentLength));
+          const contentLength =
+            res.contentLength > 0 ? res.contentLength : manifest.estimatedBytes;
+          const bytesWritten = Math.max(0, res.bytesWritten || 0);
+          onProgress(Math.min(1, bytesWritten / contentLength));
         },
       }).promise;
 

@@ -312,6 +312,22 @@ describe('WhisperAsrEngine', () => {
 
       expect(onProgress.mock.calls.map(c => c[0])).toEqual([0.5, 1, 1]);
     });
+
+    it('falls back to estimatedBytes when RNFS reports contentLength -1', async () => {
+      mockExists.mockResolvedValue(false);
+      const onProgress = jest.fn();
+      mockDownloadFile.mockImplementation(({progress}) => {
+        progress({bytesWritten: 500, contentLength: -1});
+        return {promise: Promise.resolve({statusCode: 200})};
+      });
+
+      await engine.downloadModel('small', onProgress);
+
+      const reported = onProgress.mock.calls.map(c => c[0]);
+      expect(reported.length).toBeGreaterThan(0);
+      expect(Math.min(...reported)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...reported)).toBeLessThanOrEqual(1);
+    });
   });
 
   describe('reclaimLegacySpace', () => {

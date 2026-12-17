@@ -21,6 +21,8 @@ import type {Engine, EngineId} from './types';
 class TTSRuntime {
   /** id of the engine currently loaded in native land, null if released. */
   private activeEngineId: EngineId | null = null;
+  /** id of the engine currently executing loadInto(), null when idle. */
+  private loadingEngineId: EngineId | null = null;
   private stale = false;
   /** FIFO chain of pending operations — guarantees no concurrent swaps. */
   private opMutex: Promise<unknown> = Promise.resolve();
@@ -44,11 +46,16 @@ class TTSRuntime {
         if (this.activeEngineId !== null) {
           await this.releaseInternal();
         }
-        await engine.loadInto();
+        this.stale = false;
+        this.loadingEngineId = engine.id;
+        try {
+          await engine.loadInto();
+        } finally {
+          this.loadingEngineId = null;
+        }
         runInAction(() => {
           this.activeEngineId = engine.id;
         });
-        this.stale = false;
       }
       return fn();
     });
@@ -93,7 +100,7 @@ class TTSRuntime {
    * hangs its finalize.
    */
   invalidate(engineId: EngineId): void {
-    if (engineId === this.activeEngineId) {
+    if (engineId === this.activeEngineId || engineId === this.loadingEngineId) {
       this.stale = true;
     }
   }
@@ -112,6 +119,7 @@ class TTSRuntime {
     runInAction(() => {
       this.activeEngineId = null;
     });
+    this.loadingEngineId = null;
     this.stale = false;
     this.opMutex = Promise.resolve();
   }
@@ -132,6 +140,7 @@ class TTSRuntime {
     runInAction(() => {
       this.activeEngineId = null;
     });
+    this.loadingEngineId = null;
     this.stale = false;
   }
 

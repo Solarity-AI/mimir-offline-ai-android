@@ -3180,4 +3180,68 @@ describe('TTSStore', () => {
       expect(released).toBe(true);
     });
   });
+
+  describe('post-stop release re-checks current state', () => {
+    it('does not release ttsRuntime when auto-speak is re-enabled before stop finishes', async () => {
+      const store = await makeStore();
+      store.setCurrentVoice(SYSTEM_VOICE);
+      store.setAutoSpeak(true);
+      const releaseSpy = jest
+        .spyOn(ttsRuntime, 'release')
+        .mockResolvedValue(undefined);
+      let finishStop!: () => void;
+      mockSystemStop.mockReturnValueOnce(
+        new Promise<void>(resolve => (finishStop = resolve)),
+      );
+
+      store.setAutoSpeak(false);
+      store.setAutoSpeak(true);
+      finishStop();
+      await flush();
+
+      expect(releaseSpy).not.toHaveBeenCalled();
+      releaseSpy.mockRestore();
+    });
+
+    it('does not release ttsRuntime when userTTSOverride flips back true before stop finishes', async () => {
+      const store = await makeStore();
+      store.setCurrentVoice(SYSTEM_VOICE);
+      const releaseSpy = jest
+        .spyOn(ttsRuntime, 'release')
+        .mockResolvedValue(undefined);
+      let finishStop!: () => void;
+      mockSystemStop.mockReturnValueOnce(
+        new Promise<void>(resolve => (finishStop = resolve)),
+      );
+
+      store.setUserTTSOverride(false);
+      store.setUserTTSOverride(true);
+      finishStop();
+      await flush();
+
+      expect(releaseSpy).not.toHaveBeenCalled();
+      releaseSpy.mockRestore();
+    });
+
+    it('does not release ttsRuntime when app returns to foreground before background stop finishes', async () => {
+      const store = await makeStore();
+      store.setCurrentVoice(SYSTEM_VOICE);
+      const releaseSpy = jest
+        .spyOn(ttsRuntime, 'release')
+        .mockResolvedValue(undefined);
+      let finishStop!: () => void;
+      mockSystemStop.mockReturnValueOnce(
+        new Promise<void>(resolve => (finishStop = resolve)),
+      );
+
+      const handler = appStateHandlers[appStateHandlers.length - 1];
+      handler('background');
+      handler('active');
+      finishStop();
+      await flush();
+
+      expect(releaseSpy).not.toHaveBeenCalled();
+      releaseSpy.mockRestore();
+    });
+  });
 });

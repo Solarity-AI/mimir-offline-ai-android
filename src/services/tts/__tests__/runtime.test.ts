@@ -209,6 +209,25 @@ describe('ttsRuntime', () => {
       expect(releaseMock).toHaveBeenCalledTimes(1);
       expect(supertonic.loadInto).toHaveBeenCalledTimes(2);
     });
+
+    it('reloads on next acquire when invalidated while loadInto is in flight', async () => {
+      const supertonic = makeEngine('supertonic');
+      let finishLoad!: () => void;
+      (supertonic.loadInto as jest.Mock).mockImplementationOnce(
+        () => new Promise<void>(resolve => (finishLoad = resolve)),
+      );
+
+      const first = ttsRuntime.acquire(supertonic, async () => undefined);
+      await Promise.resolve();
+      ttsRuntime.invalidate('supertonic');
+      finishLoad();
+      await first;
+
+      await ttsRuntime.acquire(supertonic, async () => undefined);
+
+      expect(releaseMock).toHaveBeenCalledTimes(1);
+      expect(supertonic.loadInto).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('stop()', () => {
