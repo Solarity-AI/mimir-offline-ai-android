@@ -51,6 +51,17 @@ jobs:
           # in .git/config; only the publish step gets one, as GH_TOKEN.
           persist-credentials: false
 
+      # React Native ships a prebuilt Hermes compiler only for Linux x86_64,
+      # macOS and Windows. On any other host the JS bundle task fails with
+      # "OS not recognized" after the whole native build, so stop here.
+      - name: Check the build host
+        run: |
+          HOST="$(uname -s):$(uname -m)"
+          case "$HOST" in
+            Linux:x86_64|Linux:amd64|Darwin:*) echo "Build host $HOST is supported." ;;
+            *) echo "::error::release runner is $HOST; React Native has no Hermes compiler for it. Register the pocketpal-release runner on a Linux x86_64 or macOS host."; exit 1 ;;
+          esac
+
       - name: Check the tag
         env:
           TAG: ${{ inputs.tag }}
@@ -96,6 +107,11 @@ jobs:
           APP_RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           APP_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          # Metro's transform workers need more than Node's default heap for
+          # large dependencies inside the memory-capped release container.
+          # A heap size the host already sets in NODE_OPTIONS comes later
+          # and wins.
+          export NODE_OPTIONS="--max-old-space-size=${RELEASE_NODE_HEAP_MB:-4096} ${NODE_OPTIONS:-}"
           export ANDROID_NDK_MAX_JOBS="${ANDROID_NDK_MAX_JOBS:-2}"
           export ANDROID_NDK_LINK_JOBS="${ANDROID_NDK_LINK_JOBS:-1}"
           export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$ANDROID_NDK_MAX_JOBS}"

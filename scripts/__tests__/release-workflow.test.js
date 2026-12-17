@@ -44,6 +44,38 @@ describe('release workflow', () => {
     );
   });
 
+  // #130: Metro ran out of V8 heap transforming a large dependency inside
+  // the 8g release container, failing the build after more than an hour.
+  it('gives the JS bundle step a larger Node heap', () => {
+    const build = release.slice(
+      release.indexOf('- name: Build the release APK'),
+      release.indexOf('- name: Remove the signing key'),
+    );
+    expect(build).toContain(
+      'export NODE_OPTIONS="--max-old-space-size=${RELEASE_NODE_HEAP_MB:-4096} ${NODE_OPTIONS:-}"',
+    );
+    expect(build.indexOf('NODE_OPTIONS')).toBeLessThan(
+      build.indexOf('./gradlew'),
+    );
+  });
+
+  // #130: React Native ships hermesc only for Linux x86_64, macOS and
+  // Windows; an arm64 Linux runner failed with "OS not recognized" after
+  // a 90-minute native build. The host check fails in seconds instead.
+  it('checks the build host before installing or writing the key', () => {
+    const check = release.indexOf('- name: Check the build host');
+    expect(check).toBeGreaterThan(-1);
+    const step = release.slice(
+      check,
+      release.indexOf('\n      - name:', check + 1),
+    );
+    expect(step).toMatch(/uname -s/);
+    expect(step).toMatch(/uname -m/);
+    expect(step).toMatch(/Linux:x86_64\|Linux:amd64\|Darwin:\*/);
+    expect(check).toBeLessThan(release.indexOf('yarn install'));
+    expect(check).toBeLessThan(release.indexOf('base64 --decode'));
+  });
+
   it('is the only workflow that uses the release runner or release secrets', () => {
     for (const name of workflowFiles().filter(n => n !== 'release.yml')) {
       const text = read(name);
