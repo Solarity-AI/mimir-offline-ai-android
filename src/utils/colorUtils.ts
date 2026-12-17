@@ -73,7 +73,7 @@ export const isLightColor = (color: string): boolean => {
   }
 
   const trimmed = color.trim();
-  const rgb = trimmed.startsWith('#') ? parseHex(trimmed) : parseRgb(trimmed);
+  const rgb = /^rgba?\(/i.test(trimmed) ? parseRgb(trimmed) : parseHex(trimmed);
   if (!rgb) {
     return true; // Default to light for unknown or invalid formats
   }

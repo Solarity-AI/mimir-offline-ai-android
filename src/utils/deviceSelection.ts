@@ -213,7 +213,8 @@ export function detectQuantizationType(filename: string): string | null {
   ];
 
   for (const pattern of quantPatterns) {
-    if (normalized.includes(pattern)) {
+    const tokenPattern = new RegExp(`(?:^|[^a-z0-9])${pattern}(?:$|[^a-z0-9])`);
+    if (tokenPattern.test(normalized)) {
       return pattern;
     }
   }
@@ -306,7 +307,7 @@ export function getDefaultDeviceConfig(): {
  */
 export async function isHexagonAvailable(): Promise<boolean> {
   const devices = await getAvailableDevices();
-  return devices.some(d => d.deviceName?.startsWith('HTP'));
+  return selectHexagonDevice(devices) !== undefined;
 }
 
 /**
