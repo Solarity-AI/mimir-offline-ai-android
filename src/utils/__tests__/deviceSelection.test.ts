@@ -158,6 +158,11 @@ describe('Hexagon device selection', () => {
       expect(detectQuantizationType('model-Q6_K.gguf')).toBe('q6_k');
       expect(detectQuantizationType('model-IQ4_NL.gguf')).toBe('iq4_nl');
       expect(detectQuantizationType('custom-model.gguf')).toBeNull();
+      expect(detectQuantizationType('Llama-3.2-3B-BF16-Q4_0.gguf')).toBe(
+        'q4_0',
+      );
+      expect(detectQuantizationType('model-BF16.gguf')).toBeNull();
+      expect(detectQuantizationType('model-F16.gguf')).toBe('f16');
     });
 
     it('validates OpenCL quantization on Android and allows all quantizations on iOS or CPU', () => {
@@ -219,6 +224,9 @@ describe('Hexagon device selection', () => {
     it('detects Hexagon and GPU availability from backend discovery', async () => {
       discover.mockResolvedValueOnce([device('HTP0')]);
       await expect(isHexagonAvailable()).resolves.toBe(true);
+
+      discover.mockResolvedValueOnce([device('HTP*')]);
+      await expect(isHexagonAvailable()).resolves.toBe(false);
 
       discover.mockResolvedValueOnce([device('CPU')]);
       await expect(isHexagonAvailable()).resolves.toBe(false);

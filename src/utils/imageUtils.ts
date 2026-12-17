@@ -112,19 +112,34 @@ export const downloadPalThumbnail = async (
 
     console.log('Downloading thumbnail:', imageUrl, 'to:', absolutePath);
 
-    // Download the image
-    const downloadResult = await RNFS.downloadFile({
-      fromUrl: imageUrl,
-      toFile: absolutePath,
-      background: false,
-      discretionary: false,
-      progressInterval: 1000,
-    }).promise;
+    // Download the image; unlink any partial/error file on failure so the
+    // local cache is never poisoned on retry.
+    const cleanupPartial = async () => {
+      try {
+        await RNFS.unlink(absolutePath);
+      } catch {
+        // Ignore cleanup errors if no partial file was written.
+      }
+    };
+    let downloadResult;
+    try {
+      downloadResult = await RNFS.downloadFile({
+        fromUrl: imageUrl,
+        toFile: absolutePath,
+        background: false,
+        discretionary: false,
+        progressInterval: 1000,
+      }).promise;
+    } catch (downloadError) {
+      await cleanupPartial();
+      throw downloadError;
+    }
 
     if (downloadResult.statusCode === 200) {
       console.log('Successfully downloaded thumbnail:', absolutePath);
       return filename; // Return filename for storage
     } else {
+      await cleanupPartial();
       throw new Error(
         `Download failed with status: ${downloadResult.statusCode}`,
       );

@@ -19,7 +19,19 @@ export const openAtPressPoint = (
     open({nativeEvent: {pageX, pageY}});
     return;
   }
-  view?.measure((_x, _y, width, height, viewX, viewY) =>
-    open({nativeEvent: {pageX: viewX + width / 2, pageY: viewY + height / 2}}),
-  );
+  view?.measure((_x, _y, width, height, viewX, viewY) => {
+    const w = finiteNumber(width);
+    const h = finiteNumber(height);
+    const vx = finiteNumber(viewX);
+    const vy = finiteNumber(viewY);
+    if (
+      w === undefined ||
+      h === undefined ||
+      vx === undefined ||
+      vy === undefined
+    ) {
+      return;
+    }
+    open({nativeEvent: {pageX: vx + w / 2, pageY: vy + h / 2}});
+  });
 };

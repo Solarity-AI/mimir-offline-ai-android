@@ -63,12 +63,24 @@ export function isPalFree(pal: PalsHubPal): boolean {
  * Filter labels for the UI
  */
 export const PAL_FILTER_LABELS = {
-  all: l10n[uiStore.language].palsScreen.filters.all,
-  'my-pals': l10n[uiStore.language].palsScreen.filters.myPals,
-  local: l10n[uiStore.language].palsScreen.filters.local,
-  video: l10n[uiStore.language].palsScreen.filters.video,
-  free: l10n[uiStore.language].palsScreen.filters.free,
-  premium: l10n[uiStore.language].palsScreen.filters.premium,
+  get all(): string {
+    return l10n[uiStore.language].palsScreen.filters.all;
+  },
+  get 'my-pals'(): string {
+    return l10n[uiStore.language].palsScreen.filters.myPals;
+  },
+  get local(): string {
+    return l10n[uiStore.language].palsScreen.filters.local;
+  },
+  get video(): string {
+    return l10n[uiStore.language].palsScreen.filters.video;
+  },
+  get free(): string {
+    return l10n[uiStore.language].palsScreen.filters.free;
+  },
+  get premium(): string {
+    return l10n[uiStore.language].palsScreen.filters.premium;
+  },
 } as const;
 
 /**
@@ -108,11 +120,28 @@ export function shouldShowPalContent(pal: PalsHubPal): boolean {
  * Get sort options for pals
  */
 export const PAL_SORT_OPTIONS = [
-  {key: 'newest', label: l10n[uiStore.language].palsScreen.sortOptions.newest},
-  {key: 'oldest', label: l10n[uiStore.language].palsScreen.sortOptions.oldest},
-  {key: 'rating', label: l10n[uiStore.language].palsScreen.sortOptions.rating},
+  {
+    key: 'newest',
+    get label(): string {
+      return l10n[uiStore.language].palsScreen.sortOptions.newest;
+    },
+  },
+  {
+    key: 'oldest',
+    get label(): string {
+      return l10n[uiStore.language].palsScreen.sortOptions.oldest;
+    },
+  },
+  {
+    key: 'rating',
+    get label(): string {
+      return l10n[uiStore.language].palsScreen.sortOptions.rating;
+    },
+  },
   {
     key: 'popular',
-    label: l10n[uiStore.language].palsScreen.sortOptions.popular,
+    get label(): string {
+      return l10n[uiStore.language].palsScreen.sortOptions.popular;
+    },
   },
 ] as const;
