@@ -1,17 +1,5 @@
 import type {SearchProvider, SearchHit, SearchOptions} from '../types';
-import {fetchJson, requireKey} from './http';
-
-interface BraveResult {
-  title?: string;
-  url?: string;
-  description?: string;
-  page_age?: string;
-}
-
-interface BraveResponse {
-  type?: string;
-  web?: {results?: BraveResult[]};
-}
+import {asString, fetchJson, isRecord, requireKey} from './http';
 
 export class BraveProvider implements SearchProvider {
   readonly id = 'brave' as const;
@@ -27,7 +15,7 @@ export class BraveProvider implements SearchProvider {
     const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(
       query,
     )}&count=${opts.maxResults}`;
-    const data = await fetchJson<BraveResponse | null>(
+    const data = await fetchJson<unknown>(
       url,
       {
         method: 'GET',
@@ -39,14 +27,25 @@ export class BraveProvider implements SearchProvider {
       },
       {retryOn429: true},
     );
-    if (data?.type !== 'search') {
+    if (!isRecord(data) || data.type !== 'search') {
       throw new Error('unexpected response');
     }
-    return (data.web?.results ?? []).map(r => ({
-      title: r.title ?? '',
-      url: r.url ?? '',
-      snippet: r.description ?? '',
-      ...(r.page_age ? {publishedAt: r.page_age} : {}),
-    }));
+    const web = data.web;
+    if (web !== undefined && web !== null && !isRecord(web)) {
+      throw new Error('unexpected response');
+    }
+    const rawResults = isRecord(web) ? web.results : undefined;
+    if (rawResults !== undefined && !Array.isArray(rawResults)) {
+      throw new Error('unexpected response');
+    }
+    return (rawResults ?? []).filter(isRecord).map(r => {
+      const pageAge = asString(r.page_age);
+      return {
+        title: asString(r.title),
+        url: asString(r.url),
+        snippet: asString(r.description),
+        ...(pageAge ? {publishedAt: pageAge} : {}),
+      };
+    });
   }
 }

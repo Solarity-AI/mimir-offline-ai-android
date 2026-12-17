@@ -108,6 +108,35 @@ describe('YouProvider', () => {
     }
   });
 
+  it('skips non-object hits and guards non-array snippets or non-string fields', async () => {
+    (global.fetch as jest.Mock).mockReturnValue(
+      okJson({
+        results: {
+          web: [
+            null,
+            {
+              title: 42,
+              url: 'https://example.com/a',
+              description: '',
+              snippets: 'not-an-array',
+              page_age: 123,
+            },
+            {
+              title: 'B',
+              url: 'https://example.com/b',
+              snippets: [123, 'usable'],
+            },
+          ],
+        },
+      }),
+    );
+    const provider = new YouProvider(() => '');
+    await expect(provider.search('q', {maxResults: 3})).resolves.toEqual([
+      {title: '', url: 'https://example.com/a', snippet: ''},
+      {title: 'B', url: 'https://example.com/b', snippet: 'usable'},
+    ]);
+  });
+
   describe('429', () => {
     beforeEach(() => {
       jest.useFakeTimers();

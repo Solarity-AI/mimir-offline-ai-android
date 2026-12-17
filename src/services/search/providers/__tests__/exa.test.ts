@@ -83,13 +83,44 @@ describe('ExaProvider', () => {
 
   it('reads to empty text when the contents results are empty or textless', async () => {
     const provider = new ExaProvider(() => 'key');
-    for (const body of [{results: []}, {results: [{url: 'https://e.com/x'}]}]) {
+    for (const body of [
+      {results: []},
+      {results: [null]},
+      {results: [{url: 'https://e.com/x', title: 123, text: 456}]},
+    ]) {
       (global.fetch as jest.Mock).mockReturnValue(okJson(body));
       await expect(provider.read!('https://e.com/x')).resolves.toEqual({
         url: 'https://e.com/x',
         text: '',
       });
     }
+  });
+
+  it('skips non-object hits and guards non-array highlights or non-string fields', async () => {
+    (global.fetch as jest.Mock).mockReturnValue(
+      okJson({
+        results: [
+          null,
+          {
+            title: 99,
+            url: 'https://e.com/a',
+            highlights: 'not-an-array',
+            summary: 'fallback summary',
+            publishedDate: 2026,
+          },
+          {
+            title: 'B',
+            url: 'https://e.com/b',
+            highlights: ['ok', 42, 'also'],
+          },
+        ],
+      }),
+    );
+    const provider = new ExaProvider(() => 'key');
+    await expect(provider.search('q', {maxResults: 3})).resolves.toEqual([
+      {title: '', url: 'https://e.com/a', snippet: 'fallback summary'},
+      {title: 'B', url: 'https://e.com/b', snippet: 'ok also'},
+    ]);
   });
 
   it('throws when no key is set', async () => {
