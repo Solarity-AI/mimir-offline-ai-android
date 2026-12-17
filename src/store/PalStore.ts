@@ -158,8 +158,7 @@ class PalStore {
   deletePal = async (id: string): Promise<void> => {
     try {
       // Find the pal to get its thumbnail path before deletion
-      const palIndex = this.pals.findIndex(p => p.id === id);
-      const pal = palIndex !== -1 ? this.pals[palIndex] : null;
+      const pal = this.pals.find(p => p.id === id) ?? null;
 
       const success = await palRepository.deletePal(id);
       if (success) {
@@ -174,8 +173,9 @@ class PalStore {
         }
 
         runInAction(() => {
-          if (palIndex !== -1) {
-            this.pals.splice(palIndex, 1);
+          const currentIndex = this.pals.findIndex(p => p.id === id);
+          if (currentIndex !== -1) {
+            this.pals.splice(currentIndex, 1);
           }
         });
       }

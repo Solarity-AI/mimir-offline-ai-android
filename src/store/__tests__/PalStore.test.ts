@@ -460,6 +460,37 @@ describe('PalStore', () => {
 
         consoleSpy.mockRestore();
       });
+
+      it('removes only the deleted pals when concurrent deletions finish in shifted order', async () => {
+        const palA: Pal = {...mockPal, id: 'pal-a', name: 'Pal A'};
+        const palB: Pal = {...mockPal, id: 'pal-b', name: 'Pal B'};
+        const palC: Pal = {...mockPal, id: 'pal-c', name: 'Pal C'};
+        runInAction(() => {
+          palStore.pals = [palA, palB, palC];
+        });
+
+        let resolveA!: (ok: boolean) => void;
+        let resolveB!: (ok: boolean) => void;
+        (palRepository.deletePal as jest.Mock).mockImplementation(
+          (id: string) =>
+            new Promise<boolean>(resolve => {
+              if (id === 'pal-a') {
+                resolveA = resolve;
+              } else if (id === 'pal-b') {
+                resolveB = resolve;
+              }
+            }),
+        );
+
+        const pA = palStore.deletePal('pal-a');
+        const pB = palStore.deletePal('pal-b');
+        resolveA(true);
+        await pA;
+        resolveB(true);
+        await pB;
+
+        expect(palStore.pals.map(p => p.id)).toEqual(['pal-c']);
+      });
     });
   });
 
@@ -499,6 +530,19 @@ describe('PalStore', () => {
     it('should check if PalsHub pal is downloaded', () => {
       expect(palStore.isPalsHubPalDownloaded('ph-123')).toBe(true);
       expect(palStore.isPalsHubPalDownloaded('ph-456')).toBe(false);
+    });
+
+    it('exposes getPals, getPalById, getLocalPals, and getDownloadedPalsHubPals', () => {
+      expect(palStore.getPals()).toHaveLength(3);
+      expect(palStore.getPalById('video-pal')?.name).toBe('Video Pal');
+      expect(palStore.getPalById('missing')).toBeUndefined();
+      expect(palStore.getLocalPals().map(p => p.id)).toEqual([
+        mockPal.id,
+        'video-pal',
+      ]);
+      expect(palStore.getDownloadedPalsHubPals().map(p => p.id)).toEqual([
+        'palshub-pal',
+      ]);
     });
   });
 });
