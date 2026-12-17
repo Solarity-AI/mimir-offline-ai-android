@@ -39,6 +39,7 @@
 - S-33 (F-1, Common): Brave, Tavily, Exa, You, and Parallel search provider adapters validate response envelopes and result item shapes without crashing with raw `TypeError` on malformed payloads. Acceptance criteria: all 5 provider test suites reject malformed Brave envelopes and safely handle `null` items, non-array snippet lists, and non-string fields.
 - S-34 (F-1, Common): Remote API wire parsing in `src/api/` accepts spec-valid `data:` SSE lines without spaces, rejects non-object JSON payloads, prioritizes caller aborts over timeouts, detects `Server` headers case-insensitively, and guards malformed `/v1/models` and streaming chunk shapes. Acceptance criteria: all 6 `src/api/` test suites pass the 9 new regression checks.
 - S-35 (F-1, Common): Local API responses never leak raw `<think>` blocks into `message.content`, `LocalApiServerStore` rejects late events on failed listeners and stale Keychain writes/reads, `ServerStore` preserves `error` and `isLoading` across concurrent fetches, and `RouterStore` closes stale stream handles and isolates rapid foreground reads. Acceptance criteria: `wire.test.ts`, `LocalApiServerStore.test.ts`, `ServerStore.test.ts`, and `RouterStore.bounds.test.ts` pass all 7 new regression checks.
+- S-36 (F-1, Common): `LocalEmbedder` releases superseded native contexts on concurrent `release()` or overlapping `load()`, reloads when `candidateId` changes for the same model path, and L2-normalizes extreme-magnitude vectors without overflow/underflow. Acceptance criteria: `src/services/rag/__tests__/embed.test.ts` passes all 4 new regression checks.
 
 ## Tasks and Bugs
 
@@ -74,7 +75,8 @@
 - B-24 (S-32, P1, blocks QA-32): `withTimeout` in `src/services/search/providers/http.ts` clears timer/abort before `res.text()`, `readWithDefaultReader` double-encodes `%XX` URLs, `searchBudget` emits `'…'` or skips caps on `NaN`/`Infinity`, and `WebSearchEngine` shares Caller A's abort signal with Caller B (#226, fixed in PR #227).
 - B-25 (S-33, P2, blocks QA-33): Brave, Tavily, Exa, You, and Parallel search providers in `src/services/search/providers/{brave,tavily,exa,you,parallel}.ts` crash with raw `TypeError` or emit non-string fields on malformed envelopes, `null` array items, or non-array snippet/highlight/excerpt fields (#228, fixed in PR #229).
 - B-26 (S-34, P2, blocks QA-34): `src/api/{sseParser,http,openai}.ts`, `src/api/llamaServer/routerWire.ts`, and `src/api/servers/detect.ts` drop spaceless `data:` SSE lines, return non-object SSE primitives, misclassify caller aborts as timeouts, accept array router statuses/progress and non-finite exit codes, miss mixed-case `Server` headers, and throw `TypeError` on malformed `/v1/models` or `choices: [null]` SSE chunks (#230, fixed in PR #231).
-- B-27 (S-35, P1, blocks QA-35): `toCompletion` in `src/services/localApiServer/wire.ts:291` leaks raw `<think>` text when `content` is omitted, `LocalApiServerStore` in `src/store/LocalApiServerStore.ts` accepts late events on failed listeners and stale Keychain continuations, `ServerStore.fetchModelsForServer` overwrites `error` on overtaken failures and clears `isLoading` early, and `RouterStore` leaves stale stream handles open and mixes rapid foreground read counts (#232).
+- B-27 (S-35, P1, blocks QA-35): `toCompletion` in `src/services/localApiServer/wire.ts:291` leaks raw `<think>` text when `content` is omitted, `LocalApiServerStore` in `src/store/LocalApiServerStore.ts` accepts late events on failed listeners and stale Keychain continuations, `ServerStore.fetchModelsForServer` overwrites `error` on overtaken failures and clears `isLoading` early, and `RouterStore` leaves stale stream handles open and mixes rapid foreground read counts (#232, fixed in PR #233).
+- B-28 (S-36, P1, blocks QA-36): `LocalEmbedder` in `src/services/rag/embed.ts:78-93,134-199` leaks native embedding contexts (140–240 MB) when `release()` or another `load()` races `initContext()`, ignores `candidateId` changes on cache hits, and overflows `normalizeVector` on large/tiny finite magnitudes (#236).
 
 ## Test Cases
 
@@ -111,6 +113,7 @@
 - QA-33 (S-33, bug regression): `src/services/search/providers/__tests__/{brave,tavily,exa,you,parallel}.test.ts` — verify Brave envelope validation and non-object/non-array/non-string payload guards across all 5 adapters.
 - QA-34 (S-34, bug regression): `src/api/__tests__/{sseParser,http,fetchModelsWithHeaders,openai}.test.ts`, `src/api/llamaServer/__tests__/routerWire.test.ts`, and `src/api/servers/__tests__/detect.test.ts` — verify optional space after `data:`, object-only SSE parsing, abort-first precedence, router status/progress/exit-code guards, case-insensitive `Server` header detection, and malformed `/v1/models` / `choices: [null]` handling.
 - QA-35 (S-35, bug regression): `src/services/localApiServer/__tests__/wire.test.ts`, `src/store/__tests__/LocalApiServerStore.test.ts`, `src/store/__tests__/ServerStore.test.ts`, and `src/store/__tests__/RouterStore.bounds.test.ts` — verify reasoning-only `toCompletion` output, failed-listener and `keyEpoch` guards, overtaken error and concurrent `isLoading` tracking, and stale router stream/foreground read isolation.
+- QA-36 (S-36, bug regression): `src/services/rag/__tests__/embed.test.ts` — verifies `release()`-during-`load()`, overlapping `load()` calls, same-path `candidateId` change reload, and max-abs scaled `normalizeVector` on extreme and non-finite inputs.
 
 ## Runs
 
@@ -160,4 +163,5 @@
 | QA-32 | 6/115 failed (stalled/aborted body hangs, `%2B->%252B`, `NaN` ellipsis/cap bypass, shared abort interference) | pass | #226 / PR #227 |
 | QA-33 | 7/43 failed (malformed Brave envelope, `null` items, non-array highlights/excerpts/snippets, non-string fields) | pass | #228 / PR #229 |
 | QA-34 | 9/183 failed (spaceless `data:`, primitive SSE, abort-vs-timeout race, array status/progress & `NaN` exit code, mixed-case `Server`, malformed `/v1/models` & `choices:[null]`) | pass | #230 / PR #231 |
-| QA-35 | 7/251 failed (raw `<think>` leak, failed-listener 200 & zombie running, Keychain races, overtaken `error` & early `isLoading=false`, stale router handle & foreground cycle race) | pass | #232 |
+| QA-35 | 7/251 failed (raw `<think>` leak, failed-listener 200 & zombie running, Keychain races, overtaken `error` & early `isLoading=false`, stale router handle & foreground cycle race) | pass | #232 / PR #233 |
+| QA-36 | 4/10 failed (native context leak on concurrent release/load, stale `candidateId` cache hit, `normalizeVector` overflow/underflow) | pass | #236 |
