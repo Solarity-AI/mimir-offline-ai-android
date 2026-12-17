@@ -92,6 +92,11 @@ const validate = ({currentEntries, baselineEntries, output, bootstrap}) => {
   const add = (name, fields) =>
     fields.forEach(field => issues.push(`${name}: ${field}`));
 
+  if (!Array.isArray(currentEntries) || currentEntries.length === 0) {
+    add('current.perf', ['no scenarios measured']);
+    return issues;
+  }
+
   currentEntries.forEach(e => add(e.name, countFieldIssues(e, 'current.perf')));
 
   if (bootstrap || !output) {

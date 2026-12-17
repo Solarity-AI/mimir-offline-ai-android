@@ -603,5 +603,16 @@ describe('perf-gate', () => {
         'How to read this: [Reading the result](https://github.com/owner/repo/blob/abc123/docs/render-perf-tests.md#reading-the-result)',
       );
     });
+
+    it('fails with unrecognised-output when currentEntries is empty', () => {
+      const result = evaluate({
+        currentEntries: [],
+        output: null,
+        bootstrap: true,
+      });
+
+      expect(result.failed).toBe(true);
+      expect(result.states).toContain('unrecognised-output');
+    });
   });
 });

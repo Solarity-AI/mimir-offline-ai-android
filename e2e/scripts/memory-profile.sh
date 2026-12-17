@@ -29,6 +29,7 @@ MODEL=""
 SPEC="specs/memory-profile.spec.ts"
 
 usage() {
+  local exit_code="${1:-0}"
   cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
 
@@ -43,13 +44,14 @@ Examples:
   $(basename "$0") --platform ios
   $(basename "$0") --platform android --skip-build --baseline baselines/prev.json
 EOF
-  exit 0
+  exit "$exit_code"
 }
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --platform)
+      if [[ $# -lt 2 ]]; then echo "Error: --platform requires a value"; usage 2; fi
       PLATFORM="$2"
       shift 2
       ;;
@@ -58,26 +60,28 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --baseline)
+      if [[ $# -lt 2 ]]; then echo "Error: --baseline requires a value"; usage 2; fi
       BASELINE="$2"
       shift 2
       ;;
     --model)
+      if [[ $# -lt 2 ]]; then echo "Error: --model requires a value"; usage 2; fi
       MODEL="$2"
       shift 2
       ;;
     -h|--help)
-      usage
+      usage 0
       ;;
     *)
       echo "Unknown option: $1"
-      usage
+      usage 2
       ;;
   esac
 done
 
 if [[ -z "$PLATFORM" ]]; then
   echo "Error: --platform is required"
-  usage
+  usage 2
 fi
 
 if [[ "$PLATFORM" != "ios" && "$PLATFORM" != "android" ]]; then
