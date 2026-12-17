@@ -5,6 +5,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import {
   render as baseRender,
   fireEvent,
+  waitFor,
   act,
 } from '../../../../../../../jest/test-utils';
 import {
@@ -53,6 +54,7 @@ describe('ModelFileCard', () => {
     expect(getByTestId('model-file-card-test-model.gguf')).toBeDefined();
     expect(getByTestId('model-file-name-test-model.gguf')).toBeDefined();
     expect(getByText('500 MB')).toBeDefined();
+    expect(getByText(/Not verified with Mimir/)).toBeTruthy();
   });
 
   it('handles bookmark toggle when not bookmarked', async () => {
@@ -94,10 +96,16 @@ describe('ModelFileCard', () => {
     const {getByTestId} = render(
       <ModelFileCard
         modelFile={mockHFModel1.siblings[0]}
+        deviceMemoryBytes={12e9}
         hfModel={mockHFModel1}
       />,
     );
 
+    await waitFor(() =>
+      expect(
+        getByTestId('download-button').props.accessibilityState.disabled,
+      ).toBe(false),
+    );
     await act(async () => {
       fireEvent.press(getByTestId('download-button'));
     });

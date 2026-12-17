@@ -7,10 +7,22 @@
  */
 
 import {urls} from '../config';
+import {canFitInStorage, MAX_FILE_BYTES} from './modelStorage';
+import {VERIFIED_MODELS} from './verifiedModels';
 import type {HuggingFaceModel, ModelFile} from './types';
+
+export {
+  canFitInStorage,
+  requiredStorageBytes,
+  MAX_FILE_BYTES,
+} from './modelStorage';
+export {VERIFIED_MODELS} from './verifiedModels';
 
 /** 12 GB class phones report ~11.4–12.0 GB usable physical RAM (e.g. 11.65 GB on Galaxy S25 Ultra). */
 export const RAM_12GB_THRESHOLD_BYTES = 10 * 1e9;
+export const RAM_8GB_THRESHOLD_BYTES = 7e9;
+export const RAM_6GB_THRESHOLD_BYTES = 5e9;
+export const RAM_4GB_THRESHOLD_BYTES = 3e9;
 
 export type RecommendedModelTier = 'small' | 'medium' | 'large';
 
@@ -30,6 +42,28 @@ export interface RecommendedModelEntry {
   params: number;
   sha256: string;
   summary: string;
+}
+
+export interface VerifiedModelEntry extends RecommendedModelEntry {
+  sizeClass: RecommendedModelTier;
+  baseModel: string;
+  baseReleased: string;
+  license: string;
+  redistribution: 'allowed' | 'link-only';
+  uncensoredBy: string;
+  method: string;
+  verifiedOn: {
+    device: string;
+    date: string;
+    tokensPerSecond: number;
+    peakRssMb: number;
+  }[];
+  checkedOn: {emulatorRamGb: number}[];
+  refused: number;
+  refusedOf: number;
+  knowledge: number;
+  knowledgeOf: number;
+  nCtx?: number;
 }
 
 export const RECOMMENDED_DEFAULT_MODELS: readonly RecommendedModelEntry[] = [
@@ -104,29 +138,107 @@ export const is12GbClassDevice = (totalMemoryBytes?: number): boolean =>
   Number.isFinite(totalMemoryBytes) &&
   totalMemoryBytes >= RAM_12GB_THRESHOLD_BYTES;
 
+export function sizeClassForDevice(
+  bytes?: number,
+): keyof typeof MAX_FILE_BYTES | null {
+  if (
+    typeof bytes !== 'number' ||
+    !Number.isFinite(bytes) ||
+    bytes < RAM_4GB_THRESHOLD_BYTES
+  ) {
+    return null;
+  }
+  if (bytes < RAM_6GB_THRESHOLD_BYTES) return 'small-light';
+  if (bytes < RAM_8GB_THRESHOLD_BYTES) return 'small';
+  return bytes < RAM_12GB_THRESHOLD_BYTES ? 'medium' : 'large';
+}
+
+export function isTooLargeForDevice(
+  entry: VerifiedModelEntry,
+  totalRamBytes?: number,
+) {
+  const tier = sizeClassForDevice(totalRamBytes);
+  return (
+    !tier ||
+    entry.sizeBytes > MAX_FILE_BYTES[tier] ||
+    MAX_FILE_BYTES[entry.sizeClass] >
+      MAX_FILE_BYTES[tier === 'small-light' ? 'small' : tier]
+  );
+}
+
+export function isVerifiedModel(
+  repo: string,
+  filename: string,
+  sha256?: string,
+) {
+  return VERIFIED_MODELS.some(
+    entry =>
+      entry.hfRepo === repo &&
+      entry.hfFilename === filename &&
+      (sha256 === undefined || entry.sha256 === sha256),
+  );
+}
+
+export function getVerifiedModelsForDevice(
+  totalRamBytes?: number,
+  freeStorageBytes?: number,
+) {
+  const models = sizeClassForDevice(totalRamBytes) ? VERIFIED_MODELS : [];
+  const tiers: RecommendedModelTier[] = ['large', 'medium', 'small'];
+  const recommendedClass =
+    tiers.find(tier =>
+      models.some(
+        entry =>
+          entry.sizeClass === tier &&
+          !isTooLargeForDevice(entry, totalRamBytes) &&
+          canFitInStorage(entry.sizeBytes, freeStorageBytes),
+      ),
+    ) ?? null;
+  return {recommendedClass, models};
+}
+
 export const getRecommendedModelsForDevice = (
   totalMemoryBytes?: number,
-): readonly RecommendedModelEntry[] =>
-  is12GbClassDevice(totalMemoryBytes) ? RECOMMENDED_12GB_MODELS : [];
+  freeStorageBytes?: number,
+): readonly RecommendedModelEntry[] => {
+  const {models} = getVerifiedModelsForDevice(
+    totalMemoryBytes,
+    freeStorageBytes,
+  );
+  const list = VERIFIED_MODELS.length
+    ? models.filter(m => !isTooLargeForDevice(m, totalMemoryBytes))
+    : is12GbClassDevice(totalMemoryBytes)
+      ? RECOMMENDED_12GB_MODELS
+      : [];
+  return freeStorageBytes === undefined
+    ? list
+    : list.filter(m => canFitInStorage(m.sizeBytes, freeStorageBytes));
+};
 
 /**
  * Builds the `{hfModel, modelFile}` pair needed by `modelStore.downloadHFModel`
  * without requiring an extra Hugging Face API round-trip.
  */
-export function toRecommendedDownloadPair(entry: RecommendedModelEntry): {
+export function toRecommendedDownloadPair(
+  entry: RecommendedModelEntry,
+  freeStorageBytes?: number,
+): {
   hfModel: HuggingFaceModel;
   modelFile: ModelFile;
 } {
   const modelFile: ModelFile = {
     rfilename: entry.hfFilename,
     size: entry.sizeBytes,
-    url: urls.modelDownloadFile(entry.hfRepo, entry.hfFilename),
+    url: urls.modelDownloadFile(
+      entry.hfRepo,
+      entry.hfFilename.split('/').map(encodeURIComponent).join('/'),
+    ),
     lfs: {
       oid: entry.sha256,
       size: entry.sizeBytes,
       pointerSize: 135,
     },
-    canFitInStorage: true,
+    canFitInStorage: canFitInStorage(entry.sizeBytes, freeStorageBytes),
     ggufRole: 'chat',
   };
 

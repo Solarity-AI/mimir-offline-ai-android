@@ -408,6 +408,44 @@
       "addonRoleDraft": "Speed-up draft",
       "addonRoleHelper": "Model helper"
     },
+    "verified": {
+      "title": "Verified models",
+      "count": "{{shown}} of {{total}}",
+      "badge": "Verified on {{device}}",
+      "emulator": "Checked on an emulator with {{ram}} GB",
+      "expected": "Expected to fit {{ram}} GB phones",
+      "refusals": "Refused {{refused}} of {{of}} test questions",
+      "knowledge": "Answered {{correct}} of {{of}} knowledge questions",
+      "bestForPhone": "Best size for this phone",
+      "tooLarge": "Too large for this phone",
+      "confirm": "Download this file anyway? It may fail to load on this phone.",
+      "search": "Search verified models",
+      "speed": "Speed",
+      "size": "File size",
+      "newest": "Newest",
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large",
+      "sort": "Sort by {{sort}}",
+      "rate": "{{speed}} tokens/s",
+      "base": "Base model · {{base}}",
+      "maker": "Modified by {{maker}}",
+      "license": "License · {{license}}",
+      "modelPage": "Model page",
+      "noMatches": "No matching models in this size.",
+      "more": "Show more"
+    },
+    "notVerified": {
+      "title": "Not verified with Mimir",
+      "body": "It may not load or may stop early on this phone."
+    },
+    "download": {
+      "size": "Download {{size}} · {{free}} free",
+      "noSpace": "Not enough storage: needs {{need}}, {{free}} free",
+      "unknown": "Free storage unavailable",
+      "fileUnknown": "File size unavailable",
+      "checking": "Checking free storage…"
+    },
     "recommended": {
       "title": "Runs well on this phone",
       "subtitle": "3 uncensored defaults for 12 GB phones",

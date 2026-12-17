@@ -1,5 +1,6 @@
 import React from 'react';
 import {Alert, Platform} from 'react-native';
+import DeviceInfo from 'react-native-device-info';
 import {runInAction} from 'mobx';
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {createModel} from '../../../../jest/fixtures/models';
@@ -68,6 +69,20 @@ afterEach(() => {
     configurable: true,
   });
   jest.restoreAllMocks();
+});
+
+it('blocks the default download when its storage reserve will not fit', async () => {
+  jest
+    .spyOn(DeviceInfo, 'getFreeDiskStorage')
+    .mockResolvedValueOnce(1_200_000_000);
+  const view = render(<StartModel />, options);
+  const action = await view.findByTestId('download-and-start');
+  await waitFor(() =>
+    expect(action.props.accessibilityState.disabled).toBe(true),
+  );
+  expect(view.getByText(/Not enough storage.*1.20 GB free/)).toBeTruthy();
+  fireEvent.press(action);
+  expect(modelStore.downloadHFModel).not.toHaveBeenCalled();
 });
 
 it('shows 3 uncensored defaults with Small preselected and opens Small on finish', async () => {

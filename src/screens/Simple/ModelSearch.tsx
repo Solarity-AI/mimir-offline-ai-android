@@ -12,15 +12,24 @@ import {hfStore, modelStore} from '../../store';
 import {hfRequestUrl, hfTokenFor, urls} from '../../config';
 import {
   getLLMFiles,
+  L10nContext,
   hfUserAgent,
   probeRemoteGGUFClassification,
   sortModelFilesByFit,
 } from '../../utils';
 import type {HuggingFaceModel, ModelFile} from '../../utils/types';
-import {optionalLargeLabel} from '../../utils/recommendedModels';
+import {
+  optionalLargeLabel,
+  isVerifiedModel,
+  canFitInStorage,
+} from '../../utils/recommendedModels';
+import {
+  sizeLabel,
+  useSpaceLabel,
+} from '../../components/RecommendedModelsCard/downloadSpace';
 import {Action, Progress, styles} from './Layout';
 import {IconAction} from './Controls';
-import {download, fitLabel, sizeLabel} from './library';
+import {download} from './library';
 import {useSimpleColors} from './theme';
 
 async function inspect(model: HuggingFaceModel, file: ModelFile) {
@@ -52,7 +61,17 @@ async function inspect(model: HuggingFaceModel, file: ModelFile) {
 }
 
 const FileChoices = observer(
-  ({model, memory}: {model: HuggingFaceModel; memory?: number}) => {
+  ({
+    model,
+    memory,
+    free,
+  }: {
+    model: HuggingFaceModel;
+    memory?: number;
+    free?: number | null;
+  }) => {
+    const unverified = React.useContext(L10nContext).models.notVerified;
+    const spaceLabel = useSpaceLabel();
     const c = useSimpleColors();
     const files = sortModelFilesByFit(getLLMFiles(model.siblings), model, {
       deviceMemoryBytes: memory,
@@ -71,26 +90,46 @@ const FileChoices = observer(
           const job = modelStore.activeDownloads.find(
             item => item.modelId === id,
           );
-          const local = modelStore.models.find(
+          const onPhone = modelStore.models.find(
             item => item.id === id && item.isDownloaded,
           );
           return (
-            <View key={id} style={[styles.panel, {backgroundColor: c.surface}]}>
+            <View
+              key={id}
+              style={[
+                styles.panel,
+                !job && local.result,
+                {backgroundColor: c.surface},
+              ]}>
               <Text style={[styles.body, {color: c.text}]}>
                 {file.displayName ?? file.rfilename}
               </Text>
               <Text style={[styles.meta, {color: c.muted}]}>
                 {sizeLabel(fit.weightsBytes)} ·{' '}
-                {optionalLargeLabel(file.rfilename, fit) ?? fitLabel(fit.kind)}
+                {optionalLargeLabel(file.rfilename, fit) ??
+                  (fit.kind === 'fits' ? 'Fits in memory' : fit.reason)}
               </Text>
+              {!isVerifiedModel(model.id, file.rfilename, file.lfs?.oid) && (
+                <Text style={[styles.meta, {color: c.muted}]}>
+                  {unverified.title}. {unverified.body}
+                </Text>
+              )}
               {job ? (
                 <Progress label="Downloading" value={job.progress} />
               ) : (
                 <Action
-                  label={local ? 'On this phone' : 'Download'}
+                  label={
+                    onPhone
+                      ? 'On this phone'
+                      : spaceLabel(fit.totalDownloadBytes, free)
+                  }
                   disabled={
-                    Boolean(local) ||
+                    Boolean(onPhone) ||
                     !fit.canOneTapDownload ||
+                    !canFitInStorage(
+                      fit.totalDownloadBytes,
+                      free ?? undefined,
+                    ) ||
                     file.isCompleteSplit === false ||
                     !fit.weightsBytes
                   }
@@ -105,7 +144,9 @@ const FileChoices = observer(
   },
 );
 
-export const ModelSearch = observer(({memory}: {memory?: number}) => {
+type SearchProps = {memory?: number; free?: number | null};
+
+export const ModelSearch = observer(({memory, free}: SearchProps) => {
   const c = useSimpleColors();
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
@@ -181,7 +222,7 @@ export const ModelSearch = observer(({memory}: {memory?: number}) => {
                 onPress={() => setRepo(undefined)}
               />
               <Text style={[styles.meta, {color: c.muted}]}>{repo.id}</Text>
-              <FileChoices model={repo} memory={memory} />
+              <FileChoices model={repo} memory={memory} free={free} />
             </>
           ) : (
             <>
@@ -213,6 +254,13 @@ export const ModelSearch = observer(({memory}: {memory?: number}) => {
   );
 });
 const local = StyleSheet.create({
-  group: {gap: 8},
+  group: {
+    gap: 8,
+    paddingTop: 8,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+  },
+  result: {alignItems: 'flex-start'},
   search: {minHeight: 52, borderRadius: 18, paddingLeft: 16, paddingRight: 4},
 });
