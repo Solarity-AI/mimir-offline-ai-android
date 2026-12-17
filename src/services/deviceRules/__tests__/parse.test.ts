@@ -658,4 +658,77 @@ describe('parseDeviceRules min_app_version gates', () => {
       expect(c.draft).toBeUndefined();
     },
   );
+
+  describe('strict URL, positive size, and ram_band validation', () => {
+    it.each([
+      {hf_repo: 'org/repo?foo=bar', hf_filename: 'model.gguf'},
+      {hf_repo: 'org/repo#frag', hf_filename: 'model.gguf'},
+      {hf_repo: 'org/repo', hf_filename: 'evil?a=1.gguf'},
+      {hf_repo: 'org/repo', hf_filename: 'evil#frag.gguf'},
+    ])(
+      'drops candidates with query or fragment characters ($hf_repo / $hf_filename)',
+      bad => {
+        const raw = withCandidate({model: 'm', ...bad});
+        expect(parseDeviceRules(raw, '1.17.3').tiers.mid.models).toEqual([]);
+      },
+    );
+
+    it.each([0, -100])(
+      'drops candidate, mmproj, and draft with non-positive size_bytes %p',
+      badSize => {
+        const rawCandidate = withCandidate({
+          model: 'm',
+          hf_repo: 'a/b',
+          hf_filename: 'm.gguf',
+          size_bytes: badSize,
+        });
+        expect(
+          parseDeviceRules(rawCandidate, '1.17.3').tiers.mid.models,
+        ).toEqual([]);
+
+        const rawMmproj = withCandidate({
+          model: 'm',
+          hf_repo: 'a/b',
+          hf_filename: 'm.gguf',
+          multimodal: true,
+          mmproj: {
+            hf_repo: 'a/b',
+            hf_filename: 'mmproj-BF16.gguf',
+            size_bytes: badSize,
+          },
+        });
+        expect(parseDeviceRules(rawMmproj, '1.17.3').tiers.mid.models).toEqual(
+          [],
+        );
+
+        const rawDraft = withCandidate({
+          model: 'm',
+          hf_repo: 'a/b',
+          hf_filename: 'm.gguf',
+          draft: {
+            hf_repo: 'c/d',
+            hf_filename: 'd.gguf',
+            size_bytes: badSize,
+          },
+        });
+        const [parsed] = parseDeviceRules(rawDraft, '1.17.3').tiers.mid.models;
+        expect(parsed).toBeDefined();
+        expect(parsed.draft).toBeUndefined();
+      },
+    );
+
+    it.each(['4GB', undefined, 0, -1, NaN])(
+      'throws on invalid ram_band max_bytes %p instead of coercing to unbounded null',
+      badMax => {
+        const raw = JSON.parse(JSON.stringify(validRaw));
+        raw.classifier.ram_bands = [
+          {id: '4gb', max_bytes: badMax},
+          {id: '16gb', max_bytes: null},
+        ];
+        expect(() => parseDeviceRules(raw, '1.17.3')).toThrow(
+          /ram_band.*max_bytes/i,
+        );
+      },
+    );
+  });
 });
