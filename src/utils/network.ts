@@ -16,18 +16,55 @@ export const checkConnectivity = async (timeoutMs = 5000): Promise<boolean> => {
   }
 };
 
+const IPV4_OCTET = /^(0|[1-9]\d{0,2})$/;
+
+function parseIpv4Octets(
+  host: string,
+): [number, number, number, number] | null {
+  const parts = host.split('.');
+  if (parts.length !== 4) {
+    return null;
+  }
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!IPV4_OCTET.test(part)) {
+      return null;
+    }
+    const value = Number(part);
+    if (value > 255) {
+      return null;
+    }
+    octets.push(value);
+  }
+  return [octets[0], octets[1], octets[2], octets[3]];
+}
+
+const isIpv6Loopback = (host: string): boolean =>
+  host === '::1' || /^0{1,4}(?::0{1,4}){6}:0{0,3}1$/.test(host);
+
 /**
  * Returns true if the host is a local/LAN address.
  */
 export function isLocalHost(url: string): boolean {
   try {
-    const host = new URL(url).hostname;
+    const rawHost = new URL(url).hostname.toLowerCase();
+    const host =
+      rawHost.startsWith('[') && rawHost.endsWith(']')
+        ? rawHost.slice(1, -1)
+        : rawHost;
+    if (host === 'localhost' || isIpv6Loopback(host)) {
+      return true;
+    }
+    const octets = parseIpv4Octets(host);
+    if (!octets) {
+      return false;
+    }
+    const [a, b] = octets;
     return (
-      host === 'localhost' ||
-      host.startsWith('127.') ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      a === 127 ||
+      a === 10 ||
+      (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31)
     );
   } catch {
     return false;
