@@ -184,4 +184,42 @@ describe('getSystemVoices', () => {
       expect(voices.map(v => v.name)).toEqual(['Daniel', 'Daniel']);
     });
   });
+
+  describe('missing name or language fallbacks', () => {
+    beforeEach(() => {
+      Platform.OS = 'android';
+    });
+
+    it('numbers Google voices starting at Voice 1 when name is undefined and falls back to identifier', async () => {
+      const voices = await read([
+        {
+          quality: 'Enhanced',
+          name: undefined as unknown as string,
+          identifier: 'en-us-x-sfg-local',
+          language: 'en-US',
+          networkConnectionRequired: false,
+          notInstalled: false,
+        },
+      ]);
+
+      expect(voices).toHaveLength(1);
+      expect(voices[0]!.name).toBe(`${enUS} · Voice 1 · sfg`);
+    });
+
+    it('does not throw when a Google voice omits language', async () => {
+      const voices = await read([
+        {
+          quality: 'Enhanced',
+          name: 'en-us-x-sfg-local',
+          identifier: 'en-us-x-sfg-local',
+          language: undefined as unknown as string,
+          networkConnectionRequired: false,
+          notInstalled: false,
+        },
+      ]);
+
+      expect(voices).toHaveLength(1);
+      expect(voices[0]!.name).toBe('Voice 1 · sfg');
+    });
+  });
 });
