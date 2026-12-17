@@ -152,6 +152,34 @@ describe('LocalPal.toPal - pact / greeting round-trip', () => {
 
     const nonObjectSettings = makePal({generationSettings: '"scalar"'});
     expect(nonObjectSettings.completionSettingsObject).toBeUndefined();
+
+    const arraySettings = makePal({generationSettings: '["bad"]'});
+    expect(arraySettings.completionSettingsObject).toBeUndefined();
+
+    const unversionedLegacy = makePal({
+      generationSettings: JSON.stringify({n_predict: 1024, temperature: 0.6}),
+    });
+    expect(unversionedLegacy.completionSettingsObject).toMatchObject({
+      version: 4,
+      n_predict: -1,
+      temperature: 0.6,
+    });
+
+    const v3Legacy = makePal({
+      generationSettings: JSON.stringify({version: 3, n_predict: 1024}),
+    });
+    expect(v3Legacy.completionSettingsObject).toMatchObject({
+      version: 4,
+      n_predict: -1,
+    });
+
+    const v4Custom = makePal({
+      generationSettings: JSON.stringify({version: 4, n_predict: 1024}),
+    });
+    expect(v4Custom.completionSettingsObject).toMatchObject({
+      version: 4,
+      n_predict: 1024,
+    });
   });
 
   it('safeStringifyArray always returns a string and both helpers guard circular objects', () => {
