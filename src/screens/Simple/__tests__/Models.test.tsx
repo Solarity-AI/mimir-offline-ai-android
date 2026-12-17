@@ -1,10 +1,12 @@
 import React from 'react';
-import {Alert, Platform} from 'react-native';
+import {Alert, Platform, StyleSheet} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 import {runInAction} from 'mobx';
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {createModel} from '../../../../jest/fixtures/models';
-import {modelStore} from '../../../store';
+import {hfStore, modelStore} from '../../../store';
+import {models as files} from '../../../../e2e/fixtures/verified-candidates.json';
+import en from '../../../locales/en.json';
 import NativeHardwareInfo from '../../../specs/NativeHardwareInfo';
 import {ModelOrigin} from '../../../utils/types';
 import {EXTENDED_UI} from '../../../config/features';
@@ -50,6 +52,7 @@ beforeEach(() => {
   Object.defineProperty(Platform, 'Version', {value: 37, configurable: true});
   runInAction(() => {
     modelStore.models = [];
+    modelStore.engine = undefined;
     modelStore.lastUsedModelId = undefined;
     modelStore.libraryReady = true;
     modelStore.lastLoadCrash = false;
@@ -210,6 +213,14 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
   expect(view.getByLabelText('Search Hugging Face')).toBeTruthy();
 
   fireEvent.press(view.getByTestId('recommended-download-medium'));
+  expect(modelStore.downloadHFModel).not.toHaveBeenCalled();
+  expect(confirm.mock.calls[0][1]).toMatch(/Not verified with Mimir/);
+  expect(confirm.mock.calls[0][1]).toMatch(/free/);
+  await act(async () => {
+    await confirm.mock.calls[0][2]
+      ?.find(a => a.text === 'Download')
+      ?.onPress?.();
+  });
   expect(modelStore.downloadHFModel).toHaveBeenCalledWith(
     expect.objectContaining({id: mediumItem.entry.hfRepo}),
     expect.objectContaining({
@@ -219,9 +230,10 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
     {enableVision: false},
   );
 
+  fireEvent.press(view.getByText(smallItem.entry.displayName));
   fireEvent.press(view.getByLabelText(`Delete ${smallItem.entry.displayName}`));
   expect(modelStore.deleteModel).not.toHaveBeenCalled();
-  confirm.mock.calls[0][2]
+  confirm.mock.calls[1][2]
     ?.find(item => item.style === 'destructive')
     ?.onPress?.();
   expect(modelStore.deleteModel).toHaveBeenCalledTimes(1);
@@ -248,8 +260,16 @@ it('never offers models that cannot fit as defaults on a 6 GB phone', async () =
     expect(modelsScreen.getByTestId('recommended-card-small')).toBeTruthy(),
   );
   await waitFor(() => {
-    expect(modelsScreen.queryByTestId('recommended-card-medium')).toBeNull();
-    expect(modelsScreen.queryByTestId('recommended-card-large')).toBeNull();
+    for (const tier of ['medium', 'large']) {
+      const card = modelsScreen.getByTestId('recommended-card-' + tier);
+      expect(StyleSheet.flatten(card.props.style).opacity).toBeLessThan(1);
+      expect(
+        modelsScreen.getByTestId('recommended-download-' + tier),
+      ).toBeDisabled();
+    }
+    expect(modelsScreen.getAllByText(/too large for this phone/i)).toHaveLength(
+      2,
+    );
   });
 });
 
@@ -291,8 +311,11 @@ it('uses the lower live memory reading for both sets of recommendations', async 
   await waitFor(() =>
     expect(list.getByTestId('recommended-card-small')).toBeTruthy(),
   );
-  expect(list.queryByTestId('recommended-card-large')).toBeNull();
-  expect(list.queryByTestId('recommended-card-medium')).toBeNull();
+  await waitFor(() => {
+    expect(list.getByTestId('recommended-download-large')).toBeDisabled();
+    expect(list.getByTestId('recommended-download-medium')).toBeDisabled();
+    expect(list.getAllByText(/too large for this phone/i)).toHaveLength(2);
+  });
 });
 
 it('offers no default during critical pressure even if the phone has 12 GB', async () => {
@@ -333,6 +356,7 @@ it('keeps a downloaded Q6 optional and starts an eligible model instead', async 
   );
   view.unmount();
   const list = render(<SimpleModels />, options);
+  fireEvent.press(list.getByText('Ornith Q6'));
   await waitFor(() =>
     expect(list.getByText(/Optional · Needs about .* GB/)).toBeTruthy(),
   );
@@ -356,4 +380,169 @@ it('does not present the old Q6 as the start model when it is the only download'
   await start.findByTestId('recommended-option-small');
   expect(start.queryByText('Start chat')).toBeNull();
   expect(modelStore.selectModel).not.toHaveBeenCalled();
+});
+
+it('shows 4 ordered sections with counts and filters without submitting a remote search', async () => {
+  const view = render(<SimpleModels />, options);
+  await view.findByText('3 of 3');
+  const headings = () => view.getAllByRole('header').map(h => h.props.children);
+  expect(headings()).toEqual([
+    'Models',
+    'On this phone · 0 models',
+    'Small · 1 model · for phones with 6 GB memory',
+    'Medium · 1 model · for phones with 8 GB memory',
+    'Large · 1 model · for phones with 12 GB memory',
+  ]);
+  const search = view.getByLabelText('Search Hugging Face');
+  fireEvent.changeText(search, '  hUiHuI  ');
+  expect(view.getByText('1 of 3')).toBeTruthy();
+  expect(view.queryByText(smallItem.entry.displayName)).toBeNull();
+  expect(view.getByText(largeItem.entry.displayName)).toBeTruthy();
+  fireEvent.changeText(search, 'no such download');
+  expect(view.getByText('0 of 3')).toBeTruthy();
+  fireEvent.changeText(search, '');
+  expect(view.getByText('3 of 3')).toBeTruthy();
+});
+
+it('keeps details closed until opened independently and shows 1 decimal GB', async () => {
+  const view = render(<SimpleModels />, options);
+  await view.findByText(/1\.1 GB · fits/i);
+  expect(view.getByText(/4\.5 GB · /)).toBeTruthy();
+  expect(view.getByText(/4\.6 GB · /)).toBeTruthy();
+  expect(view.queryByText(/Not verified with Mimir/)).toBeNull();
+  expect(view.queryByText(/Quantization/)).toBeNull();
+  for (const {entry} of [smallItem, mediumItem]) {
+    expect(view.queryByText(entry.description)).toBeNull();
+    fireEvent.press(view.getByText(entry.displayName));
+  }
+  expect(view.getByText(smallItem.entry.description)).toBeTruthy();
+  expect(view.getByText(mediumItem.entry.description)).toBeTruthy();
+  expect(view.getByText(/Quantization · AD-Q4_K_M/)).toBeTruthy();
+  expect(view.getAllByText(/Context · .* tokens/)).toHaveLength(2);
+  expect(view.getAllByText(/Not verified with Mimir/)).toHaveLength(2);
+  expect(view.getByText('Source · ' + smallItem.entry.hfRepo)).toBeTruthy();
+  fireEvent.press(view.getByText(smallItem.entry.displayName));
+  expect(view.queryByText(smallItem.entry.description)).toBeNull();
+  expect(view.getByText(mediumItem.entry.description)).toBeTruthy();
+});
+
+it('orders downloaded files by loaded state, fit, bytes, then name and dims oversized rows', async () => {
+  const local = (name: string, size: number) =>
+    createModel({
+      id: name,
+      name,
+      filename: name + '.gguf',
+      size,
+      isDownloaded: true,
+      origin: ModelOrigin.HF,
+    });
+  runInAction(() => {
+    modelStore.models = [
+      local('Zulu', 900e6),
+      local('Oversized', 14e9),
+      local('Active', 2e9),
+      local('Alpha', 900e6),
+      local('Tiny', 800e6),
+    ];
+    modelStore.activeModelId = 'Active';
+    modelStore.engine = {} as NonNullable<typeof modelStore.engine>;
+  });
+  const view = render(<SimpleModels />, options);
+  await view.findByText(/14\.0 GB · too large for this phone/i);
+  expect(view.getByText('On this phone · 5 models')).toBeTruthy();
+  expect(
+    view.getAllByTestId(/^local-card-/).map(row => row.props.testID),
+  ).toEqual(
+    ['Active', 'Tiny', 'Alpha', 'Zulu', 'Oversized'].map(
+      name => 'local-card-' + name,
+    ),
+  );
+  expect(
+    StyleSheet.flatten(view.getByTestId('local-card-Oversized').props.style)
+      .opacity,
+  ).toBeLessThan(1);
+  expect(view.getByLabelText('Delete Active')).toBeTruthy();
+  fireEvent.press(view.getByLabelText('Load Tiny'));
+  expect(modelStore.selectModel).toHaveBeenCalledWith(
+    expect.objectContaining({id: 'Tiny'}),
+  );
+});
+
+it('reveals a matching pinned description without approving the downloaded candidate', async () => {
+  const file = files.find(f => f.id === 'small-09')!;
+  runInAction(() => {
+    modelStore.models = [
+      createModel({
+        id: file.hfModelId + '/' + file.filename,
+        filename: file.filename,
+        size: file.size,
+        hash: file.sha256,
+        name: 'Luciole',
+        isDownloaded: true,
+        origin: ModelOrigin.HF,
+      }),
+    ];
+  });
+  const view = render(<SimpleModels />, options);
+  fireEvent.press(await view.findByText('Luciole 1B'));
+  expect(view.getByText(en.models.descriptions['small-09'])).toBeTruthy();
+  expect(view.getByText(/Not verified with Mimir/)).toBeTruthy();
+});
+
+it('uses the same closed size order and exact description after a submitted search', async () => {
+  const file = files.find(f => f.id === 'small-02')!;
+  const mock = {
+    ...smallItem.hfModel,
+    id: file.hfModelId,
+    siblings: [
+      {
+        ...smallItem.modelFile,
+        rfilename: 'Larger.gguf',
+        size: 2e9,
+        lfs: undefined,
+      },
+      {
+        ...smallItem.modelFile,
+        rfilename: file.filename,
+        size: file.size,
+        lfs: {oid: file.sha256, size: file.size, pointerSize: 135},
+      },
+    ],
+  };
+  const initial = hfStore.models;
+  const clear = hfStore.clearError;
+  try {
+    hfStore.models = [mock];
+    hfStore.clearError = jest.fn();
+    const view = render(<SimpleModels />, options);
+    const field = view.getByLabelText('Search Hugging Face');
+    fireEvent.changeText(field, 'Aggressive');
+    expect(hfStore.fetchModels).not.toHaveBeenCalled();
+    fireEvent(field, 'submitEditing');
+    expect(hfStore.fetchModels).toHaveBeenCalledTimes(1);
+    fireEvent.press(await view.findByText(file.hfModelId));
+    await view.findByText('Qwen3.5 2B Aggressive');
+    const rows = view.getAllByTestId(/^search-card-/);
+    expect(rows[0].props.testID).toContain(file.filename);
+    expect(rows[1].props.testID).toContain('Larger.gguf');
+    expect(view.queryByText(en.models.descriptions['small-02'])).toBeNull();
+    fireEvent.press(view.getByText('Qwen3.5 2B Aggressive'));
+    expect(view.getByText(en.models.descriptions['small-02'])).toBeTruthy();
+    expect(view.getByText(/Not verified with Mimir/)).toBeTruthy();
+  } finally {
+    hfStore.models = initial;
+    hfStore.clearError = clear;
+  }
+});
+
+it('shows tight fit with a smaller context and blocks a download without storage', async () => {
+  jest.spyOn(DeviceInfo, 'getFreeDiskStorage').mockResolvedValue(1e9);
+  const view = render(<SimpleModels />, options);
+  await view.findByText(/4\.5 GB · tight/);
+  const action = view.getByTestId('recommended-download-medium');
+  expect(action).toBeDisabled();
+  fireEvent.press(action);
+  expect(modelStore.downloadHFModel).not.toHaveBeenCalled();
+  fireEvent.press(view.getByText(mediumItem.entry.displayName));
+  expect(view.getByText(/Not enough storage/)).toBeTruthy();
 });
