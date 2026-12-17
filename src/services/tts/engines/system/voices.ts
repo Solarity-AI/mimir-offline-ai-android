@@ -22,7 +22,7 @@ const localeOf = (voice: VoiceProps) => localeKey(voice.language ?? '');
 const speakerCodes = (voices: VoiceProps[]): Map<string, string[]> => {
   const codes = new Map<string, Set<string>>();
   for (const voice of voices) {
-    const code = GOOGLE_VOICE_NAME.exec(voice.name ?? '')?.[1];
+    const code = GOOGLE_VOICE_NAME.exec(voice.name ?? voice.identifier)?.[1];
     if (code) {
       const key = localeOf(voice);
       codes.set(key, (codes.get(key) ?? new Set()).add(code));
@@ -43,7 +43,8 @@ const readableName = (
   if (code) {
     const number = (codes.get(localeOf(voice)) ?? []).indexOf(code) + 1;
     const speaker = t(copy.systemVoiceNumber, {number});
-    return `${languageLabel(voice.language)} · ${speaker} · ${code}`;
+    const lang = languageLabel(voice.language ?? '');
+    return lang ? `${lang} · ${speaker} · ${code}` : `${speaker} · ${code}`;
   }
   if (Platform.OS === 'ios' && voice.quality && voice.quality !== 'Default') {
     const quality =
