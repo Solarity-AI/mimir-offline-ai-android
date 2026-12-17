@@ -357,7 +357,11 @@ describe('generate', () => {
     writeSources();
     const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'app-icons-link-'));
     try {
-      fs.symlinkSync(root, path.join(elsewhere, 'repo'), 'dir');
+      fs.symlinkSync(
+        root,
+        path.join(elsewhere, 'repo'),
+        process.platform === 'win32' ? 'junction' : 'dir',
+      );
       for (const previewDir of [
         path.join(elsewhere, 'repo'),
         path.join(elsewhere, 'repo', 'previews'),
@@ -1398,5 +1402,24 @@ describe('generate on failure', () => {
     expect(fs.readdirSync(path.join(root, APPICONSET))).toEqual([
       'iPhone_App_60_2x.png',
     ]);
+  });
+
+  it('terminates preview path resolution when no ancestor directory exists', () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'app-icons-root-'));
+    const previewDir = path.join(root, 'nested', 'previews');
+    let checks = 0;
+    const existsSpy = jest.spyOn(fs, 'existsSync').mockImplementation(() => {
+      checks += 1;
+      if (checks > 50) {
+        throw new Error('infinite loop in realPath');
+      }
+      return false;
+    });
+    try {
+      expect(() => generate({root, previewDir})).toThrow('outside the repo');
+      expect(checks).toBeLessThanOrEqual(50);
+    } finally {
+      existsSpy.mockRestore();
+    }
   });
 });

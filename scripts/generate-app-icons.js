@@ -657,7 +657,11 @@ function realPath(target) {
   const resolved = path.resolve(target);
   let existing = resolved;
   while (!fs.existsSync(existing)) {
-    existing = path.dirname(existing);
+    const parent = path.dirname(existing);
+    if (parent === existing) {
+      return resolved;
+    }
+    existing = parent;
   }
   return path.join(
     fs.realpathSync(existing),
