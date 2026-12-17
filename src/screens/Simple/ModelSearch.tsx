@@ -8,28 +8,16 @@ import {
   View,
 } from 'react-native';
 import {observer} from 'mobx-react';
-import {hfStore, modelStore} from '../../store';
+import {hfStore} from '../../store';
 import {hfRequestUrl, hfTokenFor, urls} from '../../config';
 import {
-  getLLMFiles,
   L10nContext,
   hfUserAgent,
   probeRemoteGGUFClassification,
-  sortModelFilesByFit,
 } from '../../utils';
 import type {HuggingFaceModel, ModelFile} from '../../utils/types';
-import {
-  optionalLargeLabel,
-  isVerifiedModel,
-  canFitInStorage,
-} from '../../utils/recommendedModels';
-import {
-  sizeLabel,
-  useSpaceLabel,
-} from '../../components/RecommendedModelsCard/downloadSpace';
-import {Action, Progress, styles} from './Layout';
+import {Action, styles} from './Layout';
 import {IconAction} from './Controls';
-import {download} from './library';
 import {useSimpleColors} from './theme';
 
 async function inspect(model: HuggingFaceModel, file: ModelFile) {
@@ -60,93 +48,15 @@ async function inspect(model: HuggingFaceModel, file: ModelFile) {
     : file;
 }
 
-const FileChoices = observer(
-  ({
-    model,
-    memory,
-    free,
-  }: {
-    model: HuggingFaceModel;
-    memory?: number;
-    free?: number | null;
-  }) => {
-    const unverified = React.useContext(L10nContext).models.notVerified;
-    const spaceLabel = useSpaceLabel();
-    const c = useSimpleColors();
-    const files = sortModelFilesByFit(getLLMFiles(model.siblings), model, {
-      deviceMemoryBytes: memory,
-      contextInitParams: modelStore.contextInitParams,
-      includeVisionProjector: false,
-    });
-    return (
-      <>
-        {!files.length && (
-          <Text style={[styles.meta, {color: c.muted}]}>
-            No standalone chat models found.
-          </Text>
-        )}
-        {files.map(({file, fit}) => {
-          const id = `${model.id}/${file.rfilename}`;
-          const job = modelStore.activeDownloads.find(
-            item => item.modelId === id,
-          );
-          const onPhone = modelStore.models.find(
-            item => item.id === id && item.isDownloaded,
-          );
-          return (
-            <View
-              key={id}
-              style={[
-                styles.panel,
-                !job && local.result,
-                {backgroundColor: c.surface},
-              ]}>
-              <Text style={[styles.body, {color: c.text}]}>
-                {file.displayName ?? file.rfilename}
-              </Text>
-              <Text style={[styles.meta, {color: c.muted}]}>
-                {sizeLabel(fit.weightsBytes)} ·{' '}
-                {optionalLargeLabel(file.rfilename, fit) ??
-                  (fit.kind === 'fits' ? 'Fits in memory' : fit.reason)}
-              </Text>
-              {!isVerifiedModel(model.id, file.rfilename, file.lfs?.oid) && (
-                <Text style={[styles.meta, {color: c.muted}]}>
-                  {unverified.title}. {unverified.body}
-                </Text>
-              )}
-              {job ? (
-                <Progress label="Downloading" value={job.progress} />
-              ) : (
-                <Action
-                  label={
-                    onPhone
-                      ? 'On this phone'
-                      : spaceLabel(fit.totalDownloadBytes, free)
-                  }
-                  disabled={
-                    Boolean(onPhone) ||
-                    !fit.canOneTapDownload ||
-                    !canFitInStorage(
-                      fit.totalDownloadBytes,
-                      free ?? undefined,
-                    ) ||
-                    file.isCompleteSplit === false ||
-                    !fit.weightsBytes
-                  }
-                  onPress={() => download(model, file)}
-                />
-              )}
-            </View>
-          );
-        })}
-      </>
-    );
-  },
-);
+type SearchProps = {
+  renderFiles: (repo: HuggingFaceModel) => React.ReactNode;
+  onQueryChange: (text: string) => void;
+  count: string;
+};
 
-type SearchProps = {memory?: number; free?: number | null};
-
-export const ModelSearch = observer(({memory, free}: SearchProps) => {
+export const ModelSearch = observer((props: SearchProps) => {
+  const {renderFiles, onQueryChange, count} = props;
+  const copy = React.useContext(L10nContext).models.library;
   const c = useSimpleColors();
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
@@ -190,23 +100,29 @@ export const ModelSearch = observer(({memory, free}: SearchProps) => {
           autoCapitalize="none"
           returnKeyType="search"
           accessibilityLabel="Search Hugging Face"
-          placeholder="Search Hugging Face"
+          placeholder={copy.search}
           placeholderTextColor={c.muted}
           style={[styles.grow, styles.body, {color: c.text}]}
           onSubmitEditing={search}
           onChangeText={s => {
             setQuery(s);
+            onQueryChange(s);
             setSubmitted('');
             setRepo(undefined);
           }}
         />
         <IconAction
           name="magnify"
-          label="Search"
+          label={copy.online}
           disabled={!query.trim() || busy}
           onPress={search}
         />
       </View>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[styles.meta, {color: c.muted}]}>
+        {count}
+      </Text>
       {busy ? (
         <ActivityIndicator color={c.accent} />
       ) : submitted ? (
@@ -222,7 +138,7 @@ export const ModelSearch = observer(({memory, free}: SearchProps) => {
                 onPress={() => setRepo(undefined)}
               />
               <Text style={[styles.meta, {color: c.muted}]}>{repo.id}</Text>
-              <FileChoices model={repo} memory={memory} free={free} />
+              {renderFiles(repo)}
             </>
           ) : (
             <>
@@ -256,11 +172,9 @@ export const ModelSearch = observer(({memory, free}: SearchProps) => {
 const local = StyleSheet.create({
   group: {
     gap: 8,
-    paddingTop: 8,
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
   },
-  result: {alignItems: 'flex-start'},
-  search: {minHeight: 52, borderRadius: 18, paddingLeft: 16, paddingRight: 4},
+  search: {minHeight: 48, borderRadius: 12, paddingLeft: 16, paddingRight: 4},
 });

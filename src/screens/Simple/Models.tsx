@@ -1,7 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,12 +9,7 @@ import {
   View,
 } from 'react-native';
 import {observer} from 'mobx-react';
-import {
-  useIsFocused,
-  useNavigation,
-  type ParamListBase,
-} from '@react-navigation/native';
-import type {DrawerNavigationProp} from '@react-navigation/drawer';
+import {useIsFocused} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {
   useDownloadMemory,
@@ -29,23 +23,19 @@ import {
 } from '../../components/RecommendedModelsCard/downloadSpace';
 import {VerifiedCatalog} from '../../components/RecommendedModelsCard/VerifiedCatalog';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
-import {ROUTES} from '../../utils/navigationConstants';
 import {
   DEFAULT_RECOMMENDED_TIER,
   getVerifiedModelsForDevice,
   canFitInStorage,
   toRecommendedDownloadPair,
-  optionalLargeLabel,
   type RecommendedModelTier,
 } from '../../utils/recommendedModels';
-import type {Model} from '../../utils/types';
-import {IconAction, MimirMark} from './Controls';
-import {Action, Folder, MoveProgress, Page, Progress, styles} from './Layout';
+import {MimirMark} from './Controls';
+import {Action, MoveProgress, Progress, styles} from './Layout';
 import {
   activate,
   download,
   fitFor,
-  fitLabel,
   isRecommended,
   labelFor,
   matchesRecommended,
@@ -55,7 +45,7 @@ import {
   sizeLabel,
   type RecommendedDownloadItem,
 } from './library';
-import {ModelSearch} from './ModelSearch';
+import {ModelLibrary} from './ModelLibrary';
 import {useSimpleColors} from './theme';
 
 const Failure = observer(() => {
@@ -279,127 +269,6 @@ const RecommendedPicker = observer(
   },
 );
 
-const RecommendedCard = observer(
-  ({
-    item,
-    memory,
-    hasLocalModels,
-    free,
-    wide,
-  }: {
-    item: RecommendedDownloadItem;
-    memory?: DownloadMemory;
-    hasLocalModels: boolean;
-    free?: number | null;
-    wide: boolean;
-  }) => {
-    const c = useSimpleColors();
-    const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
-    const [starting, setStarting] = useState(false);
-    const fit = fitOfRecommended(item, memory);
-    const spaceLabel = useSpaceLabel();
-    const unverified = React.useContext(L10nContext).models.notVerified;
-    const job = modelStore.activeDownloads.find(d =>
-      matchesRecommended(d.model, item),
-    );
-    const isDefault = item.entry.tier === DEFAULT_RECOMMENDED_TIER;
-    const emphasized = isDefault && !hasLocalModels;
-    const fitsStorage = canFitInStorage(
-      item.entry.sizeBytes,
-      free ?? undefined,
-    );
-
-    const begin = async () => {
-      if (starting || job || !fitsStorage) {
-        return;
-      }
-      setStarting(true);
-      try {
-        const {hfModel, modelFile} = toRecommendedDownloadPair(
-          item.entry,
-          free ?? undefined,
-        );
-        await download(hfModel, modelFile);
-        if (!hasLocalModels) {
-          nav.navigate(ROUTES.CHAT);
-        }
-      } finally {
-        setStarting(false);
-      }
-    };
-
-    const action = job ? (
-      <Progress label="Downloading" value={job.progress} />
-    ) : (
-      <Action
-        primary={emphasized}
-        label={
-          starting
-            ? 'Starting download…'
-            : spaceLabel(item.entry.sizeBytes, free)
-        }
-        testID={`recommended-download-${item.entry.tier}`}
-        disabled={
-          starting ||
-          !fit.canOneTapDownload ||
-          !fitsStorage ||
-          modelStore.modelFolder.busy ||
-          modelStore.isGenerationBusy
-        }
-        onPress={begin}
-      />
-    );
-
-    return (
-      <View
-        testID={`recommended-card-${item.entry.tier}`}
-        style={[
-          styles.panel,
-          local.optionCard,
-          wide && !job && local.cardRowWide,
-          {
-            backgroundColor: c.surface,
-            borderColor: emphasized ? c.accent : c.raised,
-          },
-        ]}>
-        <View style={wide && !job ? local.cardTextWide : local.cardText}>
-          <View style={local.cardTitleRow}>
-            <Text style={[styles.body, local.optionTitle, {color: c.text}]}>
-              {item.entry.tierLabel} · {item.entry.displayName}
-            </Text>
-            {emphasized && (
-              <View
-                style={[
-                  local.defaultBadge,
-                  {backgroundColor: c.raised, borderColor: c.accent},
-                ]}>
-                <Text style={[local.defaultBadgeText, {color: c.accent}]}>
-                  Default
-                </Text>
-              </View>
-            )}
-          </View>
-          <Text style={[styles.meta, {color: c.muted}]}>
-            {sizeLabel(fit.weightsBytes)} · {ramLabel(item.entry.minRamGb)} ·{' '}
-            <Text style={[local.verdict, {color: c.accent}]}>
-              {fit.kind === 'fits' ? 'Fits in memory' : fit.reason}
-            </Text>
-          </Text>
-          <Text style={[styles.meta, {color: c.muted}]}>
-            {item.entry.summary}
-          </Text>
-          <Text style={[styles.meta, {color: c.muted}]}>
-            {unverified.title}
-          </Text>
-        </View>
-        <View style={wide && !job ? local.cardActionWide : undefined}>
-          {action}
-        </View>
-      </View>
-    );
-  },
-);
-
 export const StartModel = observer(() => {
   const c = useSimpleColors();
   const focused = useIsFocused();
@@ -501,138 +370,12 @@ export const StartModel = observer(() => {
   );
 });
 
-const LocalRow = observer(
-  ({model, memory}: {model: Model; memory?: DownloadMemory}) => {
-    const c = useSimpleColors();
-    const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
-    const selected =
-      modelStore.activeModelId === model.id && Boolean(modelStore.engine);
-    const locked =
-      modelStore.isGenerationBusy ||
-      modelStore.isContextLoading ||
-      modelStore.modelFolder.busy;
-    const fit = fitFor(model, memory);
-    const name = labelFor(model);
-    const remove = () =>
-      Alert.alert(`Delete ${name}?`, 'Your chats will stay on this phone.', [
-        {text: 'Cancel', style: 'cancel'},
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await modelStore.deleteModel(model);
-            } catch {
-              Alert.alert(
-                'Could not delete the model',
-                'Close the chat and try again.',
-              );
-            }
-          },
-        },
-      ]);
-    return (
-      <View style={[styles.panel, styles.row, {backgroundColor: c.surface}]}>
-        <Pressable
-          style={styles.grow}
-          accessibilityRole="button"
-          accessibilityState={{selected, disabled: locked}}
-          disabled={locked}
-          onPress={async () => {
-            if (selected || (await activate(model))) {
-              nav.navigate(ROUTES.CHAT);
-            }
-          }}>
-          <Text style={[styles.body, {color: selected ? c.accent : c.text}]}>
-            {name}
-          </Text>
-          <Text style={[styles.meta, {color: c.muted}]}>
-            {sizeLabel(model.size)} ·{' '}
-            <Text style={[local.verdict, {color: c.accent}]}>
-              {optionalLargeLabel(model.filename, fit) ?? fitLabel(fit.kind)}
-            </Text>
-            {selected
-              ? ' · In use'
-              : modelStore.loadingModel?.id === model.id
-                ? ' · Loading…'
-                : ''}
-          </Text>
-        </Pressable>
-        <IconAction
-          label={`Delete ${name}`}
-          name="trash-can-outline"
-          disabled={locked}
-          onPress={remove}
-        />
-      </View>
-    );
-  },
-);
-
 export const SimpleModels = observer(() => {
-  const c = useSimpleColors();
-  const free = useFreeStorage();
   const memory = useDownloadMemory();
-  const {width} = useWindowDimensions();
-  const models = onPhone();
-  const verified = getVerifiedModelsForDevice(
-    memory?.deviceMemoryBytes,
-    free ?? undefined,
-  );
-  const remainingRecommended = recommendedModels.filter(
-    item =>
-      memory?.deviceMemoryBytes &&
-      !models.some(m => matchesRecommended(m, item)) &&
-      fitOfRecommended(item, memory).canOneTapDownload,
-  );
   return (
-    <Page title="Models" maxWidth={1000}>
-      <View style={local.group}>
-        <Text accessibilityRole="header" style={[styles.body, {color: c.text}]}>
-          {width >= 900 ? 'On this device' : 'On this phone'}
-        </Text>
-        {models.length === 0 && (
-          <Text style={[styles.meta, {color: c.muted}]}>
-            No downloaded models yet.
-          </Text>
-        )}
-        {models.map(m => (
-          <LocalRow key={m.id} model={m} memory={memory} />
-        ))}
-        <Failure />
-      </View>
-      {verified.models.length > 0 && (
-        <VerifiedCatalog
-          models={verified.models}
-          recommended={verified.recommendedClass}
-          ram={memory?.deviceMemoryBytes}
-          free={free}
-        />
-      )}
-      {verified.models.length === 0 && remainingRecommended.length > 0 && (
-        <View style={local.group}>
-          <Text
-            accessibilityRole="header"
-            style={[styles.body, {color: c.text}]}>
-            {width >= 900
-              ? 'Recommended for this device'
-              : 'Recommended for this phone'}
-          </Text>
-          {remainingRecommended.map(item => (
-            <RecommendedCard
-              key={item.entry.id}
-              item={item}
-              memory={memory}
-              free={free}
-              hasLocalModels={models.length > 0}
-              wide={width >= 900}
-            />
-          ))}
-        </View>
-      )}
-      <ModelSearch memory={memory?.deviceMemoryBytes} free={free} />
-      <Folder />
-    </Page>
+    <ModelLibrary memory={memory}>
+      <Failure />
+    </ModelLibrary>
   );
 });
 
@@ -651,7 +394,6 @@ const local = StyleSheet.create({
   stretch: {width: '100%', gap: 14},
   stretchCompact: {gap: 8},
   intro: {textAlign: 'center', paddingHorizontal: 12},
-  group: {gap: 10},
   pickerGroup: {gap: 14},
   pickerGroupCompact: {gap: 8},
   optionList: {gap: 12},
@@ -671,27 +413,6 @@ const local = StyleSheet.create({
   optionTitleCompact: {fontSize: 16, lineHeight: 22},
   ctaPhone: {gap: 8, marginTop: 6},
   ctaWide: {width: '100%', maxWidth: 460, alignSelf: 'center', gap: 8},
-  cardRowWide: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 16,
-  },
-  cardTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  defaultBadge: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  defaultBadgeText: {fontSize: 12, lineHeight: 16, fontWeight: '600'},
-  cardText: {gap: 3},
-  cardTextWide: {flex: 1, gap: 4},
-  cardActionWide: {minWidth: 140},
   radioOuter: {
     width: 20,
     height: 20,
