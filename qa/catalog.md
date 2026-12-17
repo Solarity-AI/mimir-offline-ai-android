@@ -27,6 +27,7 @@
 - S-19 (F-1, Rare): App-icon generator terminates preview path resolution cleanly even when no ancestor directory exists (such as an unmounted Windows drive). Acceptance criteria: `realPath` breaks at filesystem root (`parent === existing`) instead of looping infinitely.
 - S-20 (F-1, Occasional): Rotating the local API key while the local API server is starting keeps the rotated key active once listening begins. Acceptance criteria: `start()` never overwrites a concurrent `rotateApiKey()` key across `readApiKey()` or `readLanAddress()` awaits.
 - S-21 (F-1, Common): Remote SSE streaming handles mid-chunk aborts, unexpected native `xhr.onabort`, and non-2xx error bodies cleanly without leaked timers, hung promises, or error chunks delivered as events. Acceptance criteria: `eventStream.ts` and `openai.ts` pass all 3 regression tests.
+- S-23 (F-1, Common): `StreamingHandle.finalize` is idempotent, ignores subsequent `appendText`, and never invokes native `stream.finalize()` after a concurrent `cancel()`, while `cancel()` still stops playback after `finalize()` starts. Acceptance criteria: `streamingHandle.test.ts` passes all 4 regression tests.
 
 ## Tasks and Bugs
 
@@ -51,6 +52,7 @@
 - B-11 (S-19, P3, blocks QA-19): `realPath` in `scripts/generate-app-icons.js:656-666` loops forever when no ancestor directory exists on Windows (#199, fixed in PR #200).
 - B-12 (S-20, P2, blocks QA-20): `LocalApiServerStore.start()` in `src/store/LocalApiServerStore.ts:209-215,249-291` overwrites a concurrent `rotateApiKey()` update with the stale key read before awaiting (#201, fixed in PR #202).
 - B-13 (S-21, P2, blocks QA-21): `src/api/eventStream.ts:85-111` clears `connectTimer` and emits progress chunks on non-2xx responses, while `src/api/openai.ts:544-577,744-755` leaks a 60 s idle timer on mid-chunk abort and hangs on unexpected `xhr.onabort`.
+- B-15 (S-23, P2, blocks QA-23): `createEngineStreamingHandle` in `src/services/tts/streamingHandle.ts:86-112` invokes `stream.finalize()` repeatedly, forwards `appendText()` after `finalize()`, and calls `stream.finalize()` after a concurrent `cancel()` (#213).
 
 ## Test Cases
 
@@ -75,6 +77,7 @@
 - QA-19 (S-19, bug regression): `scripts/__tests__/generate-app-icons.test.js` — verifies `generate({root, previewDir})` terminates without looping when `fs.existsSync` returns `false` up to the filesystem root.
 - QA-20 (S-20, bug regression): `src/store/__tests__/LocalApiServerStore.test.ts` — verifies keys rotated while `readApiKey()` or `getWifiIPv4()` is pending in `start()` remain enforced (HTTP 200) and displayed as `revealedApiKey`.
 - QA-21 (S-21, bug regression): `src/api/__tests__/eventStream.test.ts` and `src/api/__tests__/openai.test.ts` — verify non-2xx progress chunk suppression + armed `connectTimeout`, mid-chunk abort cleanup with 0 leaked timers, and unexpected `xhr.onabort` rejection.
+- QA-23 (S-23, bug regression): `src/services/tts/__tests__/streamingHandle.test.ts` — verifies idempotent `finalize()`, post-`finalize()` `appendText()` drop, post-`await ready` `dead` guard after concurrent `cancel()`, and active `cancel()` during `finalize()`.
 
 ## Runs
 
@@ -103,3 +106,9 @@
 | QA-19 | 1/136 failed (`realPath` infinite loop on missing root) | pass | #199 / PR #200 |
 | QA-20 | 2/70 failed (rotated key overwritten -> 401 during `start`) | pass | #201 / PR #202 |
 | QA-21 | 3/97 failed (mid-chunk abort timer leak, `onAbort` hang, non-2xx progress) | pass | SSE `eventStream` + `openai` reliability fixes |
+
+### Run 2026-12-17-01-09-dfff
+
+| Case | Before | After | Work item |
+|---|---|---|---|
+| QA-23 | 3/8 failed (duplicate finalize, post-finalize append, finalize after cancel) | pass | #213 |
