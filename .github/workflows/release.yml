@@ -42,9 +42,6 @@ jobs:
     env:
       ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'false'
       ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
-      ANDROID_NDK_MAX_JOBS: '2'
-      ANDROID_NDK_LINK_JOBS: '1'
-      CMAKE_BUILD_PARALLEL_LEVEL: '2'
     steps:
       - name: Check out code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -98,7 +95,11 @@ jobs:
         env:
           APP_RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           APP_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdRelease
+        run: |
+          export ANDROID_NDK_MAX_JOBS="${ANDROID_NDK_MAX_JOBS:-2}"
+          export ANDROID_NDK_LINK_JOBS="${ANDROID_NDK_LINK_JOBS:-1}"
+          export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$ANDROID_NDK_MAX_JOBS}"
+          ./gradlew --no-daemon --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdRelease
 
       - name: Remove the signing key and release caches
         if: always()

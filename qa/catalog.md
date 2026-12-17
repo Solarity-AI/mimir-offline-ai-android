@@ -34,6 +34,7 @@
 - S-28 (F-1, Common): `android-build-workers.test.js` isolates ambient host worker env vars when testing `run-release-container.sh` defaults, and `.gitattributes` enforces LF line endings for `*.sh` scripts across platforms. Acceptance criteria: `scripts/__tests__/android-build-workers.test.js` passes even when runner env vars such as `GRADLE_MAX_WORKERS=10` and `RELEASE_CONTAINER_MAX_CPUS=10` are exported.
 - S-29 (F-1, Common): `formatBytes` and `formatNumber` in `src/utils/formatters.ts` format byte counts and scaled numbers safely without `undefined` units, `NaN` suffixes, or stripped integer zeros. Acceptance criteria: `src/utils/__tests__/formatters.test.ts` covers sub-byte, negative, non-finite, huge, and `fractionDigits=0` inputs.
 - S-30 (F-1, Common): Store numeric and boolean setters (`SearchProviderStore.setResultCount`, `SearchProviderStore.setConsent`, `ASRStore.acceptCaptureMemory`, `ASRStore.pushInputLevel`) reject non-finite or invalid runtime values instead of persisting corrupted state. Acceptance criteria: `SearchProviderStore.test.ts` and `ASRStore.test.ts` pass regression tests for `NaN`, `Infinity`, `-Infinity`, negative memory budgets, and non-boolean consent.
+- S-31 (F-1, Common): Android debug/release workflows and `run-release-container.sh` honor host runner parallelism settings while retaining safe default CPU/worker fallbacks and memory/PID safeguards. Acceptance criteria: `scripts/__tests__/android-build-workers.test.js` verifies workflows use shell fallback defaults instead of static job-level overrides, `--cpus 10` succeeds when uncapped, explicit `RELEASE_CONTAINER_MAX_CPUS` still enforces its cap, and `--memory 8g` / `--pids-limit 1024` stay active.
 
 ## Tasks and Bugs
 
@@ -65,6 +66,7 @@
 - B-20 (S-28, P0, blocks QA-28): `scripts/__tests__/android-build-workers.test.js:69-88` forwards ambient `process.env` worker/container overrides into `run-release-container.sh` default tests, breaking CI whenever runners export host worker env vars, and missing `.gitattributes` `*.sh text eol=lf` breaks Windows checkouts (#220).
 - B-21 (S-29, P2, blocks QA-29): `formatBytes` in `src/utils/formatters.ts:16-41` renders `undefined` units for sub-byte, non-finite, or huge byte counts, and `formatNumber` in `src/utils/formatters.ts:43-69` returns `NaNb`/`Infinityb` and strips trailing integer zeros when `fractionDigits` is `0` (#212; UI sibling in `UsageStats.tsx` tracked in #222).
 - B-22 (S-30, P2, blocks QA-30): `SearchProviderStore.setResultCount` in `src/store/SearchProviderStore.ts:136-144` persists `NaN` on non-finite input, `setConsent` accepts non-boolean truthy values, and sibling setters `ASRStore.acceptCaptureMemory` and `ASRStore.pushInputLevel` in `src/store/ASRStore.ts:139-141,396-402` store non-finite or negative values (#211).
+- B-23 (S-31, P2, blocks QA-31): `.github/workflows/android-build.yml:34-36` and `.github/workflows/release.yml:45-47` hardcode job-level NDK/CMake worker env vars that overwrite host runner parallelism, and `scripts/ci/run-release-container.sh:7,45-60` rejects `--cpus 10` when no cap is set and ignores explicit `CMAKE_BUILD_PARALLEL_LEVEL` (#218).
 
 ## Test Cases
 
@@ -96,6 +98,7 @@
 - QA-28 (S-28, bug regression): `scripts/__tests__/android-build-workers.test.js` — verifies `run-release-container.sh` default and over-cap checks pass when ambient host worker env vars (`GRADLE_MAX_WORKERS=10`, `ANDROID_NDK_MAX_JOBS=10`, `RELEASE_CONTAINER_MAX_CPUS=10`, etc.) are set, and `.gitattributes` pins `*.sh` to LF.
 - QA-29 (S-29, bug regression): `src/utils/__tests__/formatters.test.ts` — verifies `formatBytes` and `formatNumber` handle sub-byte, negative, non-finite, huge, and `fractionDigits=0` values cleanly.
 - QA-30 (S-30, bug regression): `src/store/__tests__/SearchProviderStore.test.ts` and `src/store/__tests__/ASRStore.test.ts` — verify `setResultCount`, `setConsent`, `acceptCaptureMemory`, and `pushInputLevel` ignore non-finite, negative, or non-boolean runtime inputs.
+- QA-31 (S-31, bug regression): `scripts/__tests__/android-build-workers.test.js` — verifies workflows preserve host NDK/CMake/Gradle parallelism via shell fallbacks and `run-release-container.sh` honors `--cpus 10` and host overrides while enforcing explicit caps and keeping memory/PID safeguards.
 
 ## Runs
 
@@ -140,4 +143,5 @@
 |---|---|---|---|
 | QA-28 | 1/4 failed (host worker env vars broke default assertions; CRLF on Windows) | pass | #220 / PR #221 |
 | QA-29 | 5/15 failed (`undefined` units in `formatBytes`, `NaNb` and `10k->1k` in `formatNumber`) | pass | #212 / PR #223 |
-| QA-30 | 4/92 failed (`NaN` persisted in `setResultCount`, non-boolean `setConsent`, non-finite/negative values in `ASRStore`) | pass | #211 |
+| QA-30 | 4/92 failed (`NaN` persisted in `setResultCount`, non-boolean `setConsent`, non-finite/negative values in `ASRStore`) | pass | #211 / PR #224 |
+| QA-31 | 2/6 failed (workflow static env vars overrode host parallelism; `--cpus 10` rejected without cap) | pass | #218 |
