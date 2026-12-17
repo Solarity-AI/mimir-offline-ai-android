@@ -129,3 +129,37 @@ it('finishes all 3 turns at the native token cap', async () => {
   expect(report().runs).toHaveLength(3);
   expect(report().runs[0]).toMatchObject({stop: 'limit', tokenLimit: 2400});
 });
+
+it('records stalled row even when interrupted native completion omits content', async () => {
+  ctx.completion.mockImplementation(
+    () =>
+      new Promise(resolve => {
+        ctx.stopCompletion.mockImplementationOnce(() =>
+          resolve({interrupted: true, text: ''}),
+        );
+      }),
+  );
+  const task = runHeadless('test');
+  await jest.advanceTimersByTimeAsync(120001);
+  await task;
+  expect(report().runs).toHaveLength(1);
+  expect(report().runs[0].stop).toBe('stalled');
+  expect(report().outcome).toBe('error:answer');
+});
+
+it('does not exit benchmark mode or run cleanup when enterBenchmarkMode rejects', async () => {
+  const {modelStore} = require('../../store');
+  const enterSpy = jest
+    .spyOn(modelStore, 'enterBenchmarkMode')
+    .mockRejectedValueOnce(new Error('enter failed'));
+  const exitSpy = jest.spyOn(modelStore, 'exitBenchmarkMode');
+  try {
+    await runHeadless('test');
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(report().cleanup).toBe(false);
+    expect(report().outcome).toBe('error:download');
+  } finally {
+    enterSpy.mockRestore();
+    exitSpy.mockRestore();
+  }
+});
