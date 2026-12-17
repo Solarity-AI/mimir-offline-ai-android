@@ -210,16 +210,17 @@ const evaluate = ({
     );
   }
 
+  const names = currentEntries.map(e => e.name);
+  const duplicated = [
+    ...new Set(names.filter((name, i) => names.indexOf(name) !== i)),
+  ];
+  if (duplicated.length) {
+    states.add('duplicate-name');
+    section('Duplicate scenario names (fails)', bulletList(duplicated));
+  }
+
   if (bootstrap) {
     states.add('bootstrap');
-    const names = currentEntries.map(e => e.name);
-    const duplicated = [
-      ...new Set(names.filter((name, i) => names.indexOf(name) !== i)),
-    ];
-    if (duplicated.length) {
-      states.add('duplicate-name');
-      section('Duplicate scenario names (fails)', bulletList(duplicated));
-    }
     section(
       'No baseline on base: render counts on head',
       headTable(currentEntries),
