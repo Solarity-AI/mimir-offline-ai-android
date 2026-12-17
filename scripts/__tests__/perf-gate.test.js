@@ -234,6 +234,22 @@ describe('perf-gate', () => {
     expect(result.markdown).toContain(`- ${currentEntries[0].name}`);
   });
 
+  it('fails a compared run with duplicate scenario names even when output.json deduplicates them', () => {
+    const currentEntries = loadCurrent();
+    currentEntries.push({...currentEntries[0]});
+
+    const result = evaluate({
+      currentEntries,
+      output: loadOutput(),
+      bootstrap: false,
+      baselineEntries: loadBaseline(),
+    });
+
+    expect(result.failed).toBe(true);
+    expect(result.states).toContain('duplicate-name');
+    expect(result.markdown).toContain(`- ${currentEntries[0].name}`);
+  });
+
   describe('summary layout', () => {
     it('folds the verbatim Reassure report below the gate sections', () => {
       const report = readFixture('output.md');
