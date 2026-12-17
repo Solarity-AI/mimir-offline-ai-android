@@ -77,17 +77,31 @@ export class EmbeddingMemoryError extends Error {
 /** L2-normalizes a vector into a compact Float32Array for cosine search. */
 export function normalizeVector(values: ArrayLike<number>): Float32Array {
   const out = new Float32Array(values.length);
-  let normSq = 0;
+  let maxAbs = 0;
   for (let i = 0; i < values.length; i++) {
     const v = values[i] ?? 0;
-    normSq += v * v;
+    if (!Number.isFinite(v)) {
+      return out;
+    }
+    const abs = Math.abs(v);
+    if (abs > maxAbs) {
+      maxAbs = abs;
+    }
   }
-  const norm = Math.sqrt(normSq);
-  if (norm === 0 || !Number.isFinite(norm)) {
+  if (maxAbs === 0) {
+    return out;
+  }
+  let scaledNormSq = 0;
+  for (let i = 0; i < values.length; i++) {
+    const scaled = (values[i] ?? 0) / maxAbs;
+    scaledNormSq += scaled * scaled;
+  }
+  const scaledNorm = Math.sqrt(scaledNormSq);
+  if (scaledNorm === 0 || !Number.isFinite(scaledNorm)) {
     return out;
   }
   for (let i = 0; i < values.length; i++) {
-    out[i] = (values[i] ?? 0) / norm;
+    out[i] = (values[i] ?? 0) / maxAbs / scaledNorm;
   }
   return out;
 }
@@ -109,6 +123,7 @@ export class LocalEmbedder {
   private candidate: EmbeddingModelCandidate | null = null;
   private loadedPath: string | null = null;
   private activeRuntimeBytes = 0;
+  private loadEpoch = 0;
   private readonly initContext: (
     params: ContextParams,
   ) => Promise<EmbeddingContextLike>;
@@ -136,14 +151,23 @@ export class LocalEmbedder {
       EMBEDDING_MODEL_CANDIDATES[options.candidateId ?? 'bge-small-en-v1.5'];
     const runtimeBytes = options.runtimeBytes ?? candidate.runtimeBytes;
 
-    if (this.context && this.loadedPath === options.modelPath) {
+    if (
+      this.context &&
+      this.loadedPath === options.modelPath &&
+      this.candidate?.id === candidate.id
+    ) {
       return this.checkMemory(0);
     }
     if (this.context) {
       await this.release();
     }
 
+    const epoch = ++this.loadEpoch;
+
     const memCheck = await this.checkMemory(runtimeBytes);
+    if (epoch !== this.loadEpoch) {
+      return memCheck;
+    }
     if (
       memCheck.kind === 'checked' &&
       (memCheck.status === 'wont_fit' ||
@@ -163,6 +187,11 @@ export class LocalEmbedder {
       use_mlock: false,
       ...(options.nThreads !== undefined ? {n_threads: options.nThreads} : {}),
     });
+
+    if (epoch !== this.loadEpoch) {
+      await ctx.release();
+      return memCheck;
+    }
 
     this.context = ctx;
     this.candidate = candidate;
@@ -188,6 +217,7 @@ export class LocalEmbedder {
   }
 
   async release(): Promise<void> {
+    this.loadEpoch += 1;
     const ctx = this.context;
     this.context = null;
     this.candidate = null;

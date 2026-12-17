@@ -149,4 +149,123 @@ describe('on-device llama.rn embedder (#30)', () => {
       'Embedding context is not loaded',
     );
   });
+
+  it('normalizes extreme-magnitude vectors without overflow/underflow and guards non-finite values', () => {
+    const huge = normalizeVector([1e200, 1e200]);
+    expect(huge[0]).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(huge[1]).toBeCloseTo(Math.SQRT1_2, 5);
+
+    const tiny = normalizeVector([1e-200, 1e-200]);
+    expect(tiny[0]).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(tiny[1]).toBeCloseTo(Math.SQRT1_2, 5);
+
+    expect(Array.from(normalizeVector([Number.NaN, 1]))).toEqual([0, 0]);
+    expect(Array.from(normalizeVector([Number.POSITIVE_INFINITY, 1]))).toEqual([
+      0, 0,
+    ]);
+  });
+
+  it('releases the newly initialized context if release() runs while load() is awaiting initContext', async () => {
+    const ctx = makeMockContext([1, 0]);
+    let resolveInit!: (value: EmbeddingContextLike) => void;
+    const initContext = jest.fn(
+      () => new Promise<EmbeddingContextLike>(r => (resolveInit = r)),
+    );
+    const checkMemory = jest.fn(async (bytes: number) => ({
+      kind: 'checked' as const,
+      status: 'fits' as const,
+      needBytes: bytes,
+      fitBytes: 8 * 1024 * 1024 * 1024,
+      totalBytes: 12 * 1024 * 1024 * 1024,
+      rows: [{kind: 'embed' as const, bytes}],
+    }));
+
+    const embedder = new LocalEmbedder({initContext, checkMemory});
+    const loading = embedder.load({modelPath: '/models/a.gguf'});
+    await Promise.resolve();
+    await Promise.resolve();
+
+    await embedder.release();
+    resolveInit(ctx);
+    await loading;
+
+    expect(ctx.release).toHaveBeenCalledTimes(1);
+    expect(embedder.isLoaded).toBe(false);
+    expect(embedder.residentBytes).toBe(0);
+  });
+
+  it('releases the superseded context when two load() calls overlap', async () => {
+    const ctxA = makeMockContext([1, 0]);
+    const ctxB = makeMockContext([0, 1]);
+    let resolveA!: (value: EmbeddingContextLike) => void;
+    let resolveB!: (value: EmbeddingContextLike) => void;
+    const initContext = jest
+      .fn()
+      .mockImplementationOnce(
+        () => new Promise<EmbeddingContextLike>(r => (resolveA = r)),
+      )
+      .mockImplementationOnce(
+        () => new Promise<EmbeddingContextLike>(r => (resolveB = r)),
+      );
+    const checkMemory = jest.fn(async (bytes: number) => ({
+      kind: 'checked' as const,
+      status: 'fits' as const,
+      needBytes: bytes,
+      fitBytes: 8 * 1024 * 1024 * 1024,
+      totalBytes: 12 * 1024 * 1024 * 1024,
+      rows: [{kind: 'embed' as const, bytes}],
+    }));
+
+    const embedder = new LocalEmbedder({initContext, checkMemory});
+    const loadA = embedder.load({modelPath: '/models/a.gguf'});
+    await Promise.resolve();
+    const loadB = embedder.load({
+      modelPath: '/models/b.gguf',
+      candidateId: 'multilingual-e5-small',
+    });
+    await Promise.resolve();
+
+    resolveB(ctxB);
+    await loadB;
+    resolveA(ctxA);
+    await loadA;
+
+    expect(ctxA.release).toHaveBeenCalledTimes(1);
+    expect(ctxB.release).not.toHaveBeenCalled();
+    expect(embedder.activeCandidate?.id).toBe('multilingual-e5-small');
+    const q = await embedder.embedQuery('hi');
+    expect(ctxB.embedding).toHaveBeenCalledWith('query: hi');
+    expect(q[1]).toBeCloseTo(1, 5);
+  });
+
+  it('reloads when the same modelPath is loaded with a different candidateId', async () => {
+    const ctx1 = makeMockContext([1, 0]);
+    const ctx2 = makeMockContext([0, 1]);
+    const initContext = jest
+      .fn()
+      .mockResolvedValueOnce(ctx1)
+      .mockResolvedValueOnce(ctx2);
+    const checkMemory = jest.fn(async (bytes: number) => ({
+      kind: 'checked' as const,
+      status: 'fits' as const,
+      needBytes: bytes,
+      fitBytes: 8 * 1024 * 1024 * 1024,
+      totalBytes: 12 * 1024 * 1024 * 1024,
+      rows: [{kind: 'embed' as const, bytes}],
+    }));
+
+    const embedder = new LocalEmbedder({initContext, checkMemory});
+    await embedder.load({
+      modelPath: '/models/shared.gguf',
+      candidateId: 'bge-small-en-v1.5',
+    });
+    await embedder.load({
+      modelPath: '/models/shared.gguf',
+      candidateId: 'multilingual-e5-small',
+    });
+
+    expect(ctx1.release).toHaveBeenCalledTimes(1);
+    expect(initContext).toHaveBeenCalledTimes(2);
+    expect(embedder.activeCandidate?.id).toBe('multilingual-e5-small');
+  });
 });
