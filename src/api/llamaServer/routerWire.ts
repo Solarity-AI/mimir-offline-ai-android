@@ -111,10 +111,12 @@ export function rowStateFromList(
   return mapRowStatus(row && stale ? {id: row.id} : row);
 }
 
-/** A row carries router evidence when its `status` is an object. */
+/** A row carries router evidence when its `status` is a plain object. */
 export function hasRouterStatus(row: unknown): boolean {
   const status = (row as RouterListRow | null | undefined)?.status;
-  return typeof status === 'object' && status !== null;
+  return (
+    typeof status === 'object' && status !== null && !Array.isArray(status)
+  );
 }
 
 /** The exit code a failed row carries, presence-checked. */
@@ -124,7 +126,7 @@ export function rowExitCode(
 ): number | undefined {
   const code = rows.find(row => rowMatchesKey(row, remoteModelId))?.status
     ?.exit_code;
-  return typeof code === 'number' ? code : undefined;
+  return typeof code === 'number' && Number.isFinite(code) ? code : undefined;
 }
 
 export type RouterEventEffect =
@@ -140,7 +142,7 @@ export type RouterEventEffect =
     };
 
 function readLoadProgress(raw: unknown): LoadProgress | undefined {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return undefined;
   }
   const source = raw as Record<string, unknown>;
@@ -190,7 +192,9 @@ export function reduceRouterEvent(payload: unknown): RouterEventEffect {
     (typeof data.status === 'string' ? 'unknown' : undefined);
   const progress = readLoadProgress(data.progress);
   const exitCode =
-    typeof data.exit_code === 'number' ? data.exit_code : undefined;
+    typeof data.exit_code === 'number' && Number.isFinite(data.exit_code)
+      ? data.exit_code
+      : undefined;
   if (status === undefined && !progress) {
     return {kind: 'ignore'};
   }

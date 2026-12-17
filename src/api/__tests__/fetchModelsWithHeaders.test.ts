@@ -38,6 +38,15 @@ describe('fetchModelsWithHeaders models key', () => {
       (await fetchModelsWithHeaders('http://h')).hasModelsKey,
     ).toBeUndefined();
   });
+
+  it('handles null or non-array data bodies without throwing TypeError', async () => {
+    for (const body of [null, 'bad', {data: null}, {data: {}}, {data: 'bad'}]) {
+      respondWith(body);
+      const result = await fetchModelsWithHeaders('http://h');
+      expect(result.models).toEqual([]);
+      expect(result.hasModelsKey).toBeUndefined();
+    }
+  });
 });
 
 describe('fetchModelsWithHeaders url', () => {
