@@ -44,6 +44,7 @@ export function createEngineStreamingHandle(
 
   let acquired = false;
   let dead = false;
+  let finalized = false;
   const pending: string[] = [];
 
   const ready = (waitFor ?? Promise.resolve())
@@ -84,7 +85,7 @@ export function createEngineStreamingHandle(
 
   return {
     appendText(chunk: string) {
-      if (dead) {
+      if (dead || finalized) {
         return;
       }
       if (acquired && stream) {
@@ -94,10 +95,14 @@ export function createEngineStreamingHandle(
       }
     },
     async finalize() {
+      if (dead || finalized) {
+        return;
+      }
+      finalized = true;
+      await ready;
       if (dead) {
         return;
       }
-      await ready;
       await stream?.finalize();
     },
     async cancel() {
