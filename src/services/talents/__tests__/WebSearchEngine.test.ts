@@ -759,6 +759,36 @@ describe('WebSearchEngine', () => {
       await afterTick();
       expect(unhandled).not.toHaveBeenCalled();
     });
+
+    it('cleans up in-flight state when the caller aborts synchronously during fetch', async () => {
+      const caller = new AbortController();
+      let sharedSignal: AbortSignal | undefined;
+      global.fetch = abortableFetch({
+        onCall: ({signal}) => {
+          sharedSignal = signal;
+          caller.abort();
+        },
+      });
+      const engine = new WebSearchEngine(
+        makeAccess({getActiveProvider: () => new TavilyProvider(() => 'key')}),
+      );
+
+      const first = await engine.execute(
+        {query: 'saturn'},
+        {signal: caller.signal},
+      );
+      expect(first).toMatchObject({type: 'error', errorMessage: 'cancelled'});
+      expect(sharedSignal?.aborted).toBe(true);
+
+      global.fetch = abortableFetch({
+        body: JSON.stringify({
+          results: [{title: 'Saturn', url: marsUrl, content: 'rings'}],
+        }),
+      });
+      const retry = await engine.execute({query: 'saturn'});
+      expect(retry).toMatchObject({type: 'search'});
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('systemPromptFragment', () => {

@@ -33,6 +33,12 @@ const awaitInFlight = (
   signal?: AbortSignal,
 ): Promise<SearchHit[]> => {
   if (signal?.aborted) {
+    if (entry.waiters === 0) {
+      if (inFlight.get(key) === entry) {
+        inFlight.delete(key);
+      }
+      entry.controller.abort();
+    }
     return Promise.reject(new Error('cancelled'));
   }
   entry.waiters += 1;
