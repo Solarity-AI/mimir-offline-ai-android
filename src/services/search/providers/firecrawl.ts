@@ -4,26 +4,7 @@ import type {
   SearchOptions,
   PageContent,
 } from '../types';
-import {fetchJson, requireKey} from './http';
-
-interface FirecrawlWebResult {
-  title?: string;
-  url?: string;
-  description?: string;
-}
-
-interface FirecrawlSearchResponse {
-  success?: boolean;
-  data?: {web?: FirecrawlWebResult[]} | null;
-}
-
-interface FirecrawlScrapeResponse {
-  success?: boolean;
-  data?: {
-    markdown?: string;
-    metadata?: {title?: string; statusCode?: number};
-  } | null;
-}
+import {asString, fetchJson, isRecord, requireKey} from './http';
 
 const SCRAPE_SERVER_TIMEOUT_MS = 10000;
 
@@ -37,23 +18,27 @@ export class FirecrawlProvider implements SearchProvider {
     opts: SearchOptions,
     signal?: AbortSignal,
   ): Promise<SearchHit[]> {
-    const res = await this.post<FirecrawlSearchResponse | null>(
+    const res = await this.post<unknown>(
       '/search',
       {query, limit: opts.maxResults},
       {retryOn429: true, signal},
     );
-    if (res?.success !== true || !res.data) {
+    if (!isRecord(res) || res.success !== true || !isRecord(res.data)) {
       throw new Error('unexpected response');
     }
-    return (res.data.web ?? []).map(r => ({
-      title: r.title ?? '',
-      url: r.url ?? '',
-      snippet: r.description ?? '',
+    const web = res.data.web;
+    if (web !== undefined && web !== null && !Array.isArray(web)) {
+      throw new Error('unexpected response');
+    }
+    return (web ?? []).filter(isRecord).map(r => ({
+      title: asString(r.title),
+      url: asString(r.url),
+      snippet: asString(r.description),
     }));
   }
 
   async read(url: string, signal?: AbortSignal): Promise<PageContent> {
-    const res = await this.post<FirecrawlScrapeResponse>(
+    const res = await this.post<unknown>(
       '/scrape',
       {
         url,
@@ -63,17 +48,21 @@ export class FirecrawlProvider implements SearchProvider {
       },
       {signal},
     );
-    if (res.success !== true || !res.data) {
+    if (!isRecord(res) || res.success !== true || !isRecord(res.data)) {
       throw new Error('scrape failed');
     }
-    const code = res.data.metadata?.statusCode;
-    if (code !== undefined && code >= 400) {
+    const metadata: Record<string, unknown> = isRecord(res.data.metadata)
+      ? res.data.metadata
+      : {};
+    const code = metadata.statusCode;
+    if (typeof code === 'number' && code >= 400) {
       throw new Error(`page returned ${code}`);
     }
+    const title = asString(metadata.title);
     return {
       url,
-      ...(res.data.metadata?.title ? {title: res.data.metadata.title} : {}),
-      text: res.data.markdown ?? '',
+      ...(title ? {title} : {}),
+      text: asString(res.data.markdown),
     };
   }
 
