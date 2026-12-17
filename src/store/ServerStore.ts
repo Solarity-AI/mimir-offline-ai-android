@@ -96,6 +96,7 @@ class ServerStore {
   appActive = true;
 
   private readCounter = 0;
+  private inFlightFetches = 0;
   private lastFetchTime = 0;
   private appStateSubscription: any = null;
 
@@ -330,6 +331,7 @@ class ServerStore {
     }
 
     const seq = ++this.readCounter;
+    this.inFlightFetches += 1;
     this.isLoading = true;
     this.error = null;
 
@@ -343,7 +345,8 @@ class ServerStore {
       );
 
       runInAction(() => {
-        this.isLoading = false;
+        this.inFlightFetches = Math.max(0, this.inFlightFetches - 1);
+        this.isLoading = this.inFlightFetches > 0;
         const current = this.servers.find(s => s.id === serverId);
         if (current?.url !== url || this.isOvertaken(serverId, seq)) {
           return;
@@ -360,14 +363,15 @@ class ServerStore {
     } catch (error: any) {
       const message: string = error.message || 'Failed to fetch models';
       runInAction(() => {
-        this.isLoading = false;
+        this.inFlightFetches = Math.max(0, this.inFlightFetches - 1);
+        this.isLoading = this.inFlightFetches > 0;
         const current = this.servers.find(s => s.id === serverId);
-        if (current?.url !== url) {
+        if (current?.url !== url || this.isOvertaken(serverId, seq)) {
           return;
         }
         this.error = message;
         const read = this.listReads[serverId];
-        if (read && !this.isOvertaken(serverId, seq)) {
+        if (read) {
           read.stale = true;
         }
       });

@@ -116,8 +116,14 @@ class LocalApiServerStore {
       properties: ['port', 'lanEnabled', 'webAppsEnabled'],
       storage: AsyncStorage,
     });
+    const launchKeyEpoch = this.keyEpoch;
+    const launchEpoch = this.epoch;
     this.readApiKey().then(read => {
-      if (read.kind !== 'error') {
+      if (
+        read.kind !== 'error' &&
+        this.keyEpoch === launchKeyEpoch &&
+        this.epoch === launchEpoch
+      ) {
         runInAction(() => {
           this.hasApiKey = read.kind === 'found';
         });
@@ -180,6 +186,7 @@ class LocalApiServerStore {
     if (this.status !== 'stopped' || apiKey.length === 0) {
       return false;
     }
+    const keyEpoch = this.keyEpoch;
     try {
       await Keychain.setGenericPassword('apiKey', apiKey, {
         service: KEYCHAIN_SERVICE,
@@ -188,11 +195,17 @@ class LocalApiServerStore {
       console.warn('[LocalApiServerStore] could not save the API key');
       return false;
     }
+    let applied = false;
     runInAction(() => {
+      if (this.keyEpoch !== keyEpoch || this.status !== 'stopped') {
+        return;
+      }
+      this.keyEpoch += 1;
       this.hasApiKey = true;
       this.revealedApiKey = undefined;
+      applied = true;
     });
-    return true;
+    return applied;
   }
 
   async rotateApiKey(): Promise<string | undefined> {
@@ -228,17 +241,24 @@ class LocalApiServerStore {
     if (this.status !== 'stopped') {
       return false;
     }
+    const keyEpoch = this.keyEpoch;
     try {
       await Keychain.resetGenericPassword({service: KEYCHAIN_SERVICE});
     } catch {
       console.warn('[LocalApiServerStore] could not remove the API key');
       return false;
     }
+    let applied = false;
     runInAction(() => {
+      if (this.keyEpoch !== keyEpoch || this.status !== 'stopped') {
+        return;
+      }
+      this.keyEpoch += 1;
       this.hasApiKey = false;
       this.revealedApiKey = undefined;
+      applied = true;
     });
-    return true;
+    return applied;
   }
 
   async start(): Promise<void> {
@@ -313,12 +333,12 @@ class LocalApiServerStore {
   private listen(epoch: number): void {
     const context = this.connectionContext();
     const listener = TcpSocket.createServer({allowHalfOpen: true}, socket =>
-      this.acceptConnection(socket, epoch, context),
+      this.acceptConnection(socket, epoch, listener, context),
     );
     this.listener = listener;
 
     listener.on('listening', () => {
-      if (epoch !== this.epoch) {
+      if (epoch !== this.epoch || this.listener !== listener) {
         listener.close();
         return;
       }
@@ -352,6 +372,7 @@ class LocalApiServerStore {
     runInAction(() => {
       this.status = 'failed';
       this.lastError = error;
+      this.apiKey = undefined;
       this.listener = undefined;
     });
     listener?.close();
@@ -361,9 +382,10 @@ class LocalApiServerStore {
   private acceptConnection(
     socket: ConnectionSocket,
     epoch: number,
+    listener: Listener,
     context: ConnectionContext,
   ): void {
-    if (epoch !== this.epoch) {
+    if (epoch !== this.epoch || this.listener !== listener) {
       socket.destroy();
       return;
     }
