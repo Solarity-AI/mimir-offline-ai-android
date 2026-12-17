@@ -288,7 +288,8 @@ export function toCompletion(result: CompletionResult, ids: CompletionIds) {
         index: 0,
         message: {
           role: 'assistant',
-          content: result.content ?? result.text,
+          content:
+            result.content ?? (result.reasoning_content ? '' : result.text),
           ...(result.reasoning_content
             ? {reasoning_content: result.reasoning_content}
             : {}),

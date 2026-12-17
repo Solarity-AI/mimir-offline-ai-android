@@ -438,6 +438,62 @@ describe('backgrounding', () => {
 
     expect(live()).toHaveLength(1);
   });
+
+  it('waits for the latest foreground read across rapid background/foreground cycles', async () => {
+    store.ensureLoaded(serverId, ALPHA);
+    await flush();
+
+    runInAction(() => {
+      serverStore.appActive = false;
+    });
+    const firstRead = deferred<ReturnType<typeof list>>();
+    mockedFetch.mockReturnValueOnce(firstRead.promise);
+    runInAction(() => {
+      serverStore.appActive = true;
+    });
+    await flush();
+    expect(live()).toHaveLength(0);
+
+    // Background and foreground again while firstRead is still in flight.
+    runInAction(() => {
+      serverStore.appActive = false;
+    });
+    const secondRead = deferred<ReturnType<typeof list>>();
+    mockedFetch.mockReturnValueOnce(secondRead.promise);
+    runInAction(() => {
+      serverStore.appActive = true;
+    });
+    await flush();
+    expect(live()).toHaveLength(0);
+
+    // Settling the superseded firstRead must NOT reopen the stream early.
+    firstRead.resolve(list(rows({[ALPHA]: 'loading'})));
+    await flush();
+    expect(live()).toHaveLength(0);
+
+    // Settling secondRead opens the stream cleanly without underflowing the counter.
+    secondRead.resolve(list(rows({[ALPHA]: 'loading'})));
+    await flush();
+    expect(live()).toHaveLength(1);
+    expect((store as any).foregroundReadsPending).toBe(0);
+  });
+
+  it('closes a stream handle returned after its open token was invalidated', async () => {
+    const {openRouterEvents} = require('../../api/llamaServer/router');
+    const leakedHandle = {close: jest.fn()};
+    (openRouterEvents as jest.Mock).mockImplementationOnce(
+      (_target: unknown, handlers: {onEnd: () => void}) => {
+        // Simulate synchronous end invalidating streamToken before return.
+        handlers.onEnd();
+        return leakedHandle;
+      },
+    );
+
+    store.ensureLoaded(serverId, ALPHA);
+    await flush();
+
+    expect(leakedHandle.close).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('server edits', () => {

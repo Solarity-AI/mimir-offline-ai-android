@@ -1098,6 +1098,31 @@ describe('ServerStore', () => {
       });
 
       expect(serverStore.listReads[id].stale).toBe(false);
+      expect(serverStore.error).toBeNull();
+    });
+
+    it('keeps isLoading true until all concurrent server fetches settle', async () => {
+      const idA = serverStore.addServer({name: 'A', url: 'http://a:8080'});
+      const idB = serverStore.addServer({name: 'B', url: 'http://b:8080'});
+      jest.clearAllMocks();
+      (Keychain.getGenericPassword as jest.Mock).mockResolvedValue(false);
+      const pendingA = deferred();
+      const pendingB = deferred();
+
+      const all = serverStore.fetchAllRemoteModels();
+      expect(serverStore.isLoading).toBe(true);
+
+      pendingA.resolve(listOf(rows('model-a')));
+      for (let i = 0; i < 6; i++) {
+        await Promise.resolve();
+      }
+      expect(serverStore.serverModels.get(idA)).toEqual(rows('model-a'));
+      expect(serverStore.isLoading).toBe(true);
+
+      pendingB.resolve(listOf(rows('model-b')));
+      await all;
+      expect(serverStore.serverModels.get(idB)).toEqual(rows('model-b'));
+      expect(serverStore.isLoading).toBe(false);
     });
 
     it('marks the list stale on a newer failure and keeps its rows', async () => {
