@@ -48,6 +48,32 @@ describe('fetchWithTimeout', () => {
     expect(error.message).not.toBe('Connection timed out');
   });
 
+  it('keeps caller abort precedence even if the timeout fires before fetch rejects', async () => {
+    let rejectFetch!: (err: Error) => void;
+    global.fetch = jest.fn(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFetch = reject;
+        }),
+    ) as unknown as typeof fetch;
+    const caller = new AbortController();
+
+    const promise = fetchWithTimeout(
+      'http://h/x',
+      {},
+      {timeoutMs: 5000, signal: caller.signal},
+    );
+    caller.abort();
+    jest.advanceTimersByTime(5000);
+    const abortErr = new Error('aborted');
+    abortErr.name = 'AbortError';
+    rejectFetch(abortErr);
+
+    const error = await promise.catch(e => e);
+    expect(error.name).toBe('AbortError');
+    expect(error.message).not.toBe('Connection timed out');
+  });
+
   it('leaves no timer behind once the response arrives', async () => {
     const response = {ok: true, status: 200};
     global.fetch = jest.fn().mockResolvedValue(response);

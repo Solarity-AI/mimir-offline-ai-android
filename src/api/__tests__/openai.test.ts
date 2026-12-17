@@ -571,6 +571,34 @@ describe('streamChatCompletion', () => {
     );
   });
 
+  it('skips malformed SSE chunks with null or non-object choices without crashing', async () => {
+    const onToken = jest.fn();
+    const resultPromise = streamChatCompletion(
+      {
+        samplers: {},
+        messages: [{role: 'user', content: 'Hi'}],
+        model: 'test-model',
+      },
+      endpointFor(),
+      undefined,
+      onToken,
+    );
+
+    const xhr = MockXHR.instances[0];
+    xhr.simulateHeaders(200);
+    xhr.simulateProgress('data: {"choices":[null]}\n\n');
+    xhr.simulateProgress('data: {"choices":["bad"]}\n\n');
+    xhr.simulateProgress(
+      'data:{"choices":[{"delta":{"content":"Recovered"},"finish_reason":null}]}\n\n',
+    );
+    xhr.simulateProgress('data:[DONE]\n\n');
+    xhr.simulateLoad();
+
+    const result = await resultPromise;
+    expect(result.text).toBe('Recovered');
+    expect(onToken).toHaveBeenCalledTimes(1);
+  });
+
   it('sends correct request headers and body', async () => {
     const resultPromise = streamChatCompletion(
       {

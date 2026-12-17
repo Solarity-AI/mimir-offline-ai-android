@@ -1,16 +1,25 @@
 /**
- * Parses a single SSE line: "data: {json}" -> object, "data: [DONE]" -> 'done', other -> null
+ * Parses a single SSE line: "data: {json}" or "data:{json}" -> plain object,
+ * "data: [DONE]" / "data:[DONE]" -> 'done', other -> null.
  */
 export function parseSSELine(line: string): object | null | 'done' {
-  if (!line.startsWith('data: ')) {
+  if (!line.startsWith('data:')) {
     return null;
   }
-  const data = line.slice(6).trim();
+  const data = line.slice(5).trim();
   if (data === '[DONE]') {
     return 'done';
   }
   try {
-    return JSON.parse(data);
+    const parsed: unknown = JSON.parse(data);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }

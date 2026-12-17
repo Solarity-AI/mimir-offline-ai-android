@@ -5,13 +5,21 @@ describe('detectServerType', () => {
     jest.clearAllMocks();
   });
 
-  it('detects llama.cpp from Server header', async () => {
-    const result = await detectServerType(
-      'http://localhost:8080',
-      [{id: 'model-1', object: 'model', owned_by: 'system'}],
+  it('detects llama.cpp from Server header regardless of header key casing', async () => {
+    const headerVariants: Record<string, string>[] = [
       {server: 'llama.cpp'},
-    );
-    expect(result).toBe('llama.cpp');
+      {Server: 'llama.cpp'},
+      {SERVER: 'llama.cpp'},
+      {SeRvEr: 'llama.cpp'},
+    ];
+    for (const headers of headerVariants) {
+      const result = await detectServerType(
+        'http://localhost:8080',
+        [{id: 'model-1', object: 'model', owned_by: 'system'}],
+        headers,
+      );
+      expect(result).toBe('llama.cpp');
+    }
   });
 
   it('detects LM Studio from owned_by field', async () => {

@@ -37,6 +37,7 @@
 - S-31 (F-1, Common): Android debug/release workflows and `run-release-container.sh` honor host runner parallelism settings while retaining safe default CPU/worker fallbacks and memory/PID safeguards. Acceptance criteria: `scripts/__tests__/android-build-workers.test.js` verifies workflows use shell fallback defaults instead of static job-level overrides, `--cpus 10` succeeds when uncapped, explicit `RELEASE_CONTAINER_MAX_CPUS` still enforces its cap, and `--memory 8g` / `--pids-limit 1024` stay active.
 - S-32 (F-1, Common): Search HTTP body reads enforce timeouts and caller aborts, `readWithDefaultReader` preserves `%XX` URL escapes without double-encoding, `searchBudget` guards non-finite budgets, and `WebSearchEngine` isolates independent caller abort signals on shared in-flight queries. Acceptance criteria: `http.test.ts`, `index.test.ts`, `searchBudget.test.ts`, and `WebSearchEngine.test.ts` pass all 6 new regression cases.
 - S-33 (F-1, Common): Brave, Tavily, Exa, You, and Parallel search provider adapters validate response envelopes and result item shapes without crashing with raw `TypeError` on malformed payloads. Acceptance criteria: all 5 provider test suites reject malformed Brave envelopes and safely handle `null` items, non-array snippet lists, and non-string fields.
+- S-34 (F-1, Common): Remote API wire parsing in `src/api/` accepts spec-valid `data:` SSE lines without spaces, rejects non-object JSON payloads, prioritizes caller aborts over timeouts, detects `Server` headers case-insensitively, and guards malformed `/v1/models` and streaming chunk shapes. Acceptance criteria: all 6 `src/api/` test suites pass the 9 new regression checks.
 
 ## Tasks and Bugs
 
@@ -70,7 +71,8 @@
 - B-22 (S-30, P2, blocks QA-30): `SearchProviderStore.setResultCount` in `src/store/SearchProviderStore.ts:136-144` persists `NaN` on non-finite input, `setConsent` accepts non-boolean truthy values, and sibling setters `ASRStore.acceptCaptureMemory` and `ASRStore.pushInputLevel` in `src/store/ASRStore.ts:139-141,396-402` store non-finite or negative values (#211).
 - B-23 (S-31, P2, blocks QA-31): `.github/workflows/android-build.yml:34-36` and `.github/workflows/release.yml:45-47` hardcode job-level NDK/CMake worker env vars that overwrite host runner parallelism, and `scripts/ci/run-release-container.sh:7,45-60` rejects `--cpus 10` when no cap is set and ignores explicit `CMAKE_BUILD_PARALLEL_LEVEL` (#218).
 - B-24 (S-32, P1, blocks QA-32): `withTimeout` in `src/services/search/providers/http.ts` clears timer/abort before `res.text()`, `readWithDefaultReader` double-encodes `%XX` URLs, `searchBudget` emits `'…'` or skips caps on `NaN`/`Infinity`, and `WebSearchEngine` shares Caller A's abort signal with Caller B (#226, fixed in PR #227).
-- B-25 (S-33, P2, blocks QA-33): Brave, Tavily, Exa, You, and Parallel search providers in `src/services/search/providers/{brave,tavily,exa,you,parallel}.ts` crash with raw `TypeError` or emit non-string fields on malformed envelopes, `null` array items, or non-array snippet/highlight/excerpt fields.
+- B-25 (S-33, P2, blocks QA-33): Brave, Tavily, Exa, You, and Parallel search providers in `src/services/search/providers/{brave,tavily,exa,you,parallel}.ts` crash with raw `TypeError` or emit non-string fields on malformed envelopes, `null` array items, or non-array snippet/highlight/excerpt fields (#228, fixed in PR #229).
+- B-26 (S-34, P2, blocks QA-34): `src/api/{sseParser,http,openai}.ts`, `src/api/llamaServer/routerWire.ts`, and `src/api/servers/detect.ts` drop spaceless `data:` SSE lines, return non-object SSE primitives, misclassify caller aborts as timeouts, accept array router statuses/progress and non-finite exit codes, miss mixed-case `Server` headers, and throw `TypeError` on malformed `/v1/models` or `choices: [null]` SSE chunks (#230).
 
 ## Test Cases
 
@@ -105,6 +107,7 @@
 - QA-31 (S-31, bug regression): `scripts/__tests__/android-build-workers.test.js` — verifies workflows preserve host NDK/CMake/Gradle parallelism via shell fallbacks and `run-release-container.sh` honors `--cpus 10` and host overrides while enforcing explicit caps and keeping memory/PID safeguards.
 - QA-32 (S-32, bug regression): `src/services/search/providers/__tests__/http.test.ts`, `src/services/search/__tests__/index.test.ts`, `src/services/search/__tests__/searchBudget.test.ts`, and `src/services/talents/__tests__/WebSearchEngine.test.ts` — verify stalled/aborted body reads, percent-escape preservation, non-finite budget rejection, and independent caller abort isolation.
 - QA-33 (S-33, bug regression): `src/services/search/providers/__tests__/{brave,tavily,exa,you,parallel}.test.ts` — verify Brave envelope validation and non-object/non-array/non-string payload guards across all 5 adapters.
+- QA-34 (S-34, bug regression): `src/api/__tests__/{sseParser,http,fetchModelsWithHeaders,openai}.test.ts`, `src/api/llamaServer/__tests__/routerWire.test.ts`, and `src/api/servers/__tests__/detect.test.ts` — verify optional space after `data:`, object-only SSE parsing, abort-first precedence, router status/progress/exit-code guards, case-insensitive `Server` header detection, and malformed `/v1/models` / `choices: [null]` handling.
 
 ## Runs
 
@@ -152,4 +155,5 @@
 | QA-30 | 4/92 failed (`NaN` persisted in `setResultCount`, non-boolean `setConsent`, non-finite/negative values in `ASRStore`) | pass | #211 / PR #224 |
 | QA-31 | 2/6 failed (workflow static env vars overrode host parallelism; `--cpus 10` rejected without cap) | pass | #218 / PR #225 |
 | QA-32 | 6/115 failed (stalled/aborted body hangs, `%2B->%252B`, `NaN` ellipsis/cap bypass, shared abort interference) | pass | #226 / PR #227 |
-| QA-33 | 7/43 failed (malformed Brave envelope, `null` items, non-array highlights/excerpts/snippets, non-string fields) | pass | Search provider payload guards |
+| QA-33 | 7/43 failed (malformed Brave envelope, `null` items, non-array highlights/excerpts/snippets, non-string fields) | pass | #228 / PR #229 |
+| QA-34 | 9/183 failed (spaceless `data:`, primitive SSE, abort-vs-timeout race, array status/progress & `NaN` exit code, mixed-case `Server`, malformed `/v1/models` & `choices:[null]`) | pass | #230 |
