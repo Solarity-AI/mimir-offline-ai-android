@@ -44,12 +44,19 @@ export const createSearchProvider = (
   }
 };
 
+/** Encode raw spaces/non-ASCII without double-encoding existing %XX escapes. */
+const encodeReaderTarget = (url: string): string =>
+  url
+    .split(/(%[0-9A-Fa-f]{2})/g)
+    .map((part, idx) => (idx % 2 === 1 ? part : encodeURI(part)))
+    .join('');
+
 /** Fallback reader for providers without native read(): r.jina.ai returns clean plain text, no key. */
 export const readWithDefaultReader = async (
   url: string,
   signal?: AbortSignal,
 ): Promise<PageContent> => {
-  const text = await fetchText(`https://r.jina.ai/${encodeURI(url)}`, {
+  const text = await fetchText(`https://r.jina.ai/${encodeReaderTarget(url)}`, {
     method: 'GET',
     signal,
   });

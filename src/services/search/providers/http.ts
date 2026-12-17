@@ -14,30 +14,51 @@ export const requireKey = (key: string, providerLabel: string): string => {
   return key.trim();
 };
 
-const withTimeout = async (
+const withTimeout = async <T>(
   input: string,
   init: RequestInit,
   timeoutMs: number,
-): Promise<Response> => {
+  consume: (res: Response) => Promise<T>,
+): Promise<T> => {
   const callerSignal = init.signal;
   if (callerSignal?.aborted) {
     throw new Error('cancelled');
   }
   const controller = new AbortController();
   let firedBy: 'caller' | 'timer' | undefined;
+  let rejectOnAbort: ((err: Error) => void) | undefined;
+  const abortRace = new Promise<never>((_resolve, reject) => {
+    rejectOnAbort = reject;
+  });
+  abortRace.catch(() => {});
   const fire = (source: 'caller' | 'timer') => {
-    firedBy ??= source;
+    if (firedBy !== undefined) {
+      return;
+    }
+    firedBy = source;
     controller.abort();
+    rejectOnAbort?.(new Error(source === 'caller' ? 'cancelled' : 'timed out'));
   };
   const onCallerAbort = () => fire('caller');
   const timer = setTimeout(() => fire('timer'), timeoutMs);
   callerSignal?.addEventListener('abort', onCallerAbort);
   try {
-    return await fetch(input, {
+    const fetchPromise = fetch(input, {
       ...init,
       credentials: 'omit',
       signal: controller.signal,
     });
+    fetchPromise.catch(() => {});
+    const res = await Promise.race([fetchPromise, abortRace]);
+    if (firedBy === 'caller') {
+      throw new Error('cancelled');
+    }
+    if (firedBy === 'timer') {
+      throw new Error('timed out');
+    }
+    const consumePromise = consume(res);
+    consumePromise.catch(() => {});
+    return await Promise.race([consumePromise, abortRace]);
   } catch (e) {
     if (firedBy === 'caller') {
       throw new Error('cancelled');
@@ -122,21 +143,7 @@ const waitOrCancel = (ms: number, signal?: AbortSignal | null) =>
     signal?.addEventListener('abort', onAbort);
   });
 
-export const fetchJson = async <T>(
-  input: string,
-  init: RequestInit,
-  {
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-    retryOn429 = false,
-  }: {timeoutMs?: number; retryOn429?: boolean} = {},
-): Promise<T> => {
-  let res = await withTimeout(input, init, timeoutMs);
-  const retryWaitMs =
-    retryOn429 && res.status === 429 ? rateLimitRetryWaitMs(res) : null;
-  if (retryWaitMs !== null) {
-    await waitOrCancel(retryWaitMs, init.signal);
-    res = await withTimeout(input, init, timeoutMs);
-  }
+const readJsonBody = async <T>(res: Response): Promise<T> => {
   if (!res.ok) {
     throw new Error(`request failed (${res.status})`);
   }
@@ -150,18 +157,47 @@ export const fetchJson = async <T>(
   return JSON.parse(text) as T;
 };
 
+export const fetchJson = async <T>(
+  input: string,
+  init: RequestInit,
+  {
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    retryOn429 = false,
+  }: {timeoutMs?: number; retryOn429?: boolean} = {},
+): Promise<T> => {
+  type AttemptResult = {retryWaitMs: number} | {value: T};
+  const first = await withTimeout<AttemptResult>(
+    input,
+    init,
+    timeoutMs,
+    async res => {
+      const retryWaitMs =
+        retryOn429 && res.status === 429 ? rateLimitRetryWaitMs(res) : null;
+      if (retryWaitMs !== null) {
+        return {retryWaitMs};
+      }
+      return {value: await readJsonBody<T>(res)};
+    },
+  );
+  if ('retryWaitMs' in first) {
+    await waitOrCancel(first.retryWaitMs, init.signal);
+    return withTimeout<T>(input, init, timeoutMs, readJsonBody);
+  }
+  return first.value;
+};
+
 export const fetchText = async (
   input: string,
   init: RequestInit,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
-): Promise<string> => {
-  const res = await withTimeout(input, init, timeoutMs);
-  if (!res.ok) {
-    throw new Error(`request failed (${res.status})`);
-  }
-  assertWithinDeclaredSize(res);
-  // RN fetch is XHR-backed (no streaming reader), so the full body is
-  // materialized here before this slice — the clamp caps output, not peak memory.
-  const text = await res.text();
-  return text.length > MAX_BODY_BYTES ? text.slice(0, MAX_BODY_BYTES) : text;
-};
+): Promise<string> =>
+  withTimeout(input, init, timeoutMs, async res => {
+    if (!res.ok) {
+      throw new Error(`request failed (${res.status})`);
+    }
+    assertWithinDeclaredSize(res);
+    // RN fetch is XHR-backed (no streaming reader), so the full body is
+    // materialized here before this slice — the clamp caps output, not peak memory.
+    const text = await res.text();
+    return text.length > MAX_BODY_BYTES ? text.slice(0, MAX_BODY_BYTES) : text;
+  });

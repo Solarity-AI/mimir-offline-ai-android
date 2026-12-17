@@ -19,7 +19,61 @@ import {allowReadUrls} from './readUrlAllowlist';
 
 const PER_SNIPPET_CHARS = 280;
 
-const inFlight = new Map<string, Promise<SearchHit[]>>();
+interface InFlightEntry {
+  promise: Promise<SearchHit[]>;
+  controller: AbortController;
+  waiters: number;
+}
+
+const inFlight = new Map<string, InFlightEntry>();
+
+const awaitInFlight = (
+  key: string,
+  entry: InFlightEntry,
+  signal?: AbortSignal,
+): Promise<SearchHit[]> => {
+  if (signal?.aborted) {
+    return Promise.reject(new Error('cancelled'));
+  }
+  entry.waiters += 1;
+  let released = false;
+  const release = (abortIfEmpty: boolean) => {
+    if (released) {
+      return;
+    }
+    released = true;
+    entry.waiters -= 1;
+    if (abortIfEmpty && entry.waiters === 0) {
+      if (inFlight.get(key) === entry) {
+        inFlight.delete(key);
+      }
+      entry.controller.abort();
+    }
+  };
+  if (!signal) {
+    return entry.promise.finally(() => release(false));
+  }
+  return new Promise<SearchHit[]>((resolve, reject) => {
+    const onAbort = () => {
+      signal.removeEventListener('abort', onAbort);
+      release(true);
+      reject(new Error('cancelled'));
+    };
+    signal.addEventListener('abort', onAbort);
+    entry.promise.then(
+      hits => {
+        signal.removeEventListener('abort', onAbort);
+        release(false);
+        resolve(hits);
+      },
+      err => {
+        signal.removeEventListener('abort', onAbort);
+        release(false);
+        reject(err);
+      },
+    );
+  });
+};
 
 const formatHit = (hit: SearchHit): string => {
   const date = hit.publishedAt ? ` *(${hit.publishedAt})*` : '';
@@ -78,19 +132,32 @@ export class WebSearchEngine implements TalentEngine {
     try {
       const cached = getCachedHits(provider.id, query, maxResults);
       const key = cacheKey(provider.id, query, maxResults);
-      const shared = inFlight.get(key);
       if (cached) {
         hits = cached;
-      } else if (shared) {
-        hits = await shared;
+      } else if (ctx?.signal?.aborted) {
+        throw new Error('cancelled');
       } else {
-        const request = provider.search(query, {maxResults}, ctx?.signal);
-        inFlight.set(key, request);
-        try {
-          hits = await request;
-        } finally {
-          inFlight.delete(key);
+        let entry = inFlight.get(key);
+        if (!entry) {
+          const controller = new AbortController();
+          const current: InFlightEntry = {
+            controller,
+            waiters: 0,
+            promise: Promise.resolve([]),
+          };
+          const request = provider
+            .search(query, {maxResults}, controller.signal)
+            .finally(() => {
+              if (inFlight.get(key) === current) {
+                inFlight.delete(key);
+              }
+            });
+          request.catch(() => {});
+          current.promise = request;
+          entry = current;
+          inFlight.set(key, entry);
         }
+        hits = await awaitInFlight(key, entry, ctx?.signal);
       }
     } catch (e) {
       const errMsg = e instanceof Error ? e.message : String(e);

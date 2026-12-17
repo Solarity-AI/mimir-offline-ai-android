@@ -254,6 +254,29 @@ describe('budgetPage', () => {
     );
     expect(out[0].snippet).toBe('see https://a.com/x_y');
   });
+
+  it('returns empty output instead of an ellipsis or uncapped hits on non-finite budgets', () => {
+    expect(
+      budgetPage({url: 'https://example.com/a', text: 'hello world'}, NaN).text,
+    ).toBe('');
+    expect(
+      budgetPage({url: 'https://example.com/a', text: 'hello world'}, Infinity)
+        .text,
+    ).toBe('');
+    expect(budgetHits([hit()], budget({tokenCeiling: NaN}), renderHit)).toEqual(
+      [],
+    );
+    expect(
+      budgetHits([hit()], budget({tokenCeiling: Infinity}), renderHit),
+    ).toEqual([]);
+    expect(
+      budgetHits(
+        [hit({snippet: 'hello world'})],
+        budget({perSnippetChars: NaN}),
+        renderHit,
+      )[0].snippet,
+    ).toBe('');
+  });
 });
 
 describe('in-session cache', () => {

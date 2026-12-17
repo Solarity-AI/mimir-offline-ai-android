@@ -203,6 +203,48 @@ describe('caller signal', () => {
     expect(passed).not.toBe(caller.signal);
     expect(caller.signal.aborted).toBe(false);
   });
+
+  it('rejects "timed out" when the response body read stalls after headers resolve (fetchText & fetchJson)', async () => {
+    const neverBody = () => ({
+      ok: true,
+      status: 200,
+      headers: headers({}),
+      text: () => new Promise<string>(() => {}),
+    });
+    global.fetch = jest.fn().mockResolvedValue(neverBody());
+
+    const textCall = fetchText('https://r.jina.ai/x', {method: 'GET'}, 500);
+    const jsonCall = fetchJson(
+      'https://api.example.com/s',
+      {method: 'GET'},
+      {timeoutMs: 500},
+    );
+
+    jest.advanceTimersByTime(500);
+    await expect(textCall).rejects.toThrow('timed out');
+    await expect(jsonCall).rejects.toThrow('timed out');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('rejects "cancelled" when the caller aborts while reading the response body', async () => {
+    const caller = new AbortController();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: headers({}),
+      text: () => new Promise<string>(() => {}),
+    });
+
+    const call = fetchText('https://r.jina.ai/x', {
+      method: 'GET',
+      signal: caller.signal,
+    });
+    await Promise.resolve();
+    caller.abort();
+
+    await expect(call).rejects.toThrow('cancelled');
+    expect(jest.getTimerCount()).toBe(0);
+  });
 });
 
 describe('429 retry', () => {

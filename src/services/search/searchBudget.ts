@@ -51,7 +51,7 @@ const stripTrailingHighSurrogate = (text: string): string => {
 /** Word-boundary cut; for space-less scripts (CJK/Thai) falls back to a char
  *  boundary, never splitting a surrogate pair. */
 const truncateOnWordBoundary = (text: string, maxChars: number): string => {
-  if (maxChars <= 0) {
+  if (!Number.isFinite(maxChars) || maxChars <= 0) {
     return '';
   }
   if (text.length <= maxChars) {
@@ -81,17 +81,23 @@ export const budgetHits = (
   budget: SearchBudget,
   renderHit: (hit: SearchHit) => string,
 ): SearchHit[] => {
+  if (!Number.isFinite(budget.tokenCeiling) || budget.tokenCeiling <= 0) {
+    return [];
+  }
+  const maxResults = Number.isFinite(budget.maxResults)
+    ? Math.max(0, budget.maxResults)
+    : 0;
+  const perSnippetChars = Number.isFinite(budget.perSnippetChars)
+    ? budget.perSnippetChars
+    : 0;
   const capped = hits
     .filter(hit => hit.url.length <= URL_MAX_CHARS)
-    .slice(0, Math.max(0, budget.maxResults));
+    .slice(0, maxResults);
 
   const cleaned: SearchHit[] = capped.map(hit => ({
     title: truncateOnWordBoundary(toPlainText(hit.title), TITLE_MAX_CHARS),
     url: hit.url,
-    snippet: truncateOnWordBoundary(
-      toPlainText(hit.snippet),
-      budget.perSnippetChars,
-    ),
+    snippet: truncateOnWordBoundary(toPlainText(hit.snippet), perSnippetChars),
     ...(hit.publishedAt ? {publishedAt: hit.publishedAt} : {}),
   }));
 
@@ -113,7 +119,10 @@ export const budgetPage = (
   tokenCeiling: number,
 ): PageContent => {
   const text = toPlainText(page.text);
-  const maxChars = Math.max(0, tokenCeiling) * CHARS_PER_TOKEN;
+  const maxChars =
+    Number.isFinite(tokenCeiling) && tokenCeiling > 0
+      ? tokenCeiling * CHARS_PER_TOKEN
+      : 0;
   return {
     url: page.url,
     // Clamp the provider-controlled title like search hits do, so no single
