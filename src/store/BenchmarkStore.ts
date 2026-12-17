@@ -16,12 +16,16 @@ export class BenchmarkStore {
       name: 'BenchmarkStore',
       properties: ['results'],
       storage: AsyncStorage,
-    }).then(() => {
-      // Migrate benchmark results after loading from storage
-      runInAction(() => {
-        this.results = migrateBenchmarkResults(this.results);
+    })
+      .then(() => {
+        // Migrate benchmark results after loading from storage
+        runInAction(() => {
+          this.results = migrateBenchmarkResults(this.results);
+        });
+      })
+      .catch(error => {
+        console.error('Failed to hydrate BenchmarkStore:', error);
       });
-    });
   }
 
   addResult(result: BenchmarkResult) {

@@ -12,7 +12,7 @@ import {migrateContextInitParams} from './contextInitParamsVersions';
 export function migrateBenchmarkResult(
   result: BenchmarkResult,
 ): BenchmarkResult {
-  if (!result.initSettings) {
+  if (!result || typeof result !== 'object' || !result.initSettings) {
     return result;
   }
 
@@ -29,5 +29,13 @@ export function migrateBenchmarkResult(
 export function migrateBenchmarkResults(
   results: BenchmarkResult[],
 ): BenchmarkResult[] {
-  return results.map(migrateBenchmarkResult);
+  if (!Array.isArray(results)) {
+    return [];
+  }
+  return results
+    .filter(
+      (result): result is BenchmarkResult =>
+        result !== null && typeof result === 'object' && !Array.isArray(result),
+    )
+    .map(migrateBenchmarkResult);
 }

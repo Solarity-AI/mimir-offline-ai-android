@@ -262,6 +262,33 @@ describe('benchmarkMigration', () => {
       expect(migratedResults[0].initSettings).not.toHaveProperty('n_context');
       expect(migratedResults[1].initSettings?.n_ctx).toBe(2048);
     });
+
+    it('returns an empty array for non-array corrupted storage and drops null entries', () => {
+      expect(migrateBenchmarkResults(null as any)).toEqual([]);
+      expect(migrateBenchmarkResults({bad: true} as any)).toEqual([]);
+
+      const valid = {
+        config: {pp: 512, tg: 128, pl: 1, nr: 1, label: 'ok'},
+        modelDesc: 'ok',
+        modelSize: 1000,
+        modelNParams: 7,
+        ppAvg: 100,
+        ppStd: 5,
+        tgAvg: 50,
+        tgStd: 2,
+        timestamp: '2024-01-01T00:00:00Z',
+        modelId: 'm1',
+        modelName: 'M1',
+        uuid: 'u1',
+      } as BenchmarkResult;
+      const migrated = migrateBenchmarkResults([
+        null as any,
+        undefined as any,
+        'corrupt' as any,
+        valid,
+      ]);
+      expect(migrated).toEqual([valid]);
+    });
   });
 
   describe('BenchmarkStore integration', () => {
