@@ -203,7 +203,7 @@ async function answer(ctx: LlamaContext, index: number, max: number) {
       throw new Error('incomplete-answer');
     }
     const text = Array.from(
-      visibleText(limit ? answerText : result.content),
+      visibleText(limit ? answerText : (result.content ?? answerText)),
     ).slice(0, 6000);
     // Prompt evaluation can emit a token that the timing counter excludes.
     const tokenLimit =
@@ -282,8 +282,8 @@ export async function runLongAnswer(
     onTurn?.(0);
     await save();
     phase = 'download';
-    entered = true;
     await modelStore.enterBenchmarkMode();
+    entered = true;
     const target = await stage(pin, config);
     phase = 'load';
     const start = Date.now();
