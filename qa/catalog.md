@@ -24,6 +24,7 @@
 - S-16 (F-1, Common): Document chunking handles non-finite options safely and never splits UTF-16 surrogate pairs in long astral-plane tokens. Acceptance criteria: `chunkPage` falls back to defaults on `NaN`/`Infinity`, and `tokenizeWithSpans` preserves surrogate pairs.
 - S-17 (F-1, Occasional): System TTS voice discovery numbers voices starting at `Voice 1` even when `name` falls back to `identifier` and handles omitted `language` without crashing. Acceptance criteria: `getSystemVoices` passes both fallback regression tests.
 - S-18 (F-1, Occasional): Render-perf CI gate fails on duplicate scenario names in both bootstrap and compared PR runs. Acceptance criteria: `evaluate` in `scripts/perf-gate.js` reports `duplicate-name` and `failed: true` for duplicate `currentEntries` when `bootstrap` is `false`.
+- S-19 (F-1, Rare): App-icon generator terminates preview path resolution cleanly even when no ancestor directory exists (such as an unmounted Windows drive). Acceptance criteria: `realPath` breaks at filesystem root (`parent === existing`) instead of looping infinitely.
 
 ## Tasks and Bugs
 
@@ -44,7 +45,8 @@
 - B-7 (S-15, P2, blocks QA-15): `AgentRunner` leaves `tool_choice` set on forced-final turns without `tools`, and `agentStateReducer` churns references on anonymous deltas and drops 2nd tool names (#185, fixed in PR #186).
 - B-8 (S-16, P2, blocks QA-16): `chunkPage` crashes/truncates on non-finite options and `tokenizeWithSpans` splits astral UTF-16 surrogate pairs in `src/services/rag/chunk.ts:49-56,108-116` (#189, fixed in PR #190).
 - B-9 (S-17, P2, blocks QA-17): `src/services/tts/engines/system/voices.ts:25,46` renders `Voice 0` when `name` is omitted and crashes with `TypeError` when `language` is undefined (#193, fixed in PR #194).
-- B-10 (S-18, P2, blocks QA-18): `scripts/perf-gate.js:213-222` skips duplicate scenario name detection on compared (`bootstrap: false`) PR runs.
+- B-10 (S-18, P2, blocks QA-18): `scripts/perf-gate.js:213-222` skips duplicate scenario name detection on compared (`bootstrap: false`) PR runs (#197, fixed in PR #198).
+- B-11 (S-19, P3, blocks QA-19): `realPath` in `scripts/generate-app-icons.js:656-666` loops forever when no ancestor directory exists on Windows.
 
 ## Test Cases
 
@@ -66,6 +68,7 @@
 - QA-16 (S-16, bug regression): `src/services/rag/__tests__/chunk.test.ts` — verifies non-finite `targetTokens`/`overlapTokens` fallback and surrogate-pair preservation on astral-plane tokens.
 - QA-17 (S-17, bug regression): `src/services/tts/engines/system/__tests__/voices.test.ts` — verifies `Voice 1` numbering on `identifier` fallback and crash-free formatting when `language` is undefined.
 - QA-18 (S-18, bug regression): `scripts/__tests__/perf-gate.test.js` — verifies `evaluate` fails with `duplicate-name` on compared runs (`bootstrap: false`) when `currentEntries` has duplicate scenario names.
+- QA-19 (S-19, bug regression): `scripts/__tests__/generate-app-icons.test.js` — verifies `generate({root, previewDir})` terminates without looping when `fs.existsSync` returns `false` up to the filesystem root.
 
 ## Runs
 
@@ -90,4 +93,5 @@
 | QA-15 | 3/87 failed (`tool_choice` leak + reducer churn/drop) | pass | #185 / PR #186 |
 | QA-16 | 2/8 failed (`NaN` crash + surrogate split) | pass | #189 / PR #190 |
 | QA-17 | 2/11 failed (`Voice 0` + undefined `language` crash) | pass | #193 / PR #194 |
-| QA-18 | 1/32 failed (`bootstrap: false` duplicate-name skipped) | pass | `perf-gate.js` duplicate-name fix |
+| QA-18 | 1/32 failed (`bootstrap: false` duplicate-name skipped) | pass | #197 / PR #198 |
+| QA-19 | 1/136 failed (`realPath` infinite loop on missing root) | pass | `generate-app-icons.js` root-termination fix |
