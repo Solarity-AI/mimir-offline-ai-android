@@ -205,6 +205,33 @@ describe('Non-chat WatermelonDB models', () => {
 
       errSpy.mockRestore();
     });
+
+    it('migrates older versioned completion settings and guards null/non-object in setValue', async () => {
+      const completionRecord: any = makeModel(GlobalSetting, {
+        key: 'newChatCompletionSettings',
+        value: '{}',
+        update: jest.fn(async (mutator: (r: any) => void) => {
+          mutator(completionRecord);
+          return completionRecord;
+        }),
+      });
+
+      await completionRecord.setValue({version: 3, n_predict: 1024});
+      expect(JSON.parse(completionRecord.value)).toMatchObject({
+        version: CURRENT_COMPLETION_SETTINGS_VERSION,
+        n_predict: -1,
+      });
+
+      await completionRecord.setValue(null);
+      expect(JSON.parse(completionRecord.value)).toMatchObject({
+        version: CURRENT_COMPLETION_SETTINGS_VERSION,
+      });
+
+      await completionRecord.setValue(['bad']);
+      expect(JSON.parse(completionRecord.value)).toMatchObject({
+        version: CURRENT_COMPLETION_SETTINGS_VERSION,
+      });
+    });
   });
 
   describe('SyncStatus', () => {

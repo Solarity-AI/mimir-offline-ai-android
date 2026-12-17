@@ -45,6 +45,7 @@
 - S-39 (F-1, Common): `VoiceModeController` cancels stale async entry flows on screen blur, dispose, or exit instead of opening the mic or showing sheets off-screen, and `useVoiceCapture` recovers cleanly with teardown when `captureMemoryFit()` rejects or `AudioRecord.start()` throws. Acceptance criteria: `useVoiceMode.test.ts` and `useVoiceCapture.test.ts` pass all 5 new regression checks.
 - S-40 (F-1, Common): Utility validators enforce `isSafePathSegment` and regular-file counts in `cacheUtils`, `pocketpal:` scheme in `hubRunLink`, plain-object JSON in `palshub-template-parser`, exact/subdomain host matching for HuggingFace in `errors`, object/finite-version guards in migration helpers, and positive finite `effectiveNCtx` in `bannerVariantResolver`. Acceptance criteria: all 7 utility test suites pass the 20 new regression checks.
 - S-41 (F-1, Common): `parseDeviceRules` rejects query/fragment characters (`?`/`#`) in repo/filename segments and derived HuggingFace URLs, requires strictly positive `size_bytes` for candidates, mmproj, and drafts, and throws on invalid `ram_bands` `max_bytes` instead of coercing them to unbounded `null`. Acceptance criteria: `src/services/deviceRules/__tests__/parse.test.ts` passes all 11 new regression checks.
+- S-42 (F-1, Common): `LocalPal.completionSettingsObject` rejects JSON arrays and runs `migrateCompletionSettings` before merging defaults, and `GlobalSetting.setValue` guards `null`/non-object values and migrates any completion settings below `CURRENT_COMPLETION_SETTINGS_VERSION`. Acceptance criteria: `LocalPal.test.ts` and `nonChatModels.test.ts` pass all regression checks.
 
 ## Tasks and Bugs
 
@@ -86,7 +87,8 @@
 - B-30 (S-38, P1, blocks QA-38): `CascadeVoiceEngine` leaks Whisper/TTS runtimes on concurrent `release()` or failed `preload()` and hangs on `interrupt()` when TTS stays non-idle, `TTSStore` releases after toggling back on or foregrounding, `TTSRuntime.invalidate()` drops mid-load invalidations, and Kokoro/Kitten/Supertonic/Whisper emit negative progress for `contentLength === -1` (#240, fixed in PR #241).
 - B-31 (S-39, P1, blocks QA-39): `VoiceModeController` in `src/hooks/useVoiceMode.ts:160-311` lacks an entry token and focus/open/dispose re-checks across `await` boundaries, and `useVoiceCapture` in `src/hooks/useVoiceCapture.ts:206-295` leaves `captureState` wedged in `'requesting_perm'` with a leaked listener if `captureMemoryFit()` rejects or `AudioRecord.start()` throws (#242, fixed in PR #243).
 - B-32 (S-40, P2, blocks QA-40): `cacheUtils` counts subdirectories and allows path traversal in `clearSessionCacheForPal`, `hubRunLink` accepts non-`pocketpal:` schemes, `palshub-template-parser` returns arrays/primitives from JSON schema, `errors.ts` matches HuggingFace by substring, `validateContextInitParams` throws on non-objects, `migrateCompletionSettings` skips migration on non-finite versions, and `bannerVariantResolver` divides by `effectiveNCtx <= 0` (#244, fixed in PR #245).
-- B-33 (S-41, P2, blocks QA-41): `src/services/deviceRules/parse.ts:81-83,203-227,237-309` permits `?`/`#` URL injection in `hf_repo`/`hf_filename`, accepts `size_bytes <= 0` for candidate/mmproj/draft, and coerces invalid `ram_bands` `max_bytes` to unbounded `null` (#246).
+- B-33 (S-41, P2, blocks QA-41): `src/services/deviceRules/parse.ts:81-83,203-227,237-309` permits `?`/`#` URL injection in `hf_repo`/`hf_filename`, accepts `size_bytes <= 0` for candidate/mmproj/draft, and coerces invalid `ram_bands` `max_bytes` to unbounded `null` (#246, fixed in PR #247).
+- B-34 (S-42, P2, blocks QA-42): `LocalPal.completionSettingsObject` in `src/database/models/LocalPal.ts:146-172` accepts arrays and stamps `defaultCompletionParams.version` before migration, bypassing v4 `n_predict` migration, and `GlobalSetting.setValue` in `src/database/models/GlobalSetting.ts:47-55` skips migration for `version < 4` and throws on `null` (#248).
 
 ## Test Cases
 
@@ -129,6 +131,7 @@
 - QA-39 (S-39, bug regression): `src/hooks/__tests__/useVoiceMode.test.ts` and `src/hooks/__tests__/useVoiceCapture.test.ts` — verify blur/dispose cancellation across async setup/voice-file/memory checks and recovery plus listener cleanup on `captureMemoryFit()` rejection or `AudioRecord.start()` throw.
 - QA-40 (S-40, bug regression): `cacheUtils.test.ts`, `hubRunLink.test.ts`, `palshub-template-parser.test.ts`, `errors.test.ts`, `contextInitParamsVersions.test.ts`, `completionSettingsVersions.test.ts`, and `bannerVariantResolver.test.ts` — verify file count/path safety, `pocketpal:` scheme, plain-object template schema, HuggingFace host boundary, object/version guards, and positive finite `effectiveNCtx`.
 - QA-41 (S-41, bug regression): `src/services/deviceRules/__tests__/parse.test.ts` — verifies `?`/`#` injection rejection in repo/filename, `size_bytes > 0` enforcement on candidate/mmproj/draft, and strict error throw on invalid `ram_bands` `max_bytes`.
+- QA-42 (S-42, bug regression): `src/database/models/__tests__/LocalPal.test.ts` and `src/database/models/__tests__/nonChatModels.test.ts` — verify array rejection and v4 migration before default merge in `LocalPal`, plus `null`/array guarding and version-floor migration in `GlobalSetting.setValue`.
 
 ## Runs
 
@@ -184,4 +187,5 @@
 | QA-38 | 11/375 failed (cascade prepare/release/interrupt races, TTSStore post-stop release races, TTSRuntime mid-load invalidate, negative `contentLength === -1` progress) | pass | #240 / PR #241 |
 | QA-39 | 4/176 failed (voice mode opened mic/sheet after blur during async entry; capture wedged in `requesting_perm` on memory probe or `AudioRecord.start` failure) | pass | #242 / PR #243 |
 | QA-40 | 20/178 failed (cache traversal/dir count, arbitrary `hubRunLink` schemes, non-object template JSON, substring HF host match, `validateContextInitParams` crash, non-finite version migration skip, `effectiveNCtx <= 0`) | pass | #244 / PR #245 |
-| QA-41 | 11/81 failed (`?`/`#` URL injection in repo/filename, non-positive `size_bytes` accepted, invalid `ram_bands` `max_bytes` coerced to unbounded `null`) | pass | #246 |
+| QA-41 | 11/81 failed (`?`/`#` URL injection in repo/filename, non-positive `size_bytes` accepted, invalid `ram_bands` `max_bytes` coerced to unbounded `null`) | pass | #246 / PR #247 |
+| QA-42 | 2/17 failed (`LocalPal` array accepted and v4 `n_predict` migration bypassed; `GlobalSetting.setValue` skipped v3 migration and threw on `null`) | pass | #248 |

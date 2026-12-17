@@ -1,7 +1,10 @@
 import {Model} from '@nozbe/watermelondb';
 import {field, text} from '@nozbe/watermelondb/decorators';
 import {CompletionParams} from '../../utils/completionTypes';
-import {migrateCompletionSettings} from '../../utils/completionSettingsVersions';
+import {
+  CURRENT_COMPLETION_SETTINGS_VERSION,
+  migrateCompletionSettings,
+} from '../../utils/completionSettingsVersions';
 
 export default class GlobalSetting extends Model {
   static table = 'global_settings';
@@ -45,10 +48,17 @@ export default class GlobalSetting extends Model {
   }
 
   setValue<T>(value: T) {
-    // For completion settings, ensure version is set
+    // For completion settings, guard non-objects and migrate older/invalid versions
     if (this.key === 'newChatCompletionSettings') {
-      const settings = value as unknown as CompletionParams;
-      if (settings.version === undefined) {
+      const settings =
+        value && typeof value === 'object' && !Array.isArray(value)
+          ? (value as unknown as CompletionParams)
+          : ({} as CompletionParams);
+      if (
+        typeof settings.version !== 'number' ||
+        !Number.isFinite(settings.version) ||
+        settings.version < CURRENT_COMPLETION_SETTINGS_VERSION
+      ) {
         value = migrateCompletionSettings(settings) as unknown as T;
       }
     }

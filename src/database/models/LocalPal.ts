@@ -150,17 +150,23 @@ export default class LocalPal extends Model {
         : undefined;
 
       // Validate that the settings object contains completion parameters
-      if (settings && typeof settings === 'object') {
-        // Import defaultCompletionParams here to avoid circular dependency
+      if (
+        settings &&
+        typeof settings === 'object' &&
+        !Array.isArray(settings)
+      ) {
+        // Import completion settings helpers here to avoid circular dependency
         const {
           defaultCompletionParams,
+          migrateCompletionSettings,
         } = require('../../utils/completionSettingsVersions');
 
-        // Merge with defaults to ensure all required fields are present
-        // This is especially important for PalsHub pals that may only have partial settings
+        // Migrate before merging defaults so legacy records aren't stamped as
+        // current-version before migrations run.
+        const migratedSettings = migrateCompletionSettings(settings);
         const mergedSettings = {
           ...defaultCompletionParams,
-          ...settings,
+          ...migratedSettings,
         };
         return mergedSettings as CompletionParams;
       }
