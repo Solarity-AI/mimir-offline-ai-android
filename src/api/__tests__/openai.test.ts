@@ -1288,6 +1288,67 @@ describe('streamChatCompletion', () => {
     expect(result.content).toBe('partial');
   });
 
+  it('stops processing remaining events in a chunk and clears idle timer when onToken aborts', async () => {
+    jest.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const onToken = jest.fn(() => {
+        controller.abort();
+      });
+      const resultPromise = streamChatCompletion(
+        {
+          samplers: {},
+          messages: [{role: 'user', content: 'Hi'}],
+          model: 'test-model',
+        },
+        endpointFor(),
+        controller.signal,
+        onToken,
+      );
+
+      const xhr = MockXHR.instances[0];
+      xhr.simulateHeaders(200);
+      xhr.simulateProgress(
+        'data: {"choices":[{"delta":{"content":"a"},"finish_reason":null}]}\n\n' +
+          'data: {"choices":[{"delta":{"content":"b"},"finish_reason":null}]}\n\n',
+      );
+
+      const result = await resultPromise;
+      expect(result.interrupted).toBe(true);
+      expect(result.content).toBe('a');
+      expect(onToken).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
+
+  it('rejects when XHR aborts unexpectedly without caller AbortSignal', async () => {
+    const resultPromise = streamChatCompletion(
+      {
+        samplers: {},
+        messages: [{role: 'user', content: 'Hi'}],
+        model: 'test-model',
+      },
+      endpointFor(),
+    );
+
+    const xhr = MockXHR.instances[0];
+    xhr.simulateHeaders(200);
+    xhr.abort();
+
+    const outcome = await Promise.race([
+      resultPromise.then(
+        () => 'resolved',
+        (err: Error) => err.message,
+      ),
+      new Promise<string>(resolve => setTimeout(() => resolve('hung'), 50)),
+    ]);
+
+    expect(outcome).toBe('Completion aborted');
+  });
+
   it('captures server-side timings from SSE events (llama.cpp)', async () => {
     const resultPromise = streamChatCompletion(
       {

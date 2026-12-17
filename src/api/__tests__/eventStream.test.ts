@@ -239,4 +239,19 @@ describe('openEventStream', () => {
 
     expect(handlers.onNetworkError).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps connectTimeout armed and ignores progress chunks on non-2xx responses', () => {
+    const {handlers} = recordingHandlers();
+    openEventStream('http://h/sse', options, handlers);
+    const xhr = MockXHR.instances[0];
+
+    xhr.headers(500);
+    xhr.progress('data: {"error":"boom"}\n\n');
+
+    expect(handlers.onOpen).not.toHaveBeenCalled();
+    expect(handlers.onEvents).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(1000);
+    expect(handlers.onConnectTimeout).toHaveBeenCalledTimes(1);
+  });
 });
