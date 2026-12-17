@@ -494,10 +494,14 @@ export async function streamChatCompletion(
     const clearIdleTimer = () => {
       if (idleTimer) {
         clearTimeout(idleTimer);
+        idleTimer = null;
       }
     };
     const resetIdleTimer = () => {
       clearIdleTimer();
+      if (signal?.aborted) {
+        return;
+      }
       idleTimer = setTimeout(() => {
         stream.close();
         reject(new Error('Idle timeout: no data received'));
@@ -543,6 +547,9 @@ export async function streamChatCompletion(
 
     const processEvents = (events: Iterable<SSEEvent>) => {
       for (const event of events) {
+        if (signal?.aborted) {
+          return;
+        }
         if (event === 'done') {
           return;
         }
@@ -751,6 +758,8 @@ export async function streamChatCompletion(
               tokens_predicted: tokensPredicted,
               interrupted: true,
             });
+          } else {
+            reject(new Error('Completion aborted'));
           }
         },
       },

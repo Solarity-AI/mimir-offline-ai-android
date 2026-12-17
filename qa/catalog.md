@@ -26,6 +26,7 @@
 - S-18 (F-1, Occasional): Render-perf CI gate fails on duplicate scenario names in both bootstrap and compared PR runs. Acceptance criteria: `evaluate` in `scripts/perf-gate.js` reports `duplicate-name` and `failed: true` for duplicate `currentEntries` when `bootstrap` is `false`.
 - S-19 (F-1, Rare): App-icon generator terminates preview path resolution cleanly even when no ancestor directory exists (such as an unmounted Windows drive). Acceptance criteria: `realPath` breaks at filesystem root (`parent === existing`) instead of looping infinitely.
 - S-20 (F-1, Occasional): Rotating the local API key while the local API server is starting keeps the rotated key active once listening begins. Acceptance criteria: `start()` never overwrites a concurrent `rotateApiKey()` key across `readApiKey()` or `readLanAddress()` awaits.
+- S-21 (F-1, Common): Remote SSE streaming handles mid-chunk aborts, unexpected native `xhr.onabort`, and non-2xx error bodies cleanly without leaked timers, hung promises, or error chunks delivered as events. Acceptance criteria: `eventStream.ts` and `openai.ts` pass all 3 regression tests.
 
 ## Tasks and Bugs
 
@@ -48,7 +49,8 @@
 - B-9 (S-17, P2, blocks QA-17): `src/services/tts/engines/system/voices.ts:25,46` renders `Voice 0` when `name` is omitted and crashes with `TypeError` when `language` is undefined (#193, fixed in PR #194).
 - B-10 (S-18, P2, blocks QA-18): `scripts/perf-gate.js:213-222` skips duplicate scenario name detection on compared (`bootstrap: false`) PR runs (#197, fixed in PR #198).
 - B-11 (S-19, P3, blocks QA-19): `realPath` in `scripts/generate-app-icons.js:656-666` loops forever when no ancestor directory exists on Windows (#199, fixed in PR #200).
-- B-12 (S-20, P2, blocks QA-20): `LocalApiServerStore.start()` in `src/store/LocalApiServerStore.ts:209-215,249-291` overwrites a concurrent `rotateApiKey()` update with the stale key read before awaiting.
+- B-12 (S-20, P2, blocks QA-20): `LocalApiServerStore.start()` in `src/store/LocalApiServerStore.ts:209-215,249-291` overwrites a concurrent `rotateApiKey()` update with the stale key read before awaiting (#201, fixed in PR #202).
+- B-13 (S-21, P2, blocks QA-21): `src/api/eventStream.ts:85-111` clears `connectTimer` and emits progress chunks on non-2xx responses, while `src/api/openai.ts:544-577,744-755` leaks a 60 s idle timer on mid-chunk abort and hangs on unexpected `xhr.onabort`.
 
 ## Test Cases
 
@@ -72,6 +74,7 @@
 - QA-18 (S-18, bug regression): `scripts/__tests__/perf-gate.test.js` — verifies `evaluate` fails with `duplicate-name` on compared runs (`bootstrap: false`) when `currentEntries` has duplicate scenario names.
 - QA-19 (S-19, bug regression): `scripts/__tests__/generate-app-icons.test.js` — verifies `generate({root, previewDir})` terminates without looping when `fs.existsSync` returns `false` up to the filesystem root.
 - QA-20 (S-20, bug regression): `src/store/__tests__/LocalApiServerStore.test.ts` — verifies keys rotated while `readApiKey()` or `getWifiIPv4()` is pending in `start()` remain enforced (HTTP 200) and displayed as `revealedApiKey`.
+- QA-21 (S-21, bug regression): `src/api/__tests__/eventStream.test.ts` and `src/api/__tests__/openai.test.ts` — verify non-2xx progress chunk suppression + armed `connectTimeout`, mid-chunk abort cleanup with 0 leaked timers, and unexpected `xhr.onabort` rejection.
 
 ## Runs
 
@@ -98,4 +101,5 @@
 | QA-17 | 2/11 failed (`Voice 0` + undefined `language` crash) | pass | #193 / PR #194 |
 | QA-18 | 1/32 failed (`bootstrap: false` duplicate-name skipped) | pass | #197 / PR #198 |
 | QA-19 | 1/136 failed (`realPath` infinite loop on missing root) | pass | #199 / PR #200 |
-| QA-20 | 2/70 failed (rotated key overwritten -> 401 during `start`) | pass | `LocalApiServerStore` `keyEpoch` fix |
+| QA-20 | 2/70 failed (rotated key overwritten -> 401 during `start`) | pass | #201 / PR #202 |
+| QA-21 | 3/97 failed (mid-chunk abort timer leak, `onAbort` hang, non-2xx progress) | pass | SSE `eventStream` + `openai` reliability fixes |

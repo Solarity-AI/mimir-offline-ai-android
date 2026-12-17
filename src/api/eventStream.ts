@@ -83,8 +83,8 @@ export function openEventStream(
       return;
     }
     if (xhr.readyState === XMLHttpRequest.HEADERS_RECEIVED) {
-      clearTimeout(connectTimer);
       if (isSuccess(xhr.status)) {
+        clearTimeout(connectTimer);
         handlers.onOpen?.();
       }
     }
@@ -100,7 +100,11 @@ export function openEventStream(
   };
 
   xhr.onprogress = () => {
-    if (closed || signal?.aborted) {
+    if (
+      closed ||
+      signal?.aborted ||
+      (xhr.status !== 0 && !isSuccess(xhr.status))
+    ) {
       lastProcessedLength = xhr.responseText.length;
       return;
     }
