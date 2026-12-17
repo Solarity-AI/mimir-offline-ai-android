@@ -1,0 +1,197 @@
+import type {Translations} from '../locales/types';
+
+type Descriptions = Translations['models']['descriptions'];
+
+// A repository can offer several different files. Attach copy to the exact
+// bytes, independently of the evidence used to publish verified downloads.
+const sources: Record<
+  string,
+  {
+    key: keyof Descriptions;
+    displayName: string;
+    cardUrl: string;
+  }
+> = {
+  b22df65673b54ed326f18f74826d76f3b65dadc237ffd6306cd52be04544827d: {
+    key: 'small-01',
+    displayName: 'LFM3 1.7B Uncensored',
+    cardUrl: 'https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF',
+  },
+  be3ccca13a9d1bc8b67165ea80bd103cd6151a37ad131183cc7ca388f78d9517: {
+    key: 'small-02',
+    displayName: 'Qwen3.5 2B Aggressive',
+    cardUrl:
+      'https://huggingface.co/HauhauCS/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive',
+  },
+  dee99767336c7dd5a34a2c7de61053948ab530520d30f9dfdc856476106a5c56: {
+    key: 'small-03',
+    displayName: 'Aurum 2B',
+    cardUrl: 'https://huggingface.co/2Beyes/Aurum-2B-Uncensored-GGUF',
+  },
+  aa25eea787afe56a097268f7ed3460cb623e1901d2e89cd2b654cabb42f80636: {
+    key: 'small-04',
+    displayName: 'Huihui Qwen3.5 2B',
+    cardUrl:
+      'https://huggingface.co/mradermacher/Huihui-Qwen3.5-2B-abliterated-GGUF',
+  },
+  b145feb7fcc28fd0b4d0c2ef10a0f9ba4cbde17920ef2eb717afc8e8c6209e25: {
+    key: 'small-05',
+    displayName: 'LFM3 1.7B Heretic',
+    cardUrl:
+      'https://huggingface.co/Vortecks/LFM3-1.7B-Heretic-Abliterated-GGUF',
+  },
+  '61713f6d29b507f0ddd2ed989683e3a5e997b920b0c4901ee8f332321d4b0cc9': {
+    key: 'small-06',
+    displayName: 'Qwen3.8 2B Uncensored',
+    cardUrl: 'https://huggingface.co/atakhadivi/Qwen3.8-2B-Uncensored-GGUF',
+  },
+  a72d017eada50fd04fd39290ca86f5c1189ff8eac60f6cab41b5b0eb38199945: {
+    key: 'small-07',
+    displayName: 'Qwen3.8 2B Distill',
+    cardUrl:
+      'https://huggingface.co/mradermacher/Qwen3.8-2B-Distill-heretic-i1-GGUF',
+  },
+  '54e2a3903cbd0ff264b770f29ac59c1fc547d2865db2b42e4e3ef36700767946': {
+    key: 'small-08',
+    displayName: 'Huihui Qwen3.5 0.8B',
+    cardUrl:
+      'https://huggingface.co/mradermacher/Huihui-Qwen3.5-0.8B-abliterated-GGUF',
+  },
+  '87f9f8b0196102e890aa1c1ad808101b986378e166c1caf27e41a558a629be7e': {
+    key: 'small-09',
+    displayName: 'Luciole 1B',
+    cardUrl:
+      'https://huggingface.co/NuclearDorfus/Luciole-1B-Instruct-1.1-Heretic-GGUF',
+  },
+  df45f27b1fc67f0b3f69340f5661df25d6f010298856e52240fb8374840d9c97: {
+    key: 'small-10',
+    displayName: 'MiniCPM-V 4.7 1B',
+    cardUrl: 'https://huggingface.co/saidutta69/MiniCPM-V-4.7-1B-heretic',
+  },
+  '79e28ecacf84e75b6056cf4059636d435aa9eb67795780f7b7dbc7d32a962741': {
+    key: 'medium-01',
+    displayName: 'Qwen3.5 4B Aggressive',
+    cardUrl:
+      'https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive',
+  },
+  '1f4fc7260a536f3fbbb9bf23fe85f6fe7e544b7a858bedb6fc7f7000e7622b81': {
+    key: 'medium-02',
+    displayName: 'DeepSeek Qwen 4B',
+    cardUrl:
+      'https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic-GGUF',
+  },
+  '423f10b6ec2d99c3378143d7cd3b80eb4887b3ed92103103ac59173b404f4f7c': {
+    key: 'medium-03',
+    displayName: 'Huihui Qwen3.5 4B',
+    cardUrl:
+      'https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF',
+  },
+  aa866c1e514468f3d0f33971679d63c11b7c9c47acddd1cc5785fc467e52c21d: {
+    key: 'medium-04',
+    displayName: 'Gemma 4 E2B Aggressive',
+    cardUrl:
+      'https://huggingface.co/HauhauCS/Gemma-4-E2B-Uncensored-HauhauCS-Aggressive',
+  },
+  b458a896b652de933a587a660c21a4b2516f936934db328ae44bbad7a4518ac5: {
+    key: 'medium-05',
+    displayName: 'Gemma 4 E2B Heretic',
+    cardUrl:
+      'https://huggingface.co/llmfan46/gemma-4-E2B-it-ultra-uncensored-heretic-GGUF',
+  },
+  '6fc01953c2c13b111fb5efabf2b7c94e916a42c8ad8f28f005378035b6fc28c3': {
+    key: 'medium-06',
+    displayName: 'Spark X2.6 4B',
+    cardUrl: 'https://huggingface.co/SC117/Spark-X2.6-4B-abliterated-FIT-GGUF',
+  },
+  d93feb61a851c3eea675afb17f87277c8d84891ac25c2fd90c5d74721f0464b4: {
+    key: 'medium-07',
+    displayName: 'Nanbeige 4.3 3B',
+    cardUrl: 'https://huggingface.co/barozp/Nanbeige4.3-3B-Uncensored-GGUF',
+  },
+  '0900451ccd4f0a65bf0e8d3f2c224eff02ae9c961cb064de8b87e8a2118af3c2': {
+    key: 'medium-08',
+    displayName: 'NeoHorse 4B',
+    cardUrl:
+      'https://huggingface.co/huihui-ai/Huihui-NeoHorse-1-4B-abliterated-GGUF',
+  },
+  '2c4cc2a8e5f83b7f9fd480d33451dc502de211a57ba966929b464a3443468dbf': {
+    key: 'medium-09',
+    displayName: 'MiniCPM5 2B',
+    cardUrl:
+      'https://huggingface.co/Abiray/MiniCPM5-2B-heretic-abliterated-GGUF',
+  },
+  a7ef3fb12b7d5b7589b169cf0699d529c318a5b2e2fb9712d0a3818e528e83f2: {
+    key: 'medium-10',
+    displayName: 'Nemotron 3 Nano 4B',
+    cardUrl:
+      'https://huggingface.co/HauhauCS/Nemotron3-Nano-4B-Uncensored-HauhauCS-Aggressive',
+  },
+  ee180b66bc2dcd49f41e0d3c991d2eaab3078d651d97595852d16ae6d9af3c9e: {
+    key: 'large-01',
+    displayName: 'Ornith 1.5 9B',
+    cardUrl:
+      'https://huggingface.co/mradermacher/Ornith-1.5-9B-uncensored-GGUF',
+  },
+  '2ca636d9e81d3d23ca9b60c234fe185d30ec082eeba69ce770fdb0c76559a4f5': {
+    key: 'large-02',
+    displayName: 'Qwen3.5 9B Aggressive',
+    cardUrl:
+      'https://huggingface.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive',
+  },
+  b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65: {
+    key: 'large-03',
+    displayName: 'DeepSeek Qwen 9B',
+    cardUrl:
+      'https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF',
+  },
+  d0027dd3a9128d9323e9f282c8bf010a8526c46477584535991dc1a869b56e96: {
+    key: 'large-04',
+    displayName: 'Gemma 4 E4B Aggressive',
+    cardUrl:
+      'https://huggingface.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive',
+  },
+  f9dbbe3bdf396f65aec4e801516a1b868a510d96225417a8aa06763e3c5b97dc: {
+    key: 'large-05',
+    displayName: 'Gemma 4 E4B Heretic',
+    cardUrl:
+      'https://huggingface.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF',
+  },
+  ea1858ef4dc4b648b8dbb44612962a0333e945060dd0545ac0f28d7c4416e4b3: {
+    key: 'large-06',
+    displayName: 'Huihui Qwen3.5 9B',
+    cardUrl:
+      'https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF',
+  },
+  '88ce99bb696fbc921edc4f995c4beb12a66bf94319d00bfd5f44265d02fa6dfb': {
+    key: 'large-07',
+    displayName: 'Ornith 1.5 9B Obliterated',
+    cardUrl: 'https://huggingface.co/OBLITERATUS/Ornith-1.5-9B-OBLITERATED',
+  },
+  '7bda572597874a743ed26fbfbc0f9e75a782c5d1489115cc13032eb0812d4e23': {
+    key: 'large-08',
+    displayName: 'Qwen3.8 9B Distill',
+    cardUrl:
+      'https://huggingface.co/mradermacher/Qwen3.8-9B-Distill-uncensored-heretic-GGUF',
+  },
+  '11d81ce53c9f1003e9332652d7be00b7f343bbb4345aafeba450ec1beb2d6dd5': {
+    key: 'large-09',
+    displayName: 'Qwythos 9B',
+    cardUrl:
+      'https://huggingface.co/huihui-ai/Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-GGUF',
+  },
+  '6f31c73b2fcac7464045f99a42dad707fe999e3691ca205fe4875358d14f0779': {
+    key: 'large-10',
+    displayName: 'Nemotron 3.5 Bolt E4B',
+    cardUrl:
+      'https://huggingface.co/AtomicChat/NVIDIA-Nemotron-3.5-Bolt-E4B-Uncensored-GGUF',
+  },
+};
+
+export function candidateDetails(sha256: string, descriptions: Descriptions) {
+  const source = sources[sha256];
+  if (!source?.key) {
+    return undefined;
+  }
+  const {key, displayName, cardUrl} = source;
+  return {displayName, cardUrl, description: descriptions[key]};
+}
