@@ -202,6 +202,7 @@ export class TTSStore {
   lastSpokenMessageId: string | null = null;
 
   private appStateSubscription: {remove: () => void} | null = null;
+  private lastAppState: string | null | undefined = AppState.currentState;
   private sessionReactionDispose: (() => void) | null = null;
   /**
    * Voice id pending restore after a forced engine re-download (e.g. Kokoro
@@ -220,10 +221,15 @@ export class TTSStore {
   constructor() {
     makeAutoObservable<
       TTSStore,
-      'holdFirstChunk' | 'voiceStream' | 'stopsSettled'
+      'holdFirstChunk' | 'voiceStream' | 'stopsSettled' | 'lastAppState'
     >(
       this,
-      {holdFirstChunk: false, voiceStream: false, stopsSettled: false},
+      {
+        holdFirstChunk: false,
+        voiceStream: false,
+        stopsSettled: false,
+        lastAppState: false,
+      },
       {autoBind: true},
     );
     makePersistable(this, {
@@ -374,6 +380,7 @@ export class TTSStore {
   }
 
   private handleAppStateChange = (nextAppState: AppStateStatus) => {
+    this.lastAppState = nextAppState;
     if (nextAppState === 'background' && !this.speechServiceWanted) {
       // Stop in-flight audio AND release the active engine's native
       // resources (200-450 MB depending on engine). Re-init is lazy on
@@ -382,7 +389,15 @@ export class TTSStore {
       // interruptions (Control Center, incoming call sheet, notification
       // tap) that shouldn't tear down a 200+ MB engine.
       this.stop('background')
-        .then(() => ttsRuntime.release())
+        .then(() => {
+          if (
+            this.lastAppState === 'background' &&
+            this.playbackState.mode === 'idle' &&
+            !this.speechServiceWanted
+          ) {
+            return ttsRuntime.release();
+          }
+        })
         .catch(err => {
           console.warn('[TTSStore] background release failed:', err);
         });
@@ -505,7 +520,11 @@ export class TTSStore {
       // proactively — the user has signaled they don't want passive
       // playback. Re-init is lazy on the next preview / message replay.
       this.stop()
-        .then(() => ttsRuntime.release())
+        .then(() => {
+          if (!this.autoSpeakEnabled && this.playbackState.mode === 'idle') {
+            return ttsRuntime.release();
+          }
+        })
         .catch(err => {
           console.warn('[TTSStore] release on auto-speak off failed:', err);
         });
@@ -524,7 +543,11 @@ export class TTSStore {
     this.userTTSOverride = value;
     if (wasAvailable && !value) {
       this.stop()
-        .then(() => ttsRuntime.release())
+        .then(() => {
+          if (!this.isTTSAvailable && this.playbackState.mode === 'idle') {
+            return ttsRuntime.release();
+          }
+        })
         .catch(err => {
           console.warn('[TTSStore] release on TTS opt-out failed:', err);
         });

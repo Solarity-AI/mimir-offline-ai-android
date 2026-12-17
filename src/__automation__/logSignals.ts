@@ -299,7 +299,7 @@ export function deriveEffectiveBackend(signals: LogSignals): EffectiveBackend {
   const hasOpenCL = wKeys.some(k => k === 'OpenCL');
   const hasMetal = wKeys.some(k => k.startsWith('MTL'));
   const hasOnlyCPU =
-    wKeys.length > 0 && wKeys.every(k => k === 'CPU' || k === 'CPU_REPACK');
+    wKeys.length > 0 && wKeys.every(k => k === 'CPU' || k.startsWith('CPU_'));
 
   if (hasHTP) {
     if (

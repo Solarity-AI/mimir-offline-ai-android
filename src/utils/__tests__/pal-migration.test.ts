@@ -193,6 +193,22 @@ describe('pal-migration', () => {
       ).toBe('assistant');
     });
 
+    it('honors categories for empty parameterSchema and guards non-array parameterSchema', () => {
+      expect(
+        detectLegacyPalType(
+          makePal({parameterSchema: [], categories: ['Roleplay']}),
+        ),
+      ).toBe('roleplay');
+      expect(
+        detectLegacyPalType(
+          makePal({parameterSchema: [], categories: ['Video']}),
+        ),
+      ).toBe('video');
+      expect(
+        detectLegacyPalType(makePal({parameterSchema: undefined as any})),
+      ).toBe('assistant');
+    });
+
     it('rejects schemas of equal length with mismatched key or type', () => {
       const wrongKey = [
         {

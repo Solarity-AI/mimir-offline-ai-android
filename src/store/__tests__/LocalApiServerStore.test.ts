@@ -891,4 +891,75 @@ describe('LocalApiServerStore lifecycle', () => {
     expect(fresh.output).toMatch(/^HTTP\/1\.1 200 /);
     expect(store.revealedApiKey).toBe(rotatedKey);
   });
+
+  it('ignores late listening and connection events on a failed listener', async () => {
+    getPassword.mockResolvedValueOnce({username: 'apiKey', password: 'k1'});
+    const server = await startRunning();
+
+    // Sudden listener close transitions to failed and drops listener/apiKey.
+    server.emit('close');
+    expect(store.status).toBe('failed');
+
+    const lateSocket = server.connect();
+    lateSocket.receive(
+      MODELS.replace('\r\n\r\n', '\r\nAuthorization: Bearer k1\r\n\r\n'),
+    );
+    await flush();
+    expect(lateSocket.destroyed).toBe(true);
+    expect(lateSocket.output).toBe('');
+
+    const closeCallsBefore = server.close.mock.calls.length;
+    server.emitListening();
+    expect(store.status).toBe('failed');
+    expect(server.close.mock.calls.length).toBeGreaterThan(closeCallsBefore);
+  });
+
+  it('does not let stale clearApiKey, setApiKey, or launch Keychain reads clobber a newer key', async () => {
+    const resetPassword = Keychain.resetGenericPassword as jest.Mock;
+    const setPassword = Keychain.setGenericPassword as jest.Mock;
+
+    // 1. clearApiKey racing with rotateApiKey
+    let resolveReset!: () => void;
+    resetPassword.mockImplementationOnce(
+      () => new Promise<void>(resolve => (resolveReset = resolve)),
+    );
+    const clearing = store.clearApiKey();
+    const rotated = await store.rotateApiKey();
+    expect(rotated).toMatch(/^mimir_[0-9a-f]{48}$/);
+    resolveReset();
+    await expect(clearing).resolves.toBe(false);
+    expect(store.hasApiKey).toBe(true);
+    expect(store.revealedApiKey).toBe(rotated);
+
+    // 2. setApiKey racing with rotateApiKey
+    let resolveSet!: () => void;
+    setPassword.mockImplementationOnce(
+      () => new Promise<void>(resolve => (resolveSet = resolve)),
+    );
+    const setting = store.setApiKey('manual-key');
+    const rotatedAgain = await store.rotateApiKey();
+    expect(rotatedAgain).toMatch(/^mimir_[0-9a-f]{48}$/);
+    resolveSet();
+    await expect(setting).resolves.toBe(false);
+    expect(store.hasApiKey).toBe(true);
+    expect(store.revealedApiKey).toBe(rotatedAgain);
+
+    // 3. Constructor launch read resolving {kind: 'none'} after rotateApiKey
+    let resolveLaunchRead!: (value: false) => void;
+    let isolated!: typeof store;
+    jest.isolateModules(() => {
+      require('react-native-keychain').getGenericPassword.mockImplementationOnce(
+        () =>
+          new Promise<false>(resolve => {
+            resolveLaunchRead = resolve;
+          }),
+      );
+      isolated = require('../LocalApiServerStore').localApiServerStore;
+    });
+    const launchRotated = await isolated.rotateApiKey();
+    expect(launchRotated).toMatch(/^mimir_[0-9a-f]{48}$/);
+    resolveLaunchRead(false);
+    await flush();
+    expect(isolated.hasApiKey).toBe(true);
+  });
 });

@@ -85,6 +85,21 @@ describe('imageUtils', () => {
       await expect(
         downloadPalThumbnail(mockPalId, mockImageUrl),
       ).rejects.toThrow('Download failed with status: 404');
+      expect(mockRNFS.unlink).toHaveBeenCalledWith(expectedLocalPath);
+    });
+
+    it('cleans up partial file when downloadFile rejects', async () => {
+      mockRNFS.exists.mockResolvedValueOnce(true);
+      mockRNFS.exists.mockResolvedValueOnce(false);
+      mockRNFS.downloadFile.mockReturnValueOnce({
+        jobId: 1,
+        promise: Promise.reject(new Error('network drop')),
+      } as any);
+
+      await expect(
+        downloadPalThumbnail(mockPalId, mockImageUrl),
+      ).rejects.toThrow('network drop');
+      expect(mockRNFS.unlink).toHaveBeenCalledWith(expectedLocalPath);
     });
   });
 

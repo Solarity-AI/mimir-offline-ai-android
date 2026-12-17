@@ -17,8 +17,11 @@ export async function detectServerType(
   models: RemoteModelInfo[],
   headers: Record<string, string>,
 ): Promise<ServerType | undefined> {
-  // 1. llama.cpp sets a Server header
-  const serverHeader = headers.server || headers.Server || '';
+  // 1. llama.cpp sets a Server header (RFC 7230 field names are case-insensitive)
+  const serverHeader =
+    Object.entries(headers).find(
+      ([key]) => key.toLowerCase() === 'server',
+    )?.[1] ?? '';
   if (serverHeader === 'llama.cpp') {
     return 'llama.cpp';
   }

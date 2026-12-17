@@ -153,6 +153,26 @@ export function compareReports(
 /**
  * CLI entry point
  */
+export function defaultComparisonOutputPath(currentPath: string): string {
+  return /\.json$/i.test(currentPath)
+    ? currentPath.replace(/\.json$/i, '-comparison.json')
+    : `${currentPath}-comparison.json`;
+}
+
+export function parseThresholdFlag(
+  flag: string,
+  raw: string | undefined,
+): number {
+  if (raw === undefined || raw.trim() === '') {
+    throw new Error(`Invalid ${flag} value: ${raw ?? '(missing)'}`);
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`Invalid ${flag} value: ${raw}`);
+  }
+  return parsed;
+}
+
 function main(): void {
   const args = process.argv.slice(2);
   let pct: number | undefined;
@@ -161,12 +181,20 @@ function main(): void {
 
   const positionalArgs: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--pct' && i + 1 < args.length) {
-      pct = Number(args[i + 1]);
-      i++;
-    } else if (args[i] === '--mb' && i + 1 < args.length) {
-      mb = Number(args[i + 1]);
-      i++;
+    if (args[i] === '--pct') {
+      try {
+        pct = parseThresholdFlag('--pct', args[++i]);
+      } catch (e) {
+        console.error((e as Error).message);
+        process.exit(2);
+      }
+    } else if (args[i] === '--mb') {
+      try {
+        mb = parseThresholdFlag('--mb', args[++i]);
+      } catch (e) {
+        console.error((e as Error).message);
+        process.exit(2);
+      }
     } else if (args[i] === '--output' && i + 1 < args.length) {
       outputPath = args[i + 1];
       i++;
@@ -212,8 +240,7 @@ function main(): void {
 
   // Save result
   const resultJson = JSON.stringify(result, null, 2);
-  const savePath =
-    outputPath || currentPath.replace(/\.json$/, '-comparison.json');
+  const savePath = outputPath || defaultComparisonOutputPath(currentPath);
   fs.writeFileSync(savePath, resultJson);
 
   // Human-readable table to stderr

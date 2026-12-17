@@ -40,7 +40,9 @@ export const isHubLink = (url: string): boolean => {
   try {
     const parsed = new URL(url);
     return (
-      parsed.hostname === 'hub' && parsed.pathname.replace(/^\/+/, '') === 'run'
+      parsed.protocol === 'pocketpal:' &&
+      parsed.hostname === 'hub' &&
+      parsed.pathname.replace(/^\/+/, '') === 'run'
     );
   } catch {
     return false;
@@ -62,7 +64,7 @@ export const parseHubRunURL = (url: string): HubRunRequest | null => {
     return null;
   }
 
-  if (parsed.hostname !== 'hub') {
+  if (parsed.protocol !== 'pocketpal:' || parsed.hostname !== 'hub') {
     return null;
   }
 

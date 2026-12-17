@@ -223,6 +223,10 @@ export function migrateContextInitParams(
 export function validateContextInitParams(
   params: any,
 ): params is ContextInitParams {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
+    return false;
+  }
+
   const requiredFields = [
     'version',
     'n_ctx',

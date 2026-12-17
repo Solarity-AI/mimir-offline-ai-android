@@ -126,23 +126,25 @@ export function detectLegacyPalType(pal: Pal): LegacyPalType {
     return 'video';
   }
 
-  // Then check if schema matches known legacy schemas
+  // Then check if schema matches known non-empty legacy schemas
   if (schemasEqual(pal.parameterSchema, ROLEPLAY_SCHEMA)) {
     return 'roleplay';
   }
   if (schemasEqual(pal.parameterSchema, VIDEO_SCHEMA)) {
     return 'video';
   }
-  if (schemasEqual(pal.parameterSchema, ASSISTANT_SCHEMA)) {
-    return 'assistant';
-  }
 
-  // Check categories if available
+  // Check categories before ASSISTANT_SCHEMA (which is empty and would shadow
+  // parameterless roleplay/video pals).
   if (pal.categories?.some(cat => cat.toLowerCase().includes('roleplay'))) {
     return 'roleplay';
   }
   if (pal.categories?.some(cat => cat.toLowerCase().includes('video'))) {
     return 'video';
+  }
+
+  if (schemasEqual(pal.parameterSchema, ASSISTANT_SCHEMA)) {
+    return 'assistant';
   }
 
   // Default to assistant
@@ -161,12 +163,20 @@ export function getLegacyPalTypeForUI(pal: Pal): LegacyPalType {
  * Helper function to compare parameter schemas
  */
 function schemasEqual(schema1: any[], schema2: any[]): boolean {
+  if (!Array.isArray(schema1) || !Array.isArray(schema2)) {
+    return false;
+  }
   if (schema1.length !== schema2.length) {
     return false;
   }
 
   return schema1.every((param1, index) => {
     const param2 = schema2[index];
-    return param1.key === param2.key && param1.type === param2.type;
+    return (
+      Boolean(param1) &&
+      Boolean(param2) &&
+      param1.key === param2.key &&
+      param1.type === param2.type
+    );
   });
 }

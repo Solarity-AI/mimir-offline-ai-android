@@ -392,6 +392,22 @@ describe('deriveEffectiveBackend (Hexagon)', () => {
     expect(signals.hexagon_init).toBe(true);
     expect(deriveEffectiveBackend(signals)).toBe('cpu');
   });
+
+  it('returns "cpu" when only CPU_Mapped weight buffers landed under hexagon_init or opencl_init', () => {
+    const hexSignals = deriveLogSignals([
+      'ggml-hex: Hexagon backend (experimental) : allocating new registry : ndev 1',
+      'load_tensors:   CPU_Mapped model buffer size =  1169.07 MiB',
+      'load_tensors: offloaded 0/29 layers to GPU',
+    ]);
+    expect(deriveEffectiveBackend(hexSignals)).toBe('cpu');
+
+    const clSignals = deriveLogSignals([
+      'I/lm_ggml_opencl: Initializing OpenCL backend',
+      'load_tensors:   CPU_Mapped model buffer size =  1169.07 MiB',
+      'load_tensors: offloaded 0/29 layers to GPU',
+    ]);
+    expect(deriveEffectiveBackend(clSignals)).toBe('cpu');
+  });
 });
 
 // -----------------------------------------------------------------------------

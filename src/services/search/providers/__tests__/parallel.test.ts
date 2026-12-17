@@ -63,6 +63,28 @@ describe('ParallelProvider', () => {
     expect(hit).toEqual({title: 'P', url: 'https://e.com/p', snippet: ''});
   });
 
+  it('skips non-object hits and guards non-array excerpts or non-string fields', async () => {
+    (global.fetch as jest.Mock).mockReturnValue(
+      okJson({
+        results: [
+          null,
+          {
+            title: 7,
+            url: 'https://e.com/a',
+            excerpts: 'not-an-array',
+            published_date: 2026,
+          },
+          {title: 'B', url: 'https://e.com/b', excerpts: ['first', 99, 'two']},
+        ],
+      }),
+    );
+    const provider = new ParallelProvider(() => 'key');
+    await expect(provider.search('q', {maxResults: 3})).resolves.toEqual([
+      {title: '', url: 'https://e.com/a', snippet: ''},
+      {title: 'B', url: 'https://e.com/b', snippet: 'first two'},
+    ]);
+  });
+
   it('throws when no key is set', async () => {
     const provider = new ParallelProvider(() => '');
     await expect(provider.search('q', {maxResults: 3})).rejects.toThrow(

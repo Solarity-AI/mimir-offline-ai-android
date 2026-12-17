@@ -320,4 +320,27 @@ describe('mergeReports', () => {
       {name: 'flash_attn_type', values: ['on']},
     ]);
   });
+
+  it('expandGlob supports multiple wildcards and rejects overlapping prefix/suffix matches', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const {expandGlob} = require('../../e2e/scripts/merge-bench-reports');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-glob-'));
+    try {
+      fs.writeFileSync(path.join(tmp, 'a'), '');
+      fs.writeFileSync(path.join(tmp, 'a-mid-a'), '');
+      fs.writeFileSync(path.join(tmp, 'bench-android-q4.json'), '');
+      fs.writeFileSync(path.join(tmp, 'bench-ios-q8.json'), '');
+
+      expect(expandGlob(path.join(tmp, 'a*a')).sort()).toEqual([
+        path.join(tmp, 'a-mid-a'),
+      ]);
+      expect(expandGlob(path.join(tmp, 'bench-*-q4*.json')).sort()).toEqual([
+        path.join(tmp, 'bench-android-q4.json'),
+      ]);
+    } finally {
+      fs.rmSync(tmp, {recursive: true, force: true});
+    }
+  });
 });

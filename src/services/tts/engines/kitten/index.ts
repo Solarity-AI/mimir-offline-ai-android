@@ -118,9 +118,14 @@ export class KittenEngine implements NeuralEngine {
           cacheable: false,
           progressInterval: 500,
           progress: res => {
-            const contentLength = res.contentLength || 1;
-            perFileProgress[i] = Math.min(1, res.bytesWritten / contentLength);
-            reportOverall();
+            if (res.contentLength > 0) {
+              const bytesWritten = Math.max(0, res.bytesWritten || 0);
+              perFileProgress[i] = Math.min(
+                1,
+                bytesWritten / res.contentLength,
+              );
+              reportOverall();
+            }
           },
         }).promise;
 

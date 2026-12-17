@@ -91,12 +91,43 @@ describe('BraveProvider', () => {
 
   it('throws when the body is not a search envelope', async () => {
     const provider = new BraveProvider(() => 'key');
-    for (const body of [null, {}, {web: {results: []}}]) {
+    for (const body of [
+      null,
+      {},
+      {web: {results: []}},
+      {type: 'search', web: 'bad'},
+      {type: 'search', web: []},
+      {type: 'search', web: {results: 'bad'}},
+    ]) {
       (global.fetch as jest.Mock).mockReturnValue(okJson(body));
       await expect(provider.search('q', {maxResults: 3})).rejects.toThrow(
         /^unexpected response$/,
       );
     }
+  });
+
+  it('skips non-object items and coerces non-string fields safely', async () => {
+    (global.fetch as jest.Mock).mockReturnValue(
+      okJson({
+        type: 'search',
+        web: {
+          results: [
+            null,
+            'bad',
+            {
+              title: 42,
+              url: 'https://example.com/a',
+              description: ['bad'],
+              page_age: 123,
+            },
+          ],
+        },
+      }),
+    );
+    const provider = new BraveProvider(() => 'key');
+    await expect(provider.search('q', {maxResults: 3})).resolves.toEqual([
+      {title: '', url: 'https://example.com/a', snippet: ''},
+    ]);
   });
 
   it('returns [] for a search envelope with no web hits', async () => {

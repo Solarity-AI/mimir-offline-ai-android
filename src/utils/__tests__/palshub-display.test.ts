@@ -3,7 +3,11 @@ import {
   getPalActionText,
   isPalFree,
   shouldShowPalContent,
+  PAL_FILTER_LABELS,
+  PAL_SORT_OPTIONS,
 } from '../palshub-display';
+import {l10n} from '../../locales';
+import {uiStore} from '../../store';
 import {
   mockPalsHubPal,
   mockPremiumPalsHubPal,
@@ -73,6 +77,25 @@ describe('palshub-display', () => {
 
     it('returns true for owned premium pals', () => {
       expect(shouldShowPalContent(mockOwnedPremiumPal)).toBe(true);
+    });
+  });
+
+  describe('live localized labels', () => {
+    it('reflects uiStore.language changes on PAL_FILTER_LABELS and PAL_SORT_OPTIONS', () => {
+      const origLang = uiStore.language;
+      try {
+        (uiStore as any).language = 'es';
+        expect(PAL_FILTER_LABELS.all).toBe(l10n.es.palsScreen.filters.all);
+        expect(PAL_FILTER_LABELS.all).not.toBe(l10n.en.palsScreen.filters.all);
+        expect(PAL_FILTER_LABELS['my-pals']).toBe(
+          l10n.es.palsScreen.filters.myPals,
+        );
+        expect(PAL_SORT_OPTIONS[0].label).toBe(
+          l10n.es.palsScreen.sortOptions.newest,
+        );
+      } finally {
+        (uiStore as any).language = origLang;
+      }
     });
   });
 });

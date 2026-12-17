@@ -136,7 +136,7 @@ export class UIStore {
     value: any,
   ) {
     runInAction(() => {
-      if (this.pageStates[page]) {
+      if (Object.prototype.hasOwnProperty.call(this.pageStates, page)) {
         this.pageStates[page][key] = value;
       } else {
         console.error(`Page '${page}' does not exist in pageStates`);
@@ -155,10 +155,12 @@ export class UIStore {
       this._language = language;
     });
   }
-  get language() {
-    // If the language is not in l10n, return 'en'
-    // This can happen when the app removes a language from l10n
-    return this._language in l10n ? this._language : 'en';
+  get language(): AvailableLanguage {
+    // If the language is not an own key in l10n, return 'en'
+    // This can happen when the app removes a language from l10n or storage is corrupted
+    return Object.prototype.hasOwnProperty.call(l10n, this._language)
+      ? this._language
+      : 'en';
   }
 
   get l10n() {

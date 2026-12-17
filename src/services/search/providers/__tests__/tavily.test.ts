@@ -64,6 +64,27 @@ describe('TavilyProvider', () => {
     await expect(provider.search('q', {maxResults: 3})).resolves.toEqual([]);
   });
 
+  it('skips non-object items and coerces non-string fields safely', async () => {
+    (global.fetch as jest.Mock).mockReturnValue(
+      okJson({
+        results: [
+          null,
+          123,
+          {
+            title: ['x'],
+            url: 'https://e.com/a',
+            content: 99,
+            published_date: 7,
+          },
+        ],
+      }),
+    );
+    const provider = new TavilyProvider(() => 'key');
+    await expect(provider.search('q', {maxResults: 3})).resolves.toEqual([
+      {title: '', url: 'https://e.com/a', snippet: ''},
+    ]);
+  });
+
   it('throws when no key is set (never silent)', async () => {
     const provider = new TavilyProvider(() => '');
     await expect(provider.search('q', {maxResults: 3})).rejects.toThrow(

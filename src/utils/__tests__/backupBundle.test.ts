@@ -240,4 +240,65 @@ describe('backupBundle', () => {
     expect(parsed.sessions[0].messages[0].metadata?.imageUris).toEqual([]);
     expect(parsed.sessions[0].messages[1].metadata?.imageUris).toEqual([]);
   });
+
+  it('replaces non-finite message createdAt timestamps with finite timestamps', () => {
+    const parsed = parseBackupBundle({
+      format: MIMIR_BACKUP_FORMAT,
+      version: MIMIR_BACKUP_VERSION,
+      sessions: [
+        {
+          id: 's-nan',
+          title: 'Bad timestamps',
+          date: '2026-12-14T18:00:00.000Z',
+          messages: [
+            {
+              id: 'm-1',
+              author: 'user',
+              text: 'a',
+              type: 'text',
+              createdAt: Number.NaN,
+            },
+            {
+              id: 'm-2',
+              author: 'user',
+              text: 'b',
+              type: 'text',
+              createdAt: Number.POSITIVE_INFINITY,
+            },
+          ],
+        },
+      ],
+      modelSettings: [],
+    });
+
+    expect(Number.isFinite(parsed.sessions[0].messages[0].createdAt)).toBe(
+      true,
+    );
+    expect(Number.isFinite(parsed.sessions[0].messages[1].createdAt)).toBe(
+      true,
+    );
+  });
+
+  it('updates a session when only activePalId changes during mergeBackupById', () => {
+    const existing = sampleSession({activePalId: 'pal-1'});
+    const incomingBundle = parseBackupBundle(
+      JSON.parse(
+        JSON.stringify(
+          buildBackupBundle({
+            sessions: [sampleSession({activePalId: 'pal-2'})],
+            models: [],
+          }),
+        ),
+      ),
+    );
+
+    const merged = mergeBackupById({
+      existingSessions: [existing],
+      existingModels: [],
+      incoming: incomingBundle,
+    });
+
+    expect(merged.updatedSessionIds).toEqual(['session-1']);
+    expect(merged.sessions[0].activePalId).toBe('pal-2');
+  });
 });

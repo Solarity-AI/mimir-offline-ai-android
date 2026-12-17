@@ -1,3 +1,6 @@
+import {spawnSync} from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
 import {compareReports, MemoryReport} from '../../e2e/scripts/memory-compare';
 
 function makeReport(memoryMap: Record<string, number> = {}): MemoryReport {
@@ -220,5 +223,57 @@ describe('compareReports', () => {
     expect(result.pass).toBe(false);
     expect(result.regressions).toHaveLength(1);
     expect(result.regressions[0].delta_mb).toBeCloseTo(400, 0);
+  });
+});
+
+describe('CLI output path and threshold validation', () => {
+  it('never overwrites uppercase .JSON or extensionless current report paths', () => {
+    const {
+      defaultComparisonOutputPath,
+    } = require('../../e2e/scripts/memory-compare');
+    expect(defaultComparisonOutputPath('cur.json')).toBe('cur-comparison.json');
+    expect(defaultComparisonOutputPath('cur.JSON')).toBe('cur-comparison.json');
+    expect(defaultComparisonOutputPath('cur.report')).toBe(
+      'cur.report-comparison.json',
+    );
+  });
+
+  it('rejects non-numeric or negative --pct and --mb flags', () => {
+    const {parseThresholdFlag} = require('../../e2e/scripts/memory-compare');
+    expect(parseThresholdFlag('--pct', '10')).toBe(10);
+    expect(parseThresholdFlag('--mb', '200')).toBe(200);
+    expect(() => parseThresholdFlag('--pct', '10%')).toThrow(/invalid --pct/i);
+    expect(() => parseThresholdFlag('--pct', '')).toThrow(/invalid --pct/i);
+    expect(() => parseThresholdFlag('--mb', '-5')).toThrow(/invalid --mb/i);
+  });
+});
+
+describe('e2e/scripts/memory-profile.sh CLI exit codes', () => {
+  const ROOT = path.join(__dirname, '..', '..');
+  const SCRIPT = path.join(ROOT, 'e2e', 'scripts', 'memory-profile.sh');
+  const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
+  const BASH =
+    process.platform === 'win32'
+      ? fs.existsSync(GIT_BASH)
+        ? GIT_BASH
+        : 'bash'
+      : 'bash';
+
+  it('exits 0 on --help and exits 2 on unknown option or missing --platform', () => {
+    expect(fs.readFileSync(SCRIPT).includes(13)).toBe(false);
+    expect(spawnSync(BASH, ['-n', SCRIPT], {encoding: 'utf8'}).status).toBe(0);
+
+    const help = spawnSync(BASH, [SCRIPT, '--help'], {encoding: 'utf8'});
+    expect(help.status).toBe(0);
+
+    const unknown = spawnSync(BASH, [SCRIPT, '--unknown-flag'], {
+      encoding: 'utf8',
+    });
+    expect(unknown.status).toBe(2);
+
+    const missingPlatform = spawnSync(BASH, [SCRIPT, '--skip-build'], {
+      encoding: 'utf8',
+    });
+    expect(missingPlatform.status).toBe(2);
   });
 });

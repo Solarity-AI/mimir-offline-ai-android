@@ -208,4 +208,25 @@ describe('useDeepLinking — hub/run dispatch', () => {
     expect(alertSpy).toHaveBeenCalled();
     expect(deepLinkStore.setPendingHubRun).not.toHaveBeenCalled();
   });
+
+  it('skips the RN Linking hub/run effect on iOS when native DeepLinkModule is present', async () => {
+    const {NativeModules, Platform} = require('react-native');
+    const origOS = Platform.OS;
+    const origMod = NativeModules.DeepLinkModule;
+    Platform.OS = 'ios';
+    NativeModules.DeepLinkModule = {getInitialURL: jest.fn()};
+    try {
+      getInitialURLSpy.mockResolvedValue(VALID_URL);
+      renderHook(() => useDeepLinking());
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(getInitialURLSpy).not.toHaveBeenCalled();
+      expect(addEventListenerSpy).not.toHaveBeenCalled();
+      expect(deepLinkStore.setPendingHubRun).not.toHaveBeenCalled();
+    } finally {
+      Platform.OS = origOS;
+      NativeModules.DeepLinkModule = origMod;
+    }
+  });
 });

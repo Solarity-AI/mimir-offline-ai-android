@@ -369,5 +369,22 @@ describe('resolveBannerVariant', () => {
       const result = resolveBannerVariant(undefined, baseInput());
       expect(result.variant).toBe('none');
     });
+
+    it.each([0, -1, NaN, Infinity])(
+      'suppresses context-* when effectiveNCtx is non-positive or non-finite (%p)',
+      badNCtx => {
+        const full = resolveBannerVariant(
+          snap({contextFull: true, used: 0}),
+          baseInput({effectiveNCtx: badNCtx}),
+        );
+        expect(full.variant).toBe('none');
+
+        const warn = resolveBannerVariant(
+          snap({contextFull: false, used: 100}),
+          baseInput({effectiveNCtx: badNCtx}),
+        );
+        expect(warn.variant).toBe('none');
+      },
+    );
   });
 });

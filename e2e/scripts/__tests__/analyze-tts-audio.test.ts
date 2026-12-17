@@ -242,6 +242,25 @@ test('resolveInputs expands a directory of wavs', () => {
   fs.rmSync(dir, {recursive: true, force: true});
 });
 
+test('parseWav throws a descriptive error on a truncated fmt chunk', () => {
+  // RIFF header (12 bytes) + 'fmt ' header (8 bytes) + only 4 bytes of fmt body
+  const buf = Buffer.alloc(24);
+  buf.write('RIFF', 0, 'ascii');
+  buf.writeUInt32LE(16, 4);
+  buf.write('WAVE', 8, 'ascii');
+  buf.write('fmt ', 12, 'ascii');
+  buf.writeUInt32LE(4, 16);
+  assert.throws(() => parseWav(buf), /fmt/i);
+});
+
+test('resolveInputs treats literal ? in glob patterns safely', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-qmark-'));
+  writePcm16Wav(path.join(dir, 'ab.wav'), sine(1.0));
+  const resolved = resolveInputs(path.join(dir, 'a?*.wav'));
+  assert.equal(resolved.length, 0);
+  fs.rmSync(dir, {recursive: true, force: true});
+});
+
 test('cleanup temp dir', () => {
   if (tmpDir) {
     fs.rmSync(tmpDir, {recursive: true, force: true});

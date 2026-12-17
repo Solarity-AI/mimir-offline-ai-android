@@ -286,6 +286,20 @@ describe('SupertonicEngine', () => {
       expect(Math.max(...progresses)).toBeLessThanOrEqual(1);
     });
 
+    it('never emits negative progress when RNFS reports contentLength -1', async () => {
+      (RNFS.downloadFile as jest.Mock).mockImplementation((opts: any) => {
+        opts.progress?.({bytesWritten: 500, contentLength: -1});
+        return okDownload();
+      });
+
+      const progresses: number[] = [];
+      await new SupertonicEngine().downloadModel(p => progresses.push(p));
+
+      expect(progresses.length).toBeGreaterThan(0);
+      expect(Math.min(...progresses)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...progresses)).toBeLessThanOrEqual(1);
+    });
+
     it('cleans up partial download and rethrows on failure', async () => {
       (RNFS.exists as jest.Mock).mockResolvedValue(true);
       (RNFS.downloadFile as jest.Mock)

@@ -2226,4 +2226,84 @@ describe('useVoiceMode', () => {
     expect(AudioRecord.stop).toHaveBeenCalledTimes(1);
     expect(AudioRecord.start).toHaveBeenCalledTimes(2);
   });
+
+  describe('stale async entry guards', () => {
+    it('aborts requestEntry if screen blurs while setup check is pending', async () => {
+      let resolveCheck!: (v: string) => void;
+      (check as jest.Mock).mockImplementationOnce(
+        () => new Promise<string>(resolve => (resolveCheck = resolve)),
+      );
+      const {hook, engine} = renderVoiceMode();
+
+      let entryPromise!: Promise<void>;
+      act(() => {
+        entryPromise = hook.result.current.requestEntry(actions);
+      });
+      await flush();
+
+      act(() => {
+        mockBlur?.();
+      });
+      await act(async () => {
+        resolveCheck('granted');
+        await entryPromise;
+      });
+
+      expect(engine.prepare).not.toHaveBeenCalled();
+      expect(AudioRecord.start).not.toHaveBeenCalled();
+      expect(acquireKeepAwake).not.toHaveBeenCalled();
+      expect(voiceModeStore.phase).toBe('closed');
+    });
+
+    it('aborts requestEntry if screen blurs while device memory check is pending', async () => {
+      let resolveMemory!: (v: number) => void;
+      (DeviceInfo.getTotalMemory as jest.Mock).mockImplementationOnce(
+        () => new Promise<number>(resolve => (resolveMemory = resolve)),
+      );
+      const {hook, engine} = renderVoiceMode();
+
+      let entryPromise!: Promise<void>;
+      act(() => {
+        entryPromise = hook.result.current.requestEntry(actions);
+      });
+      await flush();
+
+      act(() => {
+        mockBlur?.();
+      });
+      await act(async () => {
+        resolveMemory(8e9);
+        await entryPromise;
+      });
+
+      expect(engine.prepare).not.toHaveBeenCalled();
+      expect(AudioRecord.start).not.toHaveBeenCalled();
+      expect(voiceModeStore.phase).toBe('closed');
+    });
+
+    it('does not show setup sheet if screen blurs while hasVoiceFile is pending', async () => {
+      let resolveVoice!: (v: boolean) => void;
+      (hasVoiceFile as jest.Mock).mockImplementationOnce(
+        () => new Promise<boolean>(resolve => (resolveVoice = resolve)),
+      );
+      const {hook} = renderVoiceMode();
+
+      let entryPromise!: Promise<void>;
+      act(() => {
+        entryPromise = hook.result.current.requestEntry(actions);
+      });
+      await flush();
+
+      act(() => {
+        mockBlur?.();
+      });
+      await act(async () => {
+        resolveVoice(false);
+        await entryPromise;
+      });
+
+      expect(hook.result.current.sheet).toBeNull();
+      expect(voiceModeStore.phase).toBe('closed');
+    });
+  });
 });

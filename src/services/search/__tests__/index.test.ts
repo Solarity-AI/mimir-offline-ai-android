@@ -68,4 +68,22 @@ describe('readWithDefaultReader (r.jina.ai fallback)', () => {
       readWithDefaultReader('https://example.com/x'),
     ).rejects.toThrow(/failed/i);
   });
+
+  it('does not double-encode already percent-encoded URLs while still encoding spaces', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve('body'),
+    });
+
+    await readWithDefaultReader('https://en.wikipedia.org/wiki/C%2B%2B');
+    expect((global.fetch as jest.Mock).mock.calls[0][0]).toBe(
+      'https://r.jina.ai/https://en.wikipedia.org/wiki/C%2B%2B',
+    );
+
+    await readWithDefaultReader('https://example.com/hello world?q=100%25');
+    expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
+      'https://r.jina.ai/https://example.com/hello%20world?q=100%25',
+    );
+  });
 });

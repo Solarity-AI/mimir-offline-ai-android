@@ -91,6 +91,11 @@ function runWithOverrides(overrides = {}) {
     }
 
     // Patch the script to point at the temp workspace.
+    fs.mkdirSync(path.join(tmp, 'lib'), {recursive: true});
+    fs.copyFileSync(
+      path.join(__dirname, '..', 'lib', 'registry-languages.js'),
+      path.join(tmp, 'lib', 'registry-languages.js'),
+    );
     let scriptSrc = fs.readFileSync(SCRIPT_PATH, 'utf-8');
     scriptSrc = scriptSrc.replace(
       /const ROOT = .+;/,
@@ -205,5 +210,28 @@ describe('verify-fonts.js', () => {
     });
     expect(result.exitCode).not.toBe(0);
     expect(result.output).toContain('ComicSans-Regular');
+  });
+
+  it('fails when src/locales/index.ts is missing instead of silently passing', () => {
+    const result = runWithOverrides({remove: ['src/locales/index.ts']});
+    expect(result.exitCode).not.toBe(0);
+  });
+
+  it('fails when a wired locale JSON file is missing', () => {
+    const result = runWithOverrides({remove: ['src/locales/es.json']});
+    expect(result.exitCode).not.toBe(0);
+    expect(result.output).toContain('es');
+  });
+
+  it('refuses to declare success when languageRegistry has a quoted locale key', () => {
+    const indexSrc = fs.readFileSync(
+      path.join(LOCALES_DIR, 'index.ts'),
+      'utf-8',
+    );
+    const quoted = indexSrc.replace(/^\s*es:\s*\{/m, "  'es-MX': {");
+    expect(quoted).not.toBe(indexSrc);
+    const result = runWithOverrides({files: {'src/locales/index.ts': quoted}});
+    expect(result.exitCode).not.toBe(0);
+    expect(result.output).toContain('refusing to declare success');
   });
 });

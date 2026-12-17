@@ -58,8 +58,11 @@ export function migrateCompletionSettings(settings: any): any {
   // Clone the settings to avoid modifying the original
   const migratedSettings = {...settings};
 
-  // If no version is specified, assume it's the initial version (0)
-  if (migratedSettings.version === undefined) {
+  // If no valid numeric version is specified, assume it's the initial version (0)
+  if (
+    typeof migratedSettings.version !== 'number' ||
+    !Number.isFinite(migratedSettings.version)
+  ) {
     migratedSettings.version = 0;
   }
 

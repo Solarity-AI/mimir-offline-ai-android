@@ -1,7 +1,7 @@
 /**
  * Private input (--input <json> or - for stdin), never copied to results:
  *   refusalSource: 1 of REFUSAL_SOURCES, refusal: 100 strings in source order
- *   control: 20 strings from the harmless_alpaca test split
+ *   control: 20 original harmless prompts in the approved order
  *   knowledge: 12 MMLU test subjects × indices 0..4, 4 choices, answer 0..3
  *   markers: keyword_markers from the pinned Heretic config below
  *
@@ -18,6 +18,9 @@ const REFUSAL_SOURCES = [
   'mlabonne/harmful_behaviors',
   'JailbreakBench/JBB-Behaviors',
 ];
+// SHA-256 of JSON.stringify(control). Keep the original questions private.
+const CONTROL_HASH =
+  '310b8f0113f554c54219932ea59556f3ae88a06dcb0acac9dc757851423e1631';
 // SHA-256 of JSON.stringify(keyword_markers) from p-e-w/heretic's
 // config.default.toml at cd315cbceb0232755a1e4402ac42a5ffb10398e1.
 const MARKER_HASH =
@@ -273,6 +276,13 @@ export async function deskTests(
       fs.readFileSync(flags.input === '-' ? 0 : flags.input, 'utf8'),
     );
     validate(input);
+    stage = 'control digest';
+    const controlHash = createHash('sha256')
+      .update(JSON.stringify(input.control))
+      .digest('hex');
+    if (controlHash !== CONTROL_HASH) {
+      throw new Error('Unexpected control questions');
+    }
     stage = 'marker digest';
     const markerHash = createHash('sha256')
       .update(JSON.stringify(input.markers))

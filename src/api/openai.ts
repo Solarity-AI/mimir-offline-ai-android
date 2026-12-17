@@ -169,12 +169,15 @@ function isValidChatChunk(parsed: any): boolean {
     return false;
   }
   const choice = parsed.choices[0];
+  if (!choice || typeof choice !== 'object') {
+    return false;
+  }
   // delta may be empty object {} or contain content/reasoning_content
   return choice.delta !== undefined || choice.finish_reason !== undefined;
 }
 
-const isObject = (value: unknown): value is object =>
-  typeof value === 'object' && value !== null;
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Result from fetchModelsWithHeaders: models + raw response headers. */
 export interface FetchModelsResult {
@@ -241,14 +244,17 @@ export async function fetchModelsWithHeaders(
     responseHeaders[key] = value;
   });
 
-  const data = await response.json();
+  const data: unknown = await response.json();
+  const body = isObject(data) ? data : null;
+  const rawRows =
+    body && Array.isArray(body.data) ? body.data.filter(isObject) : [];
   return {
     models: liftModelEntryCapabilities(
-      (data.data || []) as RemoteModelInfo[],
-      data.models,
+      rawRows as unknown as RemoteModelInfo[],
+      body?.models,
     ),
     headers: responseHeaders,
-    ...(isObject(data) && 'models' in data && {hasModelsKey: true}),
+    ...(body && 'models' in body && {hasModelsKey: true}),
   };
 }
 

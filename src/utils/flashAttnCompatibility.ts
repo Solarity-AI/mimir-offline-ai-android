@@ -5,7 +5,6 @@
 
 import {Platform} from 'react-native';
 import {CacheType, DraftConfig} from './types';
-import {getAvailableDevices} from './deviceSelection';
 
 export type FlashAttnType = 'auto' | 'on' | 'off';
 export type BackendType = 'metal' | 'opencl' | 'hexagon' | 'cpu' | 'blas';
@@ -62,22 +61,13 @@ export async function inferBackendType(
     return 'cpu';
   }
 
-  // No devices specified = auto-select
-  // iOS: Always uses Metal
+  // No devices specified: iOS auto-selects Metal; Android defaults to CPU
+  // (matching resolveDeviceSelection and getDefaultDeviceConfig).
   if (Platform.OS === 'ios') {
     return 'metal';
   }
 
-  // Android: Check what's actually available
-  // Auto mode will use GPU if available, otherwise CPU
-  const availableDevices = await getAvailableDevices();
-  const hasGpu = availableDevices.some(d => d.type === 'gpu');
-
-  if (hasGpu) {
-    return 'opencl'; // Auto mode uses OpenCL when GPU is available
-  }
-
-  return 'cpu'; // Fallback to CPU when no GPU
+  return 'cpu';
 }
 
 /**
