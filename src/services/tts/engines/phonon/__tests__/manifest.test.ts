@@ -14,12 +14,18 @@ const line = (path: string, size = '1', sha = SHA) =>
 
 describe('parseManifest', () => {
   it('parses path, size and sha256 per line and skips blank lines', () => {
-    const text = [line('bundle.json', '10'), '', line('a/b.bin', '20')].join(
-      '\r\n',
-    );
+    const text = [
+      line('bundle.json', '10'),
+      '',
+      line('voices/Captain Silas Blackwater.safetensors', '20'),
+    ].join('\r\n');
     expect(parseManifest(text)).toEqual([
       {name: 'bundle.json', size: 10, sha256: SHA},
-      {name: 'a/b.bin', size: 20, sha256: SHA},
+      {
+        name: 'voices/Captain Silas Blackwater.safetensors',
+        size: 20,
+        sha256: SHA,
+      },
     ]);
   });
 
@@ -30,6 +36,18 @@ describe('parseManifest', () => {
     ['an empty segment', line('a//b')],
     ['a missing column', 'bundle.json\t1'],
     ['an extra column', `${line('x')}\textra`],
+    ['a leading tab column', `\t${line('x')}`],
+    ['a trailing tab column', `${line('x')}\t`],
+    ['a leading space on path', line(' x')],
+    ['a trailing space on path', line('x ')],
+    ['a trailing space on sha256', `${line('x')} `],
+    ['an empty size', line('x', '')],
+    ['a whitespace size', line('x', '   ')],
+    ['a hex size', line('x', '0x10')],
+    ['a scientific notation size', line('x', '1e2')],
+    ['a signed positive size', line('x', '+10')],
+    ['a padded size', line('x', ' 10 ')],
+    ['a non-safe-integer size', line('x', '999999999999999999999')],
     ['a non-integer size', line('x', '1.5')],
     ['a negative size', line('x', '-1')],
     ['an uppercase sha256', line('x', '1', 'C'.repeat(64))],
