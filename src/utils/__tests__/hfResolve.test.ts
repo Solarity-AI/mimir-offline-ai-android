@@ -74,6 +74,23 @@ describe('resolveHFRepo — strict repo-level core', () => {
     await expect(resolveHFRepo(REPO)).rejects.toThrow();
   });
 
+  it('does not stamp a missing lastModified as the current time', async () => {
+    mockFetchModelInfo.mockResolvedValue(modelInfoResponse);
+    mockFetchModelFilesDetails.mockResolvedValue(fileDetails);
+
+    const before = Date.now();
+    const hfModel = await resolveHFRepo(REPO);
+    const stamped = Date.parse(hfModel.lastModified);
+
+    expect(
+      Number.isFinite(stamped) &&
+        stamped >= before - 5000 &&
+        stamped <= Date.now() + 5000,
+    ).toBe(false);
+    expect(hfModel.lastModified).toBe('');
+    expect(hfModel.createdAt).toBe('');
+  });
+
   it('passes the auth token through to both HF calls', async () => {
     mockFetchModelInfo.mockResolvedValue(modelInfoResponse);
     mockFetchModelFilesDetails.mockResolvedValue(fileDetails);
@@ -242,5 +259,23 @@ describe('resolveHFModelForDownload — tolerant mode (fallback)', () => {
     expect(modelFile.url).not.toBe(fallback.downloadUrl);
     // model info missing -> author falls back.
     expect(hfModel.author).toBe('fallback-author');
+    expect(hfModel.lastModified).toBe('');
+    expect(hfModel.createdAt).toBe('');
+  });
+
+  it('keeps a real 0-byte file size instead of the fallback size', async () => {
+    mockFetchModelInfo.mockResolvedValue(modelInfoResponse);
+    mockFetchModelFilesDetails.mockResolvedValue([
+      {path: FILE, size: 0, oid: 'oid0'},
+    ]);
+
+    const {modelFile} = await resolveHFModelForDownload(
+      REPO,
+      FILE,
+      undefined,
+      fallback,
+    );
+
+    expect(modelFile.size).toBe(0);
   });
 });

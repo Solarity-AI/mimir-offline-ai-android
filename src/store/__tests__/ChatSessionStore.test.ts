@@ -795,6 +795,28 @@ describe('chatSessionStore', () => {
       expect(grouped.Yesterday).toBeDefined();
       expect(grouped['Last week']).toBeDefined();
     });
+
+    it('keeps a chat in This week when it is 6 calendar days old earlier in the day', () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(2026, 11, 18, 10, 0, 0));
+      try {
+        chatSessionStore.sessions = [
+          {
+            id: 'boundary',
+            title: 'Six calendar days',
+            date: new Date(2026, 11, 12, 9, 0, 0).toISOString(),
+            messages: [],
+            completionSettings: defaultCompletionSettings,
+            settingsSource: 'pal',
+          },
+        ];
+
+        expect(chatSessionStore.groupedSessions['This week']).toHaveLength(1);
+        expect(chatSessionStore.groupedSessions['Last week']).toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   describe('duplicateSession', () => {

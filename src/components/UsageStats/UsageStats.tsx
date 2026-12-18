@@ -48,8 +48,17 @@ export const UsageStats: React.FC<UsageStatsProps> = ({
     try {
       const total = await DeviceInfo.getTotalMemory();
       const used = await DeviceInfo.getUsedMemory();
-      const percentage = (used / total) * 100;
-      setMemoryStats({totalMemory: total, usedMemory: used, percentage});
+      const totalOk = Number.isFinite(total) && total > 0;
+      const usedOk = Number.isFinite(used) && used >= 0;
+      const percentage =
+        totalOk && usedOk && Number.isFinite((used / total) * 100)
+          ? (used / total) * 100
+          : 0;
+      setMemoryStats({
+        totalMemory: totalOk ? total : 0,
+        usedMemory: usedOk ? used : 0,
+        percentage,
+      });
       setMemoryHistory(prev => [...prev.slice(-9), percentage]);
     } catch (error) {
       console.error('Failed to fetch memory stats:', error);
@@ -78,12 +87,16 @@ export const UsageStats: React.FC<UsageStatsProps> = ({
 
   const formatBytes = useCallback(
     (bytes: number) => {
-      if (bytes === 0) {
+      if (!Number.isFinite(bytes) || bytes <= 0) {
         return '0 Bytes';
       }
       const k = 1000;
       const sizes = l10n.components.usageStats.byteSizes;
-      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      if (!sizes || sizes.length === 0) {
+        return '0 Bytes';
+      }
+      const rawIndex = Math.floor(Math.log(bytes) / Math.log(k));
+      const i = Math.min(sizes.length - 1, Math.max(0, rawIndex));
       return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     },
     [l10n.components.usageStats.byteSizes],

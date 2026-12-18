@@ -570,6 +570,8 @@
       "modelUpdatedShort": "{{time}} ago",
       "modelUpdatedJustNowLong": "Updated just now",
       "modelUpdatedJustNowShort": "just now",
+      "modelUpdatedUnknownLong": "Update date unknown",
+      "modelUpdatedUnknownShort": "date unknown",
       "errorOccurred": "Unable to load models. Please try again.",
       "filters": {
         "author": "Author",
