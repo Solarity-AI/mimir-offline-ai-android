@@ -55,8 +55,11 @@ it('shows the installed version and the package update time in local 24-hour for
   jest.spyOn(DeviceInfo, 'getLastUpdateTimeSync').mockReturnValue(lastUpdate);
   const view = renderDrawer();
   expect(view.getByText('Mimir')).toBeTruthy();
-  expect(view.getByText('v0.1.0-mvp.12')).toBeTruthy();
-  expect(view.getByText('installed 2026-12-17 21:04')).toBeTruthy();
+  for (const label of ['v0.1.0-mvp.12', 'installed 2026-12-17 21:04']) {
+    const line = view.getByText(label);
+    expect(line.props.numberOfLines).toBe(1);
+    expect(line.props.adjustsFontSizeToFit).toBe(true);
+  }
 });
 
 it('omits an unavailable update time instead of showing an epoch date', () => {

@@ -115,7 +115,9 @@ it('cycles through 9 short, tappable starters for a curated uncensored model', a
       await act(async () => fireEvent.press(button));
       const [{text}, options] =
         mockSend.mock.calls[mockSend.mock.calls.length - 1];
-      expect(view.getByText(text)).toBeTruthy();
+      const label = view.getByText(text);
+      expect(label.props.numberOfLines).toBe(1);
+      expect(label.props.adjustsFontSizeToFit).toBe(true);
       expect(options).toEqual({localChatOnly: true});
       expect(text.split(/\s+/).length).toBeLessThanOrEqual(7);
       seen.add(text);

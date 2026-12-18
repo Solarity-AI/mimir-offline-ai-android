@@ -104,7 +104,12 @@ function Welcome({
                 pressed && {backgroundColor: c.raised},
               ]}>
               <Icon name={icon} size={21} color={c.accent} />
-              <Text style={[styles.exampleText, {color: c.text}]}>{text}</Text>
+              <Text
+                adjustsFontSizeToFit
+                numberOfLines={1}
+                style={[styles.exampleText, {color: c.text}]}>
+                {text}
+              </Text>
               <Icon name="arrow-top-right" size={16} color={c.muted} />
             </Pressable>
           ))}

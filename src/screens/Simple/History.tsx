@@ -106,12 +106,14 @@ export const SimpleHistory = observer(
           <Text style={[styles.brandName, {color: c.text}]}>Mimir</Text>
           <View style={styles.buildInfo}>
             <Text
+              adjustsFontSizeToFit
               numberOfLines={1}
               style={[styles.buildText, {color: c.muted}]}>
               v{DeviceInfo.getVersion()}
             </Text>
             {updatedAt > 0 && (
               <Text
+                adjustsFontSizeToFit
                 numberOfLines={1}
                 style={[styles.buildText, {color: c.muted}]}>
                 installed {dayjs(updatedAt).format('YYYY-MM-DD HH:mm')}
