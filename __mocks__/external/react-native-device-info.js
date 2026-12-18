@@ -9,6 +9,7 @@ export default {
   getTotalMemory: jest.fn(() => deviceInfo.totalMemory),
   getUsedMemory: jest.fn(() => deviceInfo.usedMemory),
   getVersion: jest.fn(() => deviceInfo.version),
+  getLastUpdateTimeSync: jest.fn(() => -1),
   getBuildNumber: jest.fn(() => deviceInfo.buildNumber),
   isEmulator: jest.fn(() => false),
   getBrand: jest.fn(() => 'Apple'),

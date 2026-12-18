@@ -187,6 +187,9 @@ const sources: Record<
   },
 };
 
+export const isUncensoredCandidate = (sha256: string) =>
+  Boolean(sources[sha256]?.key);
+
 export function candidateDetails(sha256: string, descriptions: Descriptions) {
   const source = sources[sha256];
   if (!source?.key) {

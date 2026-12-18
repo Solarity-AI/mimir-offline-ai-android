@@ -1,10 +1,12 @@
 import type {DownloadMemory} from '../../hooks/useDownloadMemory';
 import {modelStore} from '../../store';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
+import {isUncensoredCandidate} from '../../utils/modelDescriptions';
 import {
   DEFAULT_RECOMMENDED_TIER,
   RECOMMENDED_DEFAULT_MODELS,
   toRecommendedDownloadPair,
+  VERIFIED_MODELS,
   type RecommendedModelEntry,
 } from '../../utils/recommendedModels';
 import {
@@ -41,6 +43,29 @@ export const findRecommended = (model: Pick<Model, 'id' | 'filename'>) =>
 
 export const isRecommended = (model: Pick<Model, 'id' | 'filename'>) =>
   Boolean(findRecommended(model));
+
+export function isUncensoredModel(model: Model) {
+  const digest = model.hash || model.hfModelFile?.lfs?.oid;
+  if (
+    isRecommended(model) ||
+    (digest && isUncensoredCandidate(digest)) ||
+    VERIFIED_MODELS.some(
+      entry => entry.id === model.id || entry.sha256 === digest,
+    )
+  ) {
+    return true;
+  }
+  // Imported files and search downloads can be outside the curated catalog.
+  const marker =
+    /(?:^|[^a-z0-9])(?:uncensored|abliterated|obliterated)(?:$|[^a-z0-9])/i;
+  return [
+    model.name,
+    model.filename,
+    model.repo,
+    model.hfModel?.id.split('/').pop(),
+    ...(model.hfModel?.tags ?? []),
+  ].some(value => value && marker.test(value));
+}
 
 export const labelFor = (model: Model) =>
   findRecommended(model)?.entry.displayName ??

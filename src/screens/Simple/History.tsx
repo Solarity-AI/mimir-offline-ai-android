@@ -14,6 +14,8 @@ import {observer} from 'mobx-react';
 import type {DrawerContentComponentProps} from '@react-navigation/drawer';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import DeviceInfo from 'react-native-device-info';
+import dayjs from 'dayjs';
 
 import {RenameModal} from '../../components/RenameModal';
 import {
@@ -38,6 +40,7 @@ export const SimpleHistory = observer(
     const insets = useSafeAreaInsets();
     const {width} = useWindowDimensions();
     const [query, setQuery] = useState('');
+    const updatedAt = DeviceInfo.getLastUpdateTimeSync();
     const [renaming, setRenaming] = useState<SessionMetaData | null>(null);
     const opening = useRef(false);
     const normalized = query.trim().toLocaleLowerCase();
@@ -101,6 +104,20 @@ export const SimpleHistory = observer(
         <View style={styles.brand}>
           <MimirMark size={34} />
           <Text style={[styles.brandName, {color: c.text}]}>Mimir</Text>
+          <View style={styles.buildInfo}>
+            <Text
+              numberOfLines={1}
+              style={[styles.buildText, {color: c.muted}]}>
+              v{DeviceInfo.getVersion()}
+            </Text>
+            {updatedAt > 0 && (
+              <Text
+                numberOfLines={1}
+                style={[styles.buildText, {color: c.muted}]}>
+                installed {dayjs(updatedAt).format('YYYY-MM-DD HH:mm')}
+              </Text>
+            )}
+          </View>
         </View>
         <Text
           accessibilityRole="header"
@@ -206,6 +223,8 @@ const styles = StyleSheet.create({
     marginBottom: 28,
   },
   brandName: {fontSize: 19, fontWeight: '600', letterSpacing: -0.3},
+  buildInfo: {flex: 1, minWidth: 0},
+  buildText: {fontSize: 14, lineHeight: 18, textAlign: 'right'},
   heading: {
     fontSize: 24,
     fontWeight: '600',

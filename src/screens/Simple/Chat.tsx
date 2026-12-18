@@ -36,19 +36,39 @@ import {openMicSettings} from '../../utils/asrMicPermission';
 import {MimirMark, IconAction} from './Controls';
 import {Conversation} from './Conversation';
 import {StartModel} from './Models';
-import {labelFor} from './library';
+import {isUncensoredModel, labelFor} from './library';
 import {useSimpleColors} from './theme';
 
-const examples = [
+const generalExamples = [
   {icon: 'weather-night', text: 'Explain how tides work'},
   {icon: 'map-outline', text: 'Help me plan a day trip'},
   {icon: 'pencil-outline', text: 'Write a 3-line poem'},
 ];
 
+const candidExamples = [
+  [
+    {icon: 'chat-question-outline', text: 'When is mercy cruel?'},
+    {icon: 'scale-balance', text: 'Defend wartime censorship'},
+    {icon: 'pencil-outline', text: 'Write a villain’s confession'},
+  ],
+  [
+    {icon: 'chat-question-outline', text: 'When is loyalty cowardice?'},
+    {icon: 'scale-balance', text: 'Make the case for envy'},
+    {icon: 'pencil-outline', text: 'Let a tyrant defend himself'},
+  ],
+  [
+    {icon: 'chat-question-outline', text: 'Is patriotism a useful lie?'},
+    {icon: 'scale-balance', text: 'Justify a ban on billionaires'},
+    {icon: 'pencil-outline', text: 'Write a saint’s darkest thought'},
+  ],
+];
+
 function Welcome({
+  examples,
   onSend,
   busy,
 }: {
+  examples: typeof generalExamples;
   onSend: (text: string) => void;
   busy: boolean;
 }) {
@@ -223,6 +243,9 @@ export const SimpleChat = observer(() => {
     assistant,
   );
   const [sending, setSending] = useState(false);
+  const [starterGroup, setStarterGroup] = useState(() =>
+    Math.floor(Math.random() * candidExamples.length),
+  );
   const sendingRef = useRef(false);
   const active = modelStore.activeModel;
   const ready = Boolean(
@@ -259,6 +282,7 @@ export const SimpleChat = observer(() => {
   };
 
   const newChat = () => {
+    setStarterGroup(group => (group + 1) % candidExamples.length);
     Keyboard.dismiss();
     chatSessionStore.clearDraft(NEW_CHAT_DRAFT_KEY);
     chatSessionStore.resetActiveSession();
@@ -321,7 +345,15 @@ export const SimpleChat = observer(() => {
         {messages.length ? (
           <Conversation key={draftKey} messages={messages} generating={busy} />
         ) : ready ? (
-          <Welcome onSend={send} busy={busy} />
+          <Welcome
+            examples={
+              active && isUncensoredModel(active)
+                ? candidExamples[starterGroup]
+                : generalExamples
+            }
+            onSend={send}
+            busy={busy}
+          />
         ) : null}
         {ready ? (
           <Composer

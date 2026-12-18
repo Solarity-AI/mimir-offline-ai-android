@@ -1,6 +1,7 @@
 import React from 'react';
 import {Alert, Text} from 'react-native';
 import {createDrawerNavigator} from '@react-navigation/drawer';
+import DeviceInfo from 'react-native-device-info';
 
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {chatSessionStore} from '../../../store';
@@ -46,6 +47,22 @@ beforeEach(() => {
 afterEach(() => {
   chatSessionStore.sessions = originalSessions;
   jest.restoreAllMocks();
+});
+
+it('shows the installed version and the package update time in local 24-hour form', () => {
+  const lastUpdate = new Date(2026, 11, 17, 21, 4).getTime();
+  jest.spyOn(DeviceInfo, 'getVersion').mockReturnValue('0.1.0-mvp.12');
+  jest.spyOn(DeviceInfo, 'getLastUpdateTimeSync').mockReturnValue(lastUpdate);
+  const view = renderDrawer();
+  expect(view.getByText('Mimir')).toBeTruthy();
+  expect(view.getByText('v0.1.0-mvp.12')).toBeTruthy();
+  expect(view.getByText('installed 2026-12-17 21:04')).toBeTruthy();
+});
+
+it('omits an unavailable update time instead of showing an epoch date', () => {
+  jest.spyOn(DeviceInfo, 'getLastUpdateTimeSync').mockReturnValue(-1);
+  const view = renderDrawer();
+  expect(view.queryByText(/^installed /)).toBeNull();
 });
 
 it('lists newest chats first and filters titles without losing the full history', () => {
