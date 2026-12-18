@@ -27,6 +27,7 @@
 - S-19 (F-1, Rare): App-icon generator terminates preview path resolution cleanly even when no ancestor directory exists (such as an unmounted Windows drive). Acceptance criteria: `realPath` breaks at filesystem root (`parent === existing`) instead of looping infinitely.
 - S-20 (F-1, Occasional): Rotating the local API key while the local API server is starting keeps the rotated key active once listening begins. Acceptance criteria: `start()` never overwrites a concurrent `rotateApiKey()` key across `readApiKey()` or `readLanAddress()` awaits.
 - S-21 (F-1, Common): Remote SSE streaming handles mid-chunk aborts, unexpected native `xhr.onabort`, and non-2xx error bodies cleanly without leaked timers, hung promises, or error chunks delivered as events. Acceptance criteria: `eventStream.ts` and `openai.ts` pass all 3 regression tests.
+- S-22 (F-1, Occasional): Deleting multiple Pals concurrently removes only the targeted Pals from `PalStore.pals` without splicing shifted neighbors. Acceptance criteria: `PalStore.deletePal` re-finds the index by `id` inside `runInAction` after awaiting persistence and thumbnail cleanup.
 - S-23 (F-1, Common): `StreamingHandle.finalize` is idempotent, ignores subsequent `appendText`, and never invokes native `stream.finalize()` after a concurrent `cancel()`, while `cancel()` still stops playback after `finalize()` starts. Acceptance criteria: `streamingHandle.test.ts` passes all 4 regression tests.
 - S-24 (F-1, Common): `isLocalHost` recognizes only `localhost`, valid RFC-1918/loopback IPv4 addresses, and IPv6 loopback `::1` so plaintext-HTTP warnings are never suppressed for public hostnames starting with private IP prefixes. Acceptance criteria: `src/utils/__tests__/network.test.ts` passes all IPv4, IPv6 loopback, and prefix-spoof domain checks.
 - S-25 (F-1, Common): `seedServerType` seeds `OpenAI` only for exact `api.openai.com` or its subdomains (`*.api.openai.com`), case-insensitively, so look-alike suffix hostnames like `notapi.openai.com` stay `unknown`. Acceptance criteria: `src/utils/__tests__/serverTypes.test.ts` covers `toServerType`, `SERVER_TYPE_DROPDOWN_OPTIONS`, and `seedServerType` host boundaries.
@@ -76,7 +77,8 @@
 - B-10 (S-18, P2, blocks QA-18): `scripts/perf-gate.js:213-222` skips duplicate scenario name detection on compared (`bootstrap: false`) PR runs (#197, fixed in PR #198).
 - B-11 (S-19, P3, blocks QA-19): `realPath` in `scripts/generate-app-icons.js:656-666` loops forever when no ancestor directory exists on Windows (#199, fixed in PR #200).
 - B-12 (S-20, P2, blocks QA-20): `LocalApiServerStore.start()` in `src/store/LocalApiServerStore.ts:209-215,249-291` overwrites a concurrent `rotateApiKey()` update with the stale key read before awaiting (#201, fixed in PR #202).
-- B-13 (S-21, P2, blocks QA-21): `src/api/eventStream.ts:85-111` clears `connectTimer` and emits progress chunks on non-2xx responses, while `src/api/openai.ts:544-577,744-755` leaks a 60 s idle timer on mid-chunk abort and hangs on unexpected `xhr.onabort`.
+- B-13 (S-21, P2, blocks QA-21): `src/api/eventStream.ts:85-111` clears `connectTimer` and emits progress chunks on non-2xx responses, while `src/api/openai.ts:544-577,744-755` leaks a 60 s idle timer on mid-chunk abort and hangs on unexpected `xhr.onabort` (#203, fixed in PR #204).
+- B-14 (S-22, P2, blocks QA-22): `PalStore.deletePal` in `src/store/PalStore.ts:161,176-180` splices a stale pre-`await` index, removing the wrong Pal when concurrent mutations shift `this.pals`.
 - B-15 (S-23, P2, blocks QA-23): `createEngineStreamingHandle` in `src/services/tts/streamingHandle.ts:86-112` invokes `stream.finalize()` repeatedly, forwards `appendText()` after `finalize()`, and calls `stream.finalize()` after a concurrent `cancel()` (#213, fixed in PR #214).
 - B-16 (S-24, P2, blocks QA-24): `isLocalHost` in `src/utils/network.ts:22-35` uses prefix matching (`10.`, `127.`, `192.168.`, `172.16-31.`) so public domains like `http://10.example.com` are treated as local/LAN and IPv6 loopback `http://[::1]:8080` is rejected (#207, fixed in PR #215).
 - B-17 (S-25, P3, blocks QA-25): `seedServerType` in `src/utils/serverTypes.ts:56` matches `.endsWith('api.openai.com')` without a label boundary or lowercasing, misclassifying hosts like `notapi.openai.com` as `OpenAI` (#208, fixed in PR #216).
@@ -127,6 +129,7 @@
 - QA-19 (S-19, bug regression): `scripts/__tests__/generate-app-icons.test.js` — verifies `generate({root, previewDir})` terminates without looping when `fs.existsSync` returns `false` up to the filesystem root.
 - QA-20 (S-20, bug regression): `src/store/__tests__/LocalApiServerStore.test.ts` — verifies keys rotated while `readApiKey()` or `getWifiIPv4()` is pending in `start()` remain enforced (HTTP 200) and displayed as `revealedApiKey`.
 - QA-21 (S-21, bug regression): `src/api/__tests__/eventStream.test.ts` and `src/api/__tests__/openai.test.ts` — verify non-2xx progress chunk suppression + armed `connectTimeout`, mid-chunk abort cleanup with 0 leaked timers, and unexpected `xhr.onabort` rejection.
+- QA-22 (S-22, bug regression): `src/store/__tests__/PalStore.test.ts` — verifies concurrent `deletePal` removes only the targeted Pal IDs and covers `getPals`, `getPalById`, `getLocalPals`, and `getDownloadedPalsHubPals`.
 - QA-23 (S-23, bug regression): `src/services/tts/__tests__/streamingHandle.test.ts` — verifies idempotent `finalize()`, post-`finalize()` `appendText()` drop, post-`await ready` `dead` guard after concurrent `cancel()`, and active `cancel()` during `finalize()`.
 - QA-24 (S-24, bug regression): `src/utils/__tests__/network.test.ts` — verifies `isLocalHost` accepts `localhost`, valid RFC-1918/loopback IPv4, and IPv6 loopback while rejecting prefix-spoofed public domains and invalid IPv4 octets.
 - QA-25 (S-25, bug regression): `src/utils/__tests__/serverTypes.test.ts` — verifies `seedServerType` matches only exact `api.openai.com` and `.api.openai.com` subdomains case-insensitively and covers `toServerType` and `SERVER_TYPE_DROPDOWN_OPTIONS`.
@@ -180,7 +183,8 @@
 | QA-18 | 1/32 failed (`bootstrap: false` duplicate-name skipped) | pass | #197 / PR #198 |
 | QA-19 | 1/136 failed (`realPath` infinite loop on missing root) | pass | #199 / PR #200 |
 | QA-20 | 2/70 failed (rotated key overwritten -> 401 during `start`) | pass | #201 / PR #202 |
-| QA-21 | 3/97 failed (mid-chunk abort timer leak, `onAbort` hang, non-2xx progress) | pass | SSE `eventStream` + `openai` reliability fixes |
+| QA-21 | 3/97 failed (mid-chunk abort timer leak, `onAbort` hang, non-2xx progress) | pass | #203 / PR #204 |
+| QA-22 | 1/29 failed (concurrent `deletePal` left `['pal-b']` instead of `['pal-c']`) | pass | `PalStore.deletePal` index re-lookup fix |
 
 ### Run 2026-12-17-01-09-dfff
 
