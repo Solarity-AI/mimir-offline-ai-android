@@ -118,11 +118,8 @@ describe('ThinkingBubble', () => {
     ).toBeTruthy();
   });
 
-  it('auto-scrolls to the bottom when content changes', () => {
+  it('updates content in place', () => {
     const {rerender, getByTestId} = renderThinkingBubble('Initial content');
-
-    // Advance timers to trigger the auto-scroll setTimeout
-    jest.advanceTimersByTime(200);
 
     // Update the content
     rerender(
@@ -132,9 +129,6 @@ describe('ThinkingBubble', () => {
         </ThinkingBubble>
       </L10nContext.Provider>,
     );
-
-    // Advance timers again to trigger the auto-scroll for updated content
-    jest.advanceTimersByTime(200);
 
     // Check if the content was updated
     expect(getByTestId('thinking-content').props.children).toBe(
@@ -149,18 +143,9 @@ describe('ThinkingBubble', () => {
     expect(getByTestId('masked-view')).toBeTruthy();
   });
 
-  it('leaves vertical drags on the PARTIAL card to the chat and still scrolls it to the end', () => {
-    const scrollToEnd = jest
-      .spyOn(ScrollView.prototype, 'scrollToEnd')
-      .mockImplementation(jest.fn());
-    const {UNSAFE_getByType} = renderThinkingBubble();
-    const card = UNSAFE_getByType(ScrollView);
-
-    expect(card.props.scrollEnabled).toBe(false);
-
-    card.props.onContentSizeChange(320, 600);
-    expect(scrollToEnd).toHaveBeenCalledWith({animated: true});
-    scrollToEnd.mockRestore();
+  it('leaves vertical drags on the partial card to the chat', () => {
+    const {UNSAFE_queryByType} = renderThinkingBubble();
+    expect(UNSAFE_queryByType(ScrollView)).toBeNull();
   });
 
   it('handles long content properly', () => {
@@ -173,8 +158,5 @@ describe('ThinkingBubble', () => {
     // Check if the content is rendered
     expect(getByTestId('thinking-content')).toBeTruthy();
     expect(getByTestId('thinking-content').props.children).toBe(longContent);
-
-    // Advance timers to trigger the auto-scroll
-    jest.advanceTimersByTime(200);
   });
 });

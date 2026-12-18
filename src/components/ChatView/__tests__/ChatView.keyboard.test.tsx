@@ -72,16 +72,26 @@ describe('ChatView keyboard occlusion', () => {
     expect(modes.every((m: string) => m === 'none')).toBe(true);
   });
 
-  it('renders one inverted chat list when messages are present', () => {
+  it('keeps a top origin even during streaming', () => {
     Platform.OS = 'android';
     const {UNSAFE_root} = render(
-      <ChatView messages={messages} onSendPress={jest.fn()} user={user} />,
+      <ChatView
+        isStreaming
+        messages={messages}
+        onSendPress={jest.fn()}
+        user={user}
+      />,
       {withSafeArea: true, withNavigation: true, withBottomSheetProvider: true},
     );
 
     const lists = chatFlatLists(UNSAFE_root);
     expect(lists.length).toBeGreaterThan(0);
-    expect(lists.every((n: any) => n.props.inverted === true)).toBe(true);
+    expect(
+      lists.every(
+        (n: any) =>
+          !n.props.inverted && !n.props.maintainVisibleContentPosition,
+      ),
+    ).toBe(true);
   });
 
   it('renders without crashing on Android with an empty chat (empty-state gate)', () => {
@@ -91,10 +101,9 @@ describe('ChatView keyboard occlusion', () => {
       {withSafeArea: true, withNavigation: true, withBottomSheetProvider: true},
     );
 
-    // Empty chat is not inverted (inverted is gated on messages.length > 0).
     const lists = chatFlatLists(UNSAFE_root);
     expect(lists.length).toBeGreaterThan(0);
-    expect(lists.every((n: any) => n.props.inverted === false)).toBe(true);
+    expect(lists.every((n: any) => !n.props.inverted)).toBe(true);
     // The Android dismiss-mode relaxation still applies in the empty state.
     const modes = dismissModes(UNSAFE_root);
     expect(modes.length).toBeGreaterThan(0);

@@ -1,11 +1,9 @@
-import React, {useState, useRef, useEffect} from 'react';
+import React, {useState, useRef} from 'react';
 import {
   View,
   TouchableOpacity,
   Animated,
   Easing,
-  ScrollView,
-  type ScrollViewInstance,
   LayoutAnimation,
   Platform,
   UIManager,
@@ -42,9 +40,6 @@ export const ResponseBubble: React.FC<ResponseBubbleProps> = ({children}) => {
   // We don't need to track animation state anymore
 
   const chevronRotation = useRef(new Animated.Value(0)).current;
-
-  // Reference to the ScrollView for auto-scrolling
-  const scrollViewRef = useRef<ScrollViewInstance>(null);
 
   // Toggle between partial and expanded states
   const toggleState = () => {
@@ -93,17 +88,7 @@ export const ResponseBubble: React.FC<ResponseBubbleProps> = ({children}) => {
     bubbleState === BubbleState.EXPANDED && styles.expandedContainer,
   ];
 
-  const isScrollable = bubbleState === BubbleState.PARTIAL;
-
-  // Auto-scroll to the bottom when content changes
-  useEffect(() => {
-    if (isScrollable && scrollViewRef.current) {
-      // Use a longer timeout to ensure content is fully rendered
-      setTimeout(() => {
-        scrollViewRef.current?.scrollToEnd({animated: true});
-      }, 100);
-    }
-  }, [children, isScrollable]);
+  const isPartial = bubbleState === BubbleState.PARTIAL;
 
   return (
     <TouchableOpacity
@@ -112,7 +97,7 @@ export const ResponseBubble: React.FC<ResponseBubbleProps> = ({children}) => {
       onPress={toggleState}>
       <View style={containerStyle}>
         {/* Content */}
-        {isScrollable ? (
+        {isPartial ? (
           // Use MaskedView for partial state
           <MaskedView
             testID="masked-view"
@@ -128,40 +113,11 @@ export const ResponseBubble: React.FC<ResponseBubbleProps> = ({children}) => {
               </View>
             }>
             {/* The actual content that will be masked */}
-            <ScrollView
-              ref={scrollViewRef}
-              style={styles.contentContainer}
-              contentContainerStyle={styles.contentContainerStyle}
-              showsVerticalScrollIndicator={false}
-              // scrollEventThrottle={16}
-              onContentSizeChange={() =>
-                scrollViewRef.current?.scrollToEnd({animated: true})
-              }
-              // onLayout={() => {
-              //   // Scroll when layout changes
-              //   scrollViewRef.current?.scrollToEnd({animated: false});
-              // }}
-              // onContentSizeChange={() => {
-              //   // First scroll without animation to ensure we reach the end
-              //   scrollViewRef.current?.scrollToEnd({animated: false});
-              //   // Then add a slight delay and scroll with animation for a smoother experience
-              //   setTimeout(() => {
-              //     scrollViewRef.current?.scrollToEnd({animated: true});
-              //   }, 50);
-              // }}
-            >
-              {children}
-            </ScrollView>
+            <View style={styles.contentContainer}>{children}</View>
           </MaskedView>
         ) : (
           // Full content view for expanded state
-          <ScrollView
-            style={styles.contentContainer}
-            contentContainerStyle={styles.contentContainerStyle}
-            showsVerticalScrollIndicator={false}
-            scrollEventThrottle={16}>
-            {children}
-          </ScrollView>
+          <View style={styles.contentContainer}>{children}</View>
         )}
 
         {/* Expand/Collapse indicator */}

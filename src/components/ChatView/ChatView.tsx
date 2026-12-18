@@ -1,13 +1,5 @@
 import * as React from 'react';
-import {
-  FlatList,
-  FlatListProps,
-  Platform,
-  StatusBar,
-  View,
-  TouchableOpacity,
-  Keyboard,
-} from 'react-native';
+import {FlatListProps, Platform, StatusBar, View, Keyboard} from 'react-native';
 
 import dayjs from 'dayjs';
 import {observer} from 'mobx-react';
@@ -15,16 +7,10 @@ import calendar from 'dayjs/plugin/calendar';
 import {Snackbar} from 'react-native-paper';
 import {useIsFocused} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
-import {
-  KeyboardStickyView,
-  useReanimatedKeyboardAnimation,
-} from 'react-native-keyboard-controller';
+import {useReanimatedKeyboardAnimation} from 'react-native-keyboard-controller';
 import Reanimated, {
   useAnimatedStyle,
   useSharedValue,
-  withTiming,
-  useAnimatedScrollHandler,
   useDerivedValue,
 } from 'react-native-reanimated';
 
@@ -155,14 +141,11 @@ export interface ChatProps extends Omit<ChatTopLevelProps, 'onSendPress'> {
    * When true, indicates that there are no more pages to load and
    * pagination will not be triggered. */
   isLastPage?: boolean;
-  /** Indicates if the AI is currently streaming tokens. Used by the
-   * FlatList's `maintainVisibleContentPosition` to keep the latest
-   * tokens in view while the stream lands. Pending UX is derived
-   * inside ChatView from `chatSessionStore.agentUiState.status`. */
+  /** Whether the current reply is still being generated. */
   isStreaming?: boolean;
   messages: MessageType.Any[];
   /** Used for pagination (infinite scroll). Called when user scrolls
-   * to the very end of the list (minus `onEndReachedThreshold`).
+   * to the oldest messages (minus `onStartReachedThreshold`).
    * See {@link ChatProps.flatListProps} to set it up. */
   onEndReached?: () => Promise<void>;
   /** The currently active pal */
@@ -196,11 +179,11 @@ export interface ChatProps extends Omit<ChatTopLevelProps, 'onSendPress'> {
 /**
  * Thin observer wrapper around PendingIndicator so the per-token
  * count + label updates only re-render this small subtree (and not
- * the entire FlatList header), keeping the dot animations alive and
+ * the entire FlatList footer), keeping the dot animations alive and
  * the elapsed-seconds timer ticking. Without this isolation, MobX
- * re-renders ChatView on each token, the `renderListHeaderComponent`
+ * re-renders ChatView on each token, the `renderPendingFooter`
  * useCallback would change reference (because it'd carry the count in
- * its deps), and FlatList would unmount + remount the header every
+ * its deps), and FlatList would unmount + remount the footer every
  * ~50ms — killing both Animated.loop and setInterval.
  */
 const PendingIndicatorView: React.FC = observer(() =>
@@ -283,9 +266,6 @@ export const ChatView = observer(
     const styles = createStyles({theme});
     const insets = useSafeAreaInsets();
     const isFocused = useIsFocused();
-
-    // ============ REFS ============
-    const list = React.useRef<FlatList<MessageType.DerivedAny>>(null);
 
     // ============ COMPONENT STATE ============
     // Input state
@@ -459,7 +439,7 @@ export const ChatView = observer(
     // the chat surface is the IME inset minus the safe-area bottom inset. One
     // expression, correct on every API level — there is no version fork (the
     // API ≤ 29 under-reservation is handled by the clamp, not a branch). The
-    // input translate, the suggested-prompts overlay, and the inverted-list
+    // input translate, the suggested-prompts overlay, and the message list
     // bottom spacer all derive from THIS value so they never disagree.
     const keyboardOcclusion = useDerivedValue(() =>
       Math.max(0, Math.abs(keyboard.height.value) - insets.bottom),
@@ -483,60 +463,6 @@ export const ChatView = observer(
       transform: [{translateY: -keyboardOcclusion.value}],
     }));
 
-    // ============ SCROLL TRACKING & SCROLL-TO-BOTTOM ============
-    // Shared values for tracking scroll position and content overflow
-    const underflow = useSharedValue(true);
-    const atLatest = useSharedValue(true);
-
-    const STICK = 24;
-    const LEAVE = 40;
-    const EPS = 1;
-
-    // Scroll tracking with Reanimated to determine if user is at bottom
-    const handleScroll = useAnimatedScrollHandler({
-      onScroll: e => {
-        const y = e.contentOffset.y;
-        const Hc = e.contentSize?.height ?? 0; // content height
-        const Hv = e.layoutMeasurement?.height ?? 0; // viewport height
-        const maxY = Math.max(0, Hc - Hv);
-
-        // underflow: content can't actually scroll (flexGrow:1 makes Hc≈Hv)
-        underflow.value = Hc <= Hv + EPS;
-
-        // clamp to kill rubber-band noise
-        const clampedY = Math.min(Math.max(y, 0), maxY);
-
-        if (underflow.value) {
-          atLatest.value = true;
-          return;
-        }
-        if (atLatest.value) {
-          if (clampedY > LEAVE) atLatest.value = false;
-        } else {
-          if (clampedY < STICK) atLatest.value = true;
-        }
-      },
-    });
-
-    // Derived value to determine if there's hidden content (user scrolled away from bottom)
-    const hasHiddenContent = useDerivedValue(() => {
-      return !underflow.value && !atLatest.value ? 1 : 0;
-    });
-
-    // Animated style for scroll-to-bottom button visibility
-    const scrollToBottomAnimatedStyle = useAnimatedStyle(() => ({
-      opacity: withTiming(hasHiddenContent.value, {duration: 160}),
-      transform: [{translateY: withTiming(hasHiddenContent.value ? 0 : 8)}],
-    }));
-
-    // Scroll to bottom handler
-    const scrollToBottom = React.useCallback(() => {
-      list.current?.scrollToOffset({
-        animated: true,
-        offset: 0,
-      });
-    }, []);
-
     // ============ MESSAGE PROCESSING & CALCULATIONS ============
     // Calculate chat messages with date headers and user names
     const {chatMessages, gallery} = calculateChatMessages(messages, user, {
@@ -546,8 +472,6 @@ export const ChatView = observer(
       timeFormat,
       showDateHeaders,
     });
-
-    const previousChatMessages = usePrevious(chatMessages);
 
     // ============ MESSAGE INPUT HANDLERS ============
     const restoreUndone = React.useCallback(
@@ -617,33 +541,17 @@ export const ChatView = observer(
         setInputImages,
       });
 
-    // ============ AUTO-SCROLL ON NEW USER MESSAGE ============
-    // Scroll to bottom when user sends a new message
-    React.useEffect(() => {
-      if (
-        chatMessages[0]?.type !== 'dateHeader' &&
-        chatMessages[0]?.id !== previousChatMessages?.[0]?.id &&
-        chatMessages[0]?.author?.id === user.id
-      ) {
-        list.current?.scrollToOffset({
-          animated: true,
-          offset: 0,
-        });
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [chatMessages]);
-
     // ============ PAGINATION HANDLER ============
     const handleEndReached = React.useCallback(
       // Ignoring because `scroll` event for some reason doesn't trigger even basic
       // `onEndReached`, impossible to test.
       // TODO: Verify again later
       /* istanbul ignore next */
-      async ({distanceFromEnd}: {distanceFromEnd: number}) => {
+      async ({distanceFromStart}: {distanceFromStart: number}) => {
         if (
           !onEndReached ||
           isLastPage ||
-          distanceFromEnd <= 0 ||
+          distanceFromStart <= 0 ||
           messages.length === 0 ||
           isNextPageLoading
         ) {
@@ -985,8 +893,8 @@ export const ChatView = observer(
       );
     }, [bottomComponentHeight, setIsPickerVisible, activePal]);
 
-    // Render footer (loading indicator or spacer)
-    const renderListFooterComponent = React.useCallback(
+    // Render history header (loading indicator or spacer)
+    const renderHistoryHeader = React.useCallback(
       () =>
         // Impossible to test, see `handleEndReached` function
         /* istanbul ignore next */
@@ -1005,22 +913,12 @@ export const ChatView = observer(
       ],
     );
 
-    // ListHeaderComponent as animated spacer (inverted list: header is at bottom)
-    // We use this to create a spacer at the bottom of the list to account for the
-    // keyboard height, so the newest turn rises above the input when the keyboard
-    // opens. Reads the SAME reconciled occlusion value as the input translate, so
-    // the two can never disagree, and holds while the keyboard is settled-open
-    // (it returns to 0 only when the keyboard closes, not while it merely stops
-    // moving — the previous in-flight gate dropped it too early on API ≤ 29).
+    // Keep keyboard clearance below the newest message.
     const headerStyle = useAnimatedStyle(() => ({
       height: keyboardOcclusion.value,
     }));
 
-    // Render header (pending indicator + keyboard spacer). The
-    // FlatList is `inverted={true}`, so the ListHeaderComponent renders
-    // at the bottom of the visible list — i.e. BELOW the latest turn,
-    // never inside it.
-    const renderListHeaderComponent = React.useCallback(
+    const renderPendingFooter = React.useCallback(
       () => (
         <>
           {isPending && <PendingIndicatorView />}
@@ -1030,7 +928,7 @@ export const ChatView = observer(
       [isPending, chatMessages.length, headerStyle],
     );
 
-    // Render complete chat list with scroll-to-bottom button
+    // The store is newest-first, but the viewport starts at the oldest row.
     const renderChatList = React.useCallback(
       () => (
         <>
@@ -1049,16 +947,15 @@ export const ChatView = observer(
               ]}
               initialNumToRender={10}
               ListEmptyComponent={renderListEmptyComponent}
-              ListFooterComponent={renderListFooterComponent}
-              ListHeaderComponent={renderListHeaderComponent}
+              ListHeaderComponent={renderHistoryHeader}
+              ListFooterComponent={renderPendingFooter}
               maxToRenderPerBatch={6}
-              onEndReachedThreshold={0.75}
+              onStartReachedThreshold={0.75}
               style={[styles.flatList, {marginBottom: bottomComponentHeight}]}
               showsVerticalScrollIndicator={false}
-              onScroll={handleScroll}
               {...unwrap(flatListProps)}
-              data={chatMessages}
-              inverted={chatMessages.length > 0}
+              data={[...chatMessages].reverse()}
+              scrollsToTop={false}
               // iOS keeps the interactive (drag-to-dismiss) gesture. On Android,
               // "interactive" makes a drag forcibly close the keyboard as the
               // only outcome, so the user can never scroll the list to reveal
@@ -1069,65 +966,24 @@ export const ChatView = observer(
                 Platform.OS === 'ios' ? 'interactive' : 'none'
               }
               keyExtractor={keyExtractor}
-              onEndReached={handleEndReached}
-              ref={list}
+              onStartReached={handleEndReached}
               renderItem={renderMessage}
-              maintainVisibleContentPosition={
-                isStreaming // || hasHiddenContentState
-                  ? {
-                      autoscrollToTopThreshold: 20,
-                      minIndexForVisible: 1, //isStreaming ? 1 : 0,
-                    }
-                  : undefined
-              }
             />
-          </Reanimated.View>
-          <Reanimated.View
-            style={[
-              scrollToBottomAnimatedStyle,
-              // eslint-disable-next-line react-native/no-inline-styles
-              {
-                // position: 'absolute',
-                right: 8,
-                bottom:
-                  bottomComponentHeight +
-                  40 /* button height */ +
-                  20 /* padding */,
-              },
-            ]}>
-            <KeyboardStickyView offset={{closed: 0, opened: insets.bottom}}>
-              <TouchableOpacity
-                style={styles.scrollToBottomButton}
-                onPress={scrollToBottom}>
-                <Icon
-                  name="chevron-down"
-                  size={20}
-                  color={theme.colors.onPrimary}
-                />
-              </TouchableOpacity>
-            </KeyboardStickyView>
           </Reanimated.View>
         </>
       ),
       [
         styles.flatListContentContainer,
         styles.flatList,
-        styles.scrollToBottomButton,
         chatMessages,
         renderListEmptyComponent,
-        renderListFooterComponent,
-        renderListHeaderComponent,
+        renderHistoryHeader,
+        renderPendingFooter,
         bottomComponentHeight,
-        handleScroll,
         flatListProps,
         keyExtractor,
         handleEndReached,
         renderMessage,
-        isStreaming,
-        scrollToBottomAnimatedStyle,
-        insets.bottom,
-        scrollToBottom,
-        theme.colors.onPrimary,
       ],
     );
 
