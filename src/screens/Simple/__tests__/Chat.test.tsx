@@ -7,7 +7,9 @@ import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {modelsList} from '../../../../jest/fixtures/models';
 import {asrStore, chatSessionStore, modelStore} from '../../../store';
 import {ModelOrigin} from '../../../utils/types';
+import {RECOMMENDED_DEFAULT_MODELS} from '../../../utils/recommendedModels';
 import {SimpleChat} from '../Chat';
+import {isUncensoredModel} from '../library';
 
 const mockSend = jest.fn().mockResolvedValue(undefined);
 const mockStartMic = jest.fn();
@@ -85,6 +87,42 @@ it('sends any of the 3 examples directly to the offline model', async () => {
       {localChatOnly: true},
     );
   }
+});
+
+it('recognizes imported uncensored models without matching ordinary names', () => {
+  expect(isUncensoredModel({...testModel, name: 'LFM3 1.7B Uncensored'})).toBe(
+    true,
+  );
+  expect(
+    isUncensoredModel({...testModel, filename: 'model-abliterated-Q4.gguf'}),
+  ).toBe(true);
+  expect(isUncensoredModel({...testModel, name: 'Censored'})).toBe(false);
+});
+
+it('cycles through 9 short, tappable starters for a curated uncensored model', async () => {
+  runInAction(() => {
+    const model = {...testModel, id: RECOMMENDED_DEFAULT_MODELS[2].id};
+    modelStore.models = [model];
+    modelStore.activeModelId = model.id;
+  });
+  const view = renderChat();
+  const seen = new Set<string>();
+  for (let group = 0; group < 3; group++) {
+    expect(view.queryByText('Explain how tides work')).toBeNull();
+    const buttons = view.getAllByTestId(/^suggested-prompt-chip-/);
+    expect(buttons).toHaveLength(3);
+    for (const button of buttons) {
+      await act(async () => fireEvent.press(button));
+      const [{text}, options] =
+        mockSend.mock.calls[mockSend.mock.calls.length - 1];
+      expect(view.getByText(text)).toBeTruthy();
+      expect(options).toEqual({localChatOnly: true});
+      expect(text.split(/\s+/).length).toBeLessThanOrEqual(7);
+      seen.add(text);
+    }
+    fireEvent.press(view.getByLabelText('New chat'));
+  }
+  expect(seen.size).toBe(9);
 });
 
 it('opens local models by tapping the model name and starts a new conversation', async () => {
