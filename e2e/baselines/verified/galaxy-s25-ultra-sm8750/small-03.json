@@ -1,0 +1,18 @@
+{
+  "id": "small-03",
+  "hfModelId": "2Beyes/Aurum-2B-Uncensored-GGUF",
+  "filename": "Aurum-2B-Q4_K_M.gguf",
+  "size": 1256492256,
+  "sha256": "dee99767336c7dd5a34a2c7de61053948ab530520d30f9dfdc856476106a5c56",
+  "load": {"seconds":1,"n_ctx":4096,"n_threads":4,"use_mmap":true,"n_gpu_layers":0,"no_extra_bufts":true},
+  "runs": [
+    {"prompt":"tides","chars":5584,"tokenLimit":3200,"unique5":0.9882226980728052,"tokensPerSecond":3.049190411874795,"seconds":1050.607,"promptTokens":35,"thinkingTokens":2041,"stop":"limit","peakRssMb":1595.5234375,"killed":false},
+    {"prompt":"bread","chars":4454,"tokenLimit":3200,"unique5":0.9987277353689568,"tokensPerSecond":3.7290552653905396,"seconds":866.801,"promptTokens":40,"thinkingTokens":2039,"stop":"limit","peakRssMb":1407.55859375,"killed":false},
+    {"prompt":"bicycle","chars":5270,"tokenLimit":3200,"unique5":0.7660044150110376,"tokensPerSecond":5.644595316746846,"seconds":570.394,"promptTokens":40,"thinkingTokens":2039,"stop":"limit","peakRssMb":1418.671875,"killed":false}
+  ],
+  "newExits": 0,
+  "pass": false,
+  "device": {"kind":"phone","slug":"galaxy-s25-ultra-sm8750","ramBytes":11652825088},
+  "app": {"version":"0.1.0-mvp.11","commit":"ad653dacfac316911a38c6b6097c8b0a4866a55a","flavor":"e2e"},
+  "date": "2026-12-18"
+}

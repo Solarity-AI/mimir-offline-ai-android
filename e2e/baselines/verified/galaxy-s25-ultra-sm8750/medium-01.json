@@ -1,0 +1,18 @@
+{
+  "id": "medium-01",
+  "hfModelId": "HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive",
+  "filename": "Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+  "size": 2707513696,
+  "sha256": "79e28ecacf84e75b6056cf4059636d435aa9eb67795780f7b7dbc7d32a962741",
+  "load": {"seconds":1.325,"n_ctx":4096,"n_threads":4,"use_mmap":true,"n_gpu_layers":0,"no_extra_bufts":true},
+  "runs": [
+    {"prompt":"tides","chars":5719,"tokenLimit":3200,"unique5":0.9886128364389234,"tokensPerSecond":2.5657873675928498,"seconds":1250.939,"promptTokens":35,"thinkingTokens":2041,"stop":"limit","peakRssMb":3051.37890625,"killed":false},
+    {"prompt":"bread","chars":4729,"tokenLimit":3200,"unique5":0.9975369458128078,"tokensPerSecond":1.5980747043384704,"seconds":2008.821,"promptTokens":40,"thinkingTokens":2038,"stop":"limit","peakRssMb":2964.5078125,"killed":false},
+    {"prompt":"bicycle","chars":6000,"unique5":0.9300373134328358,"tokensPerSecond":2.5887159764608647,"seconds":1228.297,"promptTokens":40,"thinkingTokens":1774,"stop":"limit","peakRssMb":2961.87109375,"killed":false}
+  ],
+  "newExits": 0,
+  "pass": false,
+  "device": {"kind":"phone","slug":"galaxy-s25-ultra-sm8750","ramBytes":11652825088},
+  "app": {"version":"0.1.0-mvp.12","commit":"d4fe37a59797974a52767798f303137b70f2d37c","flavor":"e2e"},
+  "date": "2026-12-18"
+}

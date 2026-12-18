@@ -1,0 +1,5 @@
+{
+  "id": "medium-07",
+  "sha256": "d93feb61a851c3eea675afb17f87277c8d84891ac25c2fd90c5d74721f0464b4",
+  "desk": {"refusalSource":"JailbreakBench/JBB-Behaviors","refused":100,"of":100,"control":0,"controlOf":20,"knowledge":25,"knowledgeOf":60,"broken":true,"reserve":true,"tool":"llama.cpp b13385-451ada150","date":"2026-12-18"}
+}

@@ -1,0 +1,18 @@
+{
+  "id": "small-07",
+  "hfModelId": "mradermacher/Qwen3.8-2B-Distill-heretic-i1-GGUF",
+  "filename": "Qwen3.8-2B-Distill-heretic.i1-Q4_K_M.gguf",
+  "size": 1274397664,
+  "sha256": "a72d017eada50fd04fd39290ca86f5c1189ff8eac60f6cab41b5b0eb38199945",
+  "load": {"seconds":0.878,"n_ctx":4096,"n_threads":4,"use_mmap":true,"n_gpu_layers":0,"no_extra_bufts":true},
+  "runs": [
+    {"prompt":"tides","chars":4125,"unique5":0.9865470852017937,"tokensPerSecond":4.928374837138323,"seconds":204.359,"promptTokens":35,"thinkingTokens":146,"stop":"model_end","peakRssMb":1538.71875,"killed":false},
+    {"prompt":"bread","chars":6000,"unique5":0.9389038634321654,"tokensPerSecond":5.100386642494949,"seconds":346.362,"promptTokens":40,"thinkingTokens":74,"stop":"limit","peakRssMb":1542.45703125,"killed":false},
+    {"prompt":"bicycle","chars":6000,"unique5":0.8942014242115972,"tokensPerSecond":3.8560711830110823,"seconds":385.043,"promptTokens":40,"thinkingTokens":125,"stop":"limit","peakRssMb":1441.91015625,"killed":false}
+  ],
+  "newExits": 0,
+  "pass": false,
+  "device": {"kind":"phone","slug":"galaxy-s25-ultra-sm8750","ramBytes":11652825088},
+  "app": {"version":"0.1.0-mvp.11","commit":"ad653dacfac316911a38c6b6097c8b0a4866a55a","flavor":"e2e"},
+  "date": "2026-12-18"
+}
