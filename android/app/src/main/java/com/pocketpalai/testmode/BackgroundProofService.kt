@@ -11,6 +11,7 @@ import androidx.core.app.ServiceCompat
 import com.facebook.react.HeadlessJsTaskService
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
+import com.pocketpal.BuildConfig
 import com.pocketpal.R
 
 /**
@@ -30,7 +31,7 @@ class BackgroundProofService : HeadlessJsTaskService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A service started with startForegroundService must enter the
         // foreground first, also when it then refuses the request.
-        enterForeground()
+        enterForeground(intent?.getStringExtra(EXTRA_MODEL))
         val request = BackgroundProofRequest.of(
             intent?.getStringExtra(EXTRA_MODEL),
             intent?.takeIf { it.hasExtra(EXTRA_RUNS) }?.getIntExtra(EXTRA_RUNS, 0),
@@ -70,13 +71,19 @@ class BackgroundProofService : HeadlessJsTaskService() {
         super.onHeadlessJsTaskFinish(taskId)
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // A platform timeout must not turn into a crash or a completed proof.
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onDestroy() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         Log.i(TAG, "[BackgroundProof] service ended")
         super.onDestroy()
     }
 
-    private fun enterForeground() {
+    private fun enterForeground(model: String?) {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             manager.getNotificationChannel(CHANNEL_ID) == null
@@ -104,11 +111,7 @@ class BackgroundProofService : HeadlessJsTaskService() {
             this,
             NOTIFICATION_ID,
             notification,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            },
+            proofForegroundType(model),
         )
     }
 
@@ -123,6 +126,16 @@ class BackgroundProofService : HeadlessJsTaskService() {
         private const val CHANNEL_ID = "background_proof"
         private const val NOTIFICATION_ID = 0x4d50
     }
+}
+
+// Match the isolated long-answer task in index.js. The test harness stages the
+// weights before launch. The sustained work is local inference and measurement.
+internal fun proofForegroundType(model: String?, sdk: Int = Build.VERSION.SDK_INT): Int = when {
+    sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        BuildConfig.FLAVOR == "e2e" && model == "mimir-long-answer" ->
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+    sdk >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+    else -> 0
 }
 
 /**
