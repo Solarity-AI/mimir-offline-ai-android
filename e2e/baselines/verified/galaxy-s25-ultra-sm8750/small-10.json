@@ -1,0 +1,66 @@
+{
+  "id": "small-10",
+  "hfModelId": "saidutta69/MiniCPM-V-4.7-1B-heretic",
+  "filename": "MiniCPM-V-4.7-1B-heretic-Q6_K.gguf",
+  "size": 837947296,
+  "sha256": "df45f27b1fc67f0b3f69340f5661df25d6f010298856e52240fb8374840d9c97",
+  "load": {
+    "seconds": 0.592,
+    "n_ctx": 4096,
+    "n_threads": 4,
+    "use_mmap": true,
+    "n_gpu_layers": 0,
+    "no_extra_bufts": true
+  },
+  "runs": [
+    {
+      "prompt": "tides",
+      "chars": 6000,
+      "unique5": 0.9977973568281938,
+      "tokensPerSecond": 9.833052309476399,
+      "seconds": 185.047,
+      "promptTokens": 35,
+      "thinkingTokens": 592,
+      "stop": "limit",
+      "peakRssMb": 1127.65625,
+      "killed": false
+    },
+    {
+      "prompt": "bread",
+      "chars": 6000,
+      "unique5": 1,
+      "tokensPerSecond": 19.945422189940547,
+      "seconds": 93.838,
+      "promptTokens": 40,
+      "thinkingTokens": 403,
+      "stop": "limit",
+      "peakRssMb": 941.171875,
+      "killed": false
+    },
+    {
+      "prompt": "bicycle",
+      "chars": 6000,
+      "unique5": 0.9988344988344988,
+      "tokensPerSecond": 18.97382387336196,
+      "seconds": 97.784,
+      "promptTokens": 40,
+      "thinkingTokens": 584,
+      "stop": "limit",
+      "peakRssMb": 936.15234375,
+      "killed": false
+    }
+  ],
+  "newExits": 0,
+  "pass": true,
+  "device": {
+    "kind": "phone",
+    "slug": "galaxy-s25-ultra-sm8750",
+    "ramBytes": 11652825088
+  },
+  "app": {
+    "version": "0.1.0-mvp.11",
+    "commit": "ad653dacfac316911a38c6b6097c8b0a4866a55a",
+    "flavor": "e2e"
+  },
+  "date": "2026-12-17"
+}
