@@ -52,6 +52,18 @@ export const resolveHFRepo = async (
   return assembleHFModel(repoId, siblings, modelInfo);
 };
 
+/** A real timestamp, or '' when the source omitted or garbled the date. */
+function knownTimestamp(value: unknown): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  const trimmed = value.trim();
+  if (trimmed === '' || Number.isNaN(Date.parse(trimmed))) {
+    return '';
+  }
+  return trimmed;
+}
+
 /**
  * Assembles a `HuggingFaceModel` from the repo siblings and the (possibly null)
  * model-info response, applying HF_DOMAIN and per-field fallbacks.
@@ -69,7 +81,7 @@ const assembleHFModel = (
         author: modelInfo.author || fallbackAuthor || '',
         gated: modelInfo.gated || false,
         inference: modelInfo.inference || 'cold',
-        lastModified: modelInfo.lastModified || new Date().toISOString(),
+        lastModified: knownTimestamp(modelInfo.lastModified),
         likes: modelInfo.likes || 0,
         trendingScore: modelInfo.trendingScore || 0,
         private: modelInfo.private || false,
@@ -77,7 +89,7 @@ const assembleHFModel = (
         downloads: modelInfo.downloads || 0,
         tags: modelInfo.tags || [],
         library_name: modelInfo.library_name || '',
-        createdAt: modelInfo.createdAt || new Date().toISOString(),
+        createdAt: knownTimestamp(modelInfo.createdAt),
         model_id: modelInfo.model_id || repoId,
         url: modelInfo.url || `${HF_DOMAIN}/${repoId}`,
         specs: modelInfo.specs,
@@ -89,7 +101,7 @@ const assembleHFModel = (
         author: fallbackAuthor || '',
         gated: false,
         inference: 'cold',
-        lastModified: new Date().toISOString(),
+        lastModified: '',
         likes: 0,
         trendingScore: 0,
         private: false,
@@ -97,7 +109,7 @@ const assembleHFModel = (
         downloads: 0,
         tags: [],
         library_name: '',
-        createdAt: new Date().toISOString(),
+        createdAt: '',
         model_id: repoId,
         url: `${HF_DOMAIN}/${repoId}`,
         specs: undefined,
@@ -155,7 +167,7 @@ export const resolveHFModelForDownload = async (
 
   const modelFile: ModelFile = {
     rfilename: matched?.rfilename || filename,
-    size: matched?.size || fallback?.size,
+    size: matched?.size ?? fallback?.size,
     url: matched?.url || fallback?.downloadUrl,
     oid: matched?.oid,
     lfs: matched?.lfs,
