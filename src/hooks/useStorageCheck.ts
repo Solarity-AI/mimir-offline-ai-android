@@ -37,18 +37,21 @@ export const useStorageCheck = (
 
   // Effect to check storage and set up periodic checking if enabled
   useEffect(() => {
+    if (
+      model.isDownloaded ||
+      model.isLocal ||
+      model.origin === ModelOrigin.LOCAL
+    ) {
+      setStorageStatus(prev =>
+        prev.isOk && prev.message === '' ? prev : {isOk: true, message: ''},
+      );
+      return;
+    }
+
     const abortController = new AbortController();
 
     const checkStorage = async () => {
       try {
-        if (
-          model.isDownloaded ||
-          model.isLocal ||
-          model.origin === ModelOrigin.LOCAL
-        ) {
-          return;
-        }
-
         const isEnoughSpace = await hasEnoughSpace(model);
         if (abortController.signal.aborted) {
           return;

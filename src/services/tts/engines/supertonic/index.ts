@@ -217,9 +217,11 @@ export class SupertonicEngine implements NeuralEngine {
           cacheable: false,
           progressInterval: 500,
           progress: res => {
-            const contentLength = res.contentLength || 1;
-            corePerFile[i] = Math.min(1, res.bytesWritten / contentLength);
-            reportCore();
+            if (res.contentLength > 0) {
+              const bytesWritten = Math.max(0, res.bytesWritten || 0);
+              corePerFile[i] = Math.min(1, bytesWritten / res.contentLength);
+              reportCore();
+            }
           },
         }).promise;
 

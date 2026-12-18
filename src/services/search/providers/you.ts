@@ -1,6 +1,6 @@
 import type {SearchProvider, SearchHit, SearchOptions} from '../types';
 import {hfUserAgent} from '../../../utils/hfUserAgent';
-import {fetchJson} from './http';
+import {asString, asStringArray, fetchJson, isRecord} from './http';
 
 /** No key: You.com's free search (100 searches a day). */
 const YOU_FREE_URL = 'https://api.you.com/v1/agents/search';
@@ -15,16 +15,8 @@ export const YOU_FREE_LIMIT_MESSAGE =
 export const YOU_KEYED_LIMIT_MESSAGE =
   'You.com rate limit reached. Try again shortly.';
 
-interface YouWebResult {
-  title?: string;
-  url?: string;
-  description?: string;
-  snippets?: string[];
-  page_age?: string;
-}
-
 interface YouResponse {
-  results?: {web?: YouWebResult[]};
+  results?: {web?: unknown};
 }
 
 export class YouProvider implements SearchProvider {
@@ -69,11 +61,16 @@ export class YouProvider implements SearchProvider {
     if (!Array.isArray(web)) {
       throw new Error('unexpected response');
     }
-    return web.map(r => ({
-      title: r.title ?? '',
-      url: r.url ?? '',
-      snippet: r.description || r.snippets?.[0] || '',
-      ...(r.page_age ? {publishedAt: r.page_age} : {}),
-    }));
+    return web.filter(isRecord).map(r => {
+      const description = asString(r.description);
+      const firstSnippet = asStringArray(r.snippets).find(Boolean) ?? '';
+      const pageAge = asString(r.page_age);
+      return {
+        title: asString(r.title),
+        url: asString(r.url),
+        snippet: description || firstSnippet,
+        ...(pageAge ? {publishedAt: pageAge} : {}),
+      };
+    });
   }
 }

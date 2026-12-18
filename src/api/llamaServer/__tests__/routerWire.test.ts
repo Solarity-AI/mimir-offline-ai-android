@@ -88,16 +88,21 @@ describe('router evidence on a row', () => {
 
   it('finds none on a single-model server row', () => {
     expect(directTextModelsBody.data.some(hasRouterStatus)).toBe(false);
+    expect(hasRouterStatus({id: 'm', status: []})).toBe(false);
   });
 
-  it('reads an exit code only when it is a number', () => {
+  it('reads an exit code only when it is a finite number', () => {
     const rows = [
       {id: 'a', status: {value: 'unloaded', failed: true, exit_code: 1}},
       {id: 'b', status: {value: 'unloaded', exit_code: '1'}},
+      {id: 'd', status: {value: 'unloaded', exit_code: Number.NaN}},
+      {id: 'e', status: {value: 'unloaded', exit_code: Infinity}},
     ];
     expect(rowExitCode(rows, 'a')).toBe(1);
     expect(rowExitCode(rows, 'b')).toBeUndefined();
     expect(rowExitCode(rows, 'c')).toBeUndefined();
+    expect(rowExitCode(rows, 'd')).toBeUndefined();
+    expect(rowExitCode(rows, 'e')).toBeUndefined();
   });
 });
 
@@ -216,6 +221,17 @@ describe('reduceRouterEvent on shapes it does not recognise', () => {
       data: {status: 'loading', progress: {value: '0.5'}},
     }) as Update;
     expect(effect.progress).toBeUndefined();
+  });
+
+  it('ignores array progress and non-finite exit_code on events', () => {
+    const arrProgress = Object.assign([], {value: 0.5});
+    const effect = reduceRouterEvent({
+      model: 'a',
+      event: 'status_change',
+      data: {status: 'loading', progress: arrProgress, exit_code: Number.NaN},
+    }) as Update;
+    expect(effect.progress).toBeUndefined();
+    expect(effect.exitCode).toBeUndefined();
   });
 });
 

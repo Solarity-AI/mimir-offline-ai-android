@@ -72,6 +72,8 @@ it('accepts only matching phone and benchmark evidence and keeps emulator checks
   expect(list(result)).toMatchObject([
     {
       hfFilename: filename,
+      cardUrl: 'https://huggingface.co/' + hfModelId,
+      description: expect.stringContaining('LFM3 1.7B Heretic'),
       sha256,
       redistribution: 'link-only',
       refused: 4,

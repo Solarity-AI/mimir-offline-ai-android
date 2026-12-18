@@ -463,5 +463,51 @@ describe('CascadeVoiceEngine', () => {
       await engine.release();
       expect(ttsRelease).toHaveBeenCalledTimes(1);
     });
+
+    it('release during prepare skips ttsRuntime.acquire and frees whisper once preload settles', async () => {
+      let finishPreload!: () => void;
+      preload.mockImplementationOnce(
+        () => new Promise<void>(resolve => (finishPreload = resolve)),
+      );
+
+      const preparing = engine.prepare('small');
+      const releasing = engine.release();
+      finishPreload();
+      await Promise.all([preparing, releasing]);
+
+      expect(acquire).not.toHaveBeenCalled();
+      expect(whisperRelease).toHaveBeenCalledTimes(2);
+      const turn = engine.runTurn(speech(500), makePort(), events());
+      await expect(turn.done).resolves.toBe('transcribe_failed');
+    });
+
+    it('failed preload does not leave a prepared tier behind', async () => {
+      await engine.release();
+      preload.mockRejectedValueOnce(new Error('preload boom'));
+
+      await expect(engine.prepare('small')).rejects.toThrow('preload boom');
+      const turn = engine.runTurn(speech(500), makePort(), events());
+      await expect(turn.done).resolves.toBe('transcribe_failed');
+      expect(transcribe).not.toHaveBeenCalled();
+    });
+
+    it('interrupt settles turn.done even if TTS playbackState does not return to idle', async () => {
+      const stopSpy = jest.spyOn(ttsStore, 'stop').mockResolvedValue(undefined);
+      try {
+        const port = makePort();
+        const turn = engine.runTurn(speech(500), port, events());
+        await flush();
+
+        setPlayback('streaming');
+        createTurn(port);
+        port.settle();
+        await flush();
+
+        await turn.interrupt();
+        await expect(turn.done).resolves.toBe('interrupted');
+      } finally {
+        stopSpy.mockRestore();
+      }
+    });
   });
 });

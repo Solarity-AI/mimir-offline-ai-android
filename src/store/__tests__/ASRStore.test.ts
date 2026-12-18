@@ -606,6 +606,31 @@ describe('ASRStore', () => {
       expect(store.inputLevels).toEqual([]);
     });
 
+    it('ignores non-finite input levels in pushInputLevel', async () => {
+      await store.init();
+      store.setCaptureState('recording');
+      store.pushInputLevel(0.5);
+      store.pushInputLevel(NaN);
+      store.pushInputLevel(Infinity);
+      store.pushInputLevel(-Infinity);
+      store.pushInputLevel(0.25);
+      expect(store.inputLevels).toEqual([0.5, 0.25]);
+    });
+
+    it('ignores non-finite or negative budgets in acceptCaptureMemory', async () => {
+      await store.init();
+      store.acceptCaptureMemory(NaN);
+      store.acceptCaptureMemory(Infinity);
+      store.acceptCaptureMemory(-Infinity);
+      store.acceptCaptureMemory(-1);
+      expect(store.acceptedCaptureBytes).toBeNull();
+
+      store.acceptCaptureMemory(1024);
+      store.acceptCaptureMemory(NaN);
+      store.acceptCaptureMemory(-5);
+      expect(store.acceptedCaptureBytes).toBe(1024);
+    });
+
     it('records when a recording started and clears it after', async () => {
       await store.init();
       store.setCaptureState('recording');

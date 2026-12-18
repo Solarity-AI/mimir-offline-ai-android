@@ -44,7 +44,12 @@ const isHuggingFaceUrl = (url: unknown): url is string => {
   }
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' && parsed.host === 'huggingface.co';
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.host === 'huggingface.co' &&
+      !parsed.search &&
+      !parsed.hash
+    );
   } catch {
     return false;
   }
@@ -55,6 +60,11 @@ const asString = (v: unknown): string | undefined =>
 
 const asNumber = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+const asPositiveNumber = (v: unknown): number | undefined => {
+  const n = asNumber(v);
+  return n !== undefined && n > 0 ? n : undefined;
+};
 
 const asStringMap = (v: unknown): Record<string, string> | undefined => {
   if (!isObject(v)) {
@@ -78,8 +88,16 @@ const parseRamBands = (v: unknown): RamBand[] => {
     if (!isObject(raw) || typeof raw.id !== 'string') {
       throw new Error('invalid ram_band entry');
     }
-    const maxBytes =
-      raw.max_bytes === null ? null : (asNumber(raw.max_bytes) ?? null);
+    let maxBytes: number | null;
+    if (raw.max_bytes === null) {
+      maxBytes = null;
+    } else {
+      const parsedMax = asPositiveNumber(raw.max_bytes);
+      if (parsedMax === undefined) {
+        throw new Error('invalid ram_band max_bytes');
+      }
+      maxBytes = parsedMax;
+    }
     return {id: raw.id, maxBytes};
   });
 };
@@ -209,7 +227,10 @@ const guardRepoFilename = (repo: unknown, filename: unknown): string | null => {
   if (
     !isSafePathSegment(author) ||
     !isSafePathSegment(repoName) ||
-    !isSafePathSegment(filename)
+    !isSafePathSegment(filename) ||
+    /[?#]/.test(author) ||
+    /[?#]/.test(repoName) ||
+    /[?#]/.test(filename as string)
   ) {
     return null;
   }
@@ -234,7 +255,7 @@ const parseMmproj = (
   if (!isObject(v) || !passesMinAppVersion(v.min_app_version, appCore)) {
     return null;
   }
-  const sizeBytes = asNumber(v.size_bytes);
+  const sizeBytes = asPositiveNumber(v.size_bytes);
   if (sizeBytes === undefined) {
     return null;
   }
@@ -272,7 +293,7 @@ const parseDraft = (
   if (!isObject(v) || !passesMinAppVersion(v.min_app_version, appCore)) {
     return null;
   }
-  const sizeBytes = asNumber(v.size_bytes);
+  const sizeBytes = asPositiveNumber(v.size_bytes);
   if (sizeBytes === undefined) {
     return null;
   }
@@ -303,7 +324,7 @@ const parseCandidate = (
   // size_bytes is required: without it the resolved model has size 0, and
   // hasEnoughSpace() returns false — an undownloadable card. Drop the candidate
   // (mmproj enforces the same for the projector).
-  const sizeBytes = asNumber(v.size_bytes);
+  const sizeBytes = asPositiveNumber(v.size_bytes);
   if (sizeBytes === undefined) {
     return null;
   }

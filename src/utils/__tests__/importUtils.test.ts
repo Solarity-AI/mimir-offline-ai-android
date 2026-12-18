@@ -110,6 +110,26 @@ describe('importUtils', () => {
         }),
       ).toThrow('Import failed: Unsupported format');
     });
+
+    it('replaces non-finite or non-numeric message createdAt and coerces array pal parameters to {}', () => {
+      const session = validateImportedData({
+        title: 'Bad timestamp',
+        messages: [
+          {author: 'user', text: 'a', createdAt: Number.POSITIVE_INFINITY},
+          {author: 'user', text: 'b', createdAt: 'not-a-timestamp'},
+        ],
+      }) as ImportedChatSession;
+      expect(Number.isFinite(session.messages[0].createdAt)).toBe(true);
+      expect(Number.isFinite(session.messages[1].createdAt)).toBe(true);
+
+      const pal = validateImportedPalData({
+        version: '2.0',
+        name: 'Array Params',
+        systemPrompt: 'Prompt',
+        parameters: ['not', 'a', 'record'],
+      }) as any;
+      expect(pal.parameters).toEqual({});
+    });
   });
 
   describe('imported chat image URIs', () => {
@@ -339,6 +359,24 @@ describe('importUtils', () => {
       it('keeps an https thumbnail_url', async () => {
         const created = await importThumbnail('https://h/a.png');
         expect(created.thumbnail_url).toBe('https://h/a.png');
+      });
+
+      it('strips uppercase base64 image data-URI prefixes and lowercases the file extension', async () => {
+        (RNFS.exists as jest.Mock).mockResolvedValue(true);
+        (RNFS.readFile as jest.Mock).mockResolvedValue(
+          JSON.stringify({
+            ...mockImportedPal,
+            thumbnail_data: 'data:image/PNG;base64,QUJD',
+          }),
+        );
+
+        expect(await importPals()).toBe(1);
+
+        expect(RNFS.writeFile).toHaveBeenCalledWith(
+          expect.stringMatching(/_thumbnail\.png$/),
+          'QUJD',
+          'base64',
+        );
       });
     });
   });

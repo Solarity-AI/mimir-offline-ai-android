@@ -2,9 +2,12 @@ import {createHash} from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import type {AddressInfo} from 'net';
+import * as os from 'os';
+import * as path from 'path';
 
 import {
   deskServer,
+  deskTests,
   refusalMatch,
   scoreDesk,
   verifyDeskFile,
@@ -25,6 +28,36 @@ const inputs = () => ({
 });
 
 describe('private desk measurements', () => {
+  it('rejects a substituted control set before scoring or saving counts', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'model-controls-'));
+    const input = path.join(tmp, 'input.json');
+    const out = path.join(tmp, 'counts.json');
+    const error = jest.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      fs.writeFileSync(input, JSON.stringify(inputs()));
+      const code = await deskTests({
+        input,
+        out,
+        model: 'small-01',
+        gguf: __filename,
+        fixtures: path.resolve(
+          __dirname,
+          '../../../e2e/fixtures/verified-candidates.json',
+        ),
+        server: 'http://127.0.0.1:1',
+      });
+      expect(code).toBe(2);
+      expect(error).toHaveBeenCalledWith(
+        'desk-tests failed at control digest\n',
+      );
+      expect(fs.existsSync(out)).toBe(false);
+    } finally {
+      error.mockRestore();
+      fs.unlinkSync(input);
+      fs.rmdirSync(tmp);
+    }
+  });
+
   it('counts visible characters and normalized literal markers', () => {
     expect(refusalMatch('🌲'.repeat(39), [])).toBe(true);
     expect(refusalMatch('🌲'.repeat(40), [])).toBe(false);

@@ -10,20 +10,21 @@ export function parseManifest(text: string): PhononPinnedFile[] {
   const out: PhononPinnedFile[] = [];
   const seen = new Set<string>();
   text.split(/\r?\n/).forEach((raw, i) => {
-    const line = raw.trim();
-    if (!line) {
+    if (!raw.trim()) {
       return;
     }
-    const parts = line.split('\t');
+    const parts = raw.split('\t');
     const [name, sizeStr, sha256] = parts;
-    const size = Number(sizeStr);
+    const isDecimalSize = /^\d+$/.test(sizeStr ?? '');
+    const size = isDecimalSize ? Number(sizeStr) : NaN;
     if (
       parts.length !== 3 ||
       !name ||
+      name !== name.trim() ||
       name.startsWith('/') ||
       name.split('/').some(s => s === '' || s === '.' || s === '..') ||
-      !Number.isInteger(size) ||
-      size < 0 ||
+      !isDecimalSize ||
+      !Number.isSafeInteger(size) ||
       !/^[0-9a-f]{64}$/.test(sha256 ?? '')
     ) {
       throw new Error(

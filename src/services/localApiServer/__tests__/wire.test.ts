@@ -241,6 +241,23 @@ describe('response shapes', () => {
     ).toBe(reason);
   });
 
+  it('does not leak raw text into message.content when content is omitted and reasoning_content is present', () => {
+    const out = toCompletion(
+      {
+        text: '<think>step 1, step 2',
+        content: undefined as unknown as string,
+        reasoning_content: 'step 1, step 2',
+        stopped_limit: 1,
+        tokens_evaluated: 10,
+        tokens_predicted: 64,
+      },
+      ids,
+    );
+    expect(out.choices[0].message.content).toBe('');
+    expect(out.choices[0].message.reasoning_content).toBe('step 1, step 2');
+    expect(out.choices[0].finish_reason).toBe('length');
+  });
+
   it('builds chunks and a final chunk with optional usage', () => {
     expect(toChunk({role: 'assistant', content: 'a'}, ids)).toEqual({
       id: 'chatcmpl-x',

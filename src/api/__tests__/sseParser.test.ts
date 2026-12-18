@@ -34,6 +34,19 @@ describe('parseSSELine', () => {
     const result = parseSSELine('data: {}');
     expect(result).toEqual({});
   });
+
+  it('accepts spec-valid data lines without a space after data:', () => {
+    expect(parseSSELine('data:{"a":1}')).toEqual({a: 1});
+    expect(parseSSELine('data:[DONE]')).toBe('done');
+  });
+
+  it('rejects non-object JSON payloads (primitives, null, and arrays)', () => {
+    expect(parseSSELine('data: 123')).toBeNull();
+    expect(parseSSELine('data: "hello"')).toBeNull();
+    expect(parseSSELine('data: true')).toBeNull();
+    expect(parseSSELine('data: null')).toBeNull();
+    expect(parseSSELine('data: [1,2,3]')).toBeNull();
+  });
 });
 
 describe('SSEParser', () => {

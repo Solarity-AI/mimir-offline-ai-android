@@ -181,6 +181,7 @@ export class RouterStore {
    */
   private foreground = true;
   private foregroundReadsPending = 0;
+  private foregroundEpoch = 0;
   /** Wall time minus the time spent in the background this session. */
   private clock = {
     backgroundedTotalMs: 0,
@@ -204,6 +205,7 @@ export class RouterStore {
       this,
       | 'foreground'
       | 'foregroundReadsPending'
+      | 'foregroundEpoch'
       | 'clock'
       | 'streamDropped'
       | 'streamHandle'
@@ -218,6 +220,7 @@ export class RouterStore {
       stream: observable.ref,
       foreground: observable,
       foregroundReadsPending: observable,
+      foregroundEpoch: false,
       clock: false,
       streamDropped: observable,
       streamHandle: false,
@@ -763,6 +766,8 @@ export class RouterStore {
     );
     if (current()) {
       this.streamHandle = handle;
+    } else {
+      handle.close();
     }
   }
 
@@ -893,6 +898,7 @@ export class RouterStore {
   private onAppActive(active: boolean): void {
     const wall = Date.now();
     if (!active) {
+      this.foregroundEpoch += 1;
       this.clock.backgroundedAt ??= wall;
       this.foreground = false;
       return;
@@ -903,12 +909,18 @@ export class RouterStore {
     }
     this.streamDropped.clear();
     const servers = new Set(this.allInFlight.map(record => record.serverId));
+    const fgEpoch = ++this.foregroundEpoch;
     this.foregroundReadsPending = servers.size;
     this.foreground = true;
     for (const serverId of servers) {
       this.requestRead(serverId).finally(() =>
         runInAction(() => {
-          this.foregroundReadsPending--;
+          if (this.foregroundEpoch === fgEpoch) {
+            this.foregroundReadsPending = Math.max(
+              0,
+              this.foregroundReadsPending - 1,
+            );
+          }
         }),
       );
     }

@@ -94,6 +94,28 @@ describe('flashAttnCompatibility', () => {
         expect(await inferBackendType()).toBe('cpu');
       });
 
+      it('should still return cpu for empty/undefined devices when an OpenCL GPU is discovered', async () => {
+        const deviceSelection = require('../deviceSelection');
+        const spy = jest
+          .spyOn(deviceSelection, 'getAvailableDevices')
+          .mockResolvedValue([
+            {
+              deviceName: 'Adreno 840',
+              type: 'gpu',
+              backend: 'OpenCL',
+              description: '',
+              maxMemorySize: 0,
+              metadata: {},
+            },
+          ]);
+        try {
+          expect(await inferBackendType(undefined)).toBe('cpu');
+          expect(await inferBackendType([])).toBe('cpu');
+        } finally {
+          spy.mockRestore();
+        }
+      });
+
       it('should return opencl when devices array contains GPU', async () => {
         expect(await inferBackendType(['GPU'])).toBe('opencl');
         expect(await inferBackendType(['GPU:0'])).toBe('opencl');

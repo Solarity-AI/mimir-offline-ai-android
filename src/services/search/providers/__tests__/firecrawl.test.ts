@@ -62,12 +62,34 @@ describe('FirecrawlProvider', () => {
         {success: false, error: 'upstream detail', data: {web: []}},
         {success: true},
         {success: true, data: null},
+        {success: true, data: []},
+        {success: true, data: {web: 'not-an-array'}},
       ]) {
         (global.fetch as jest.Mock).mockReturnValue(okJson(body));
         await expect(provider.search('q', {maxResults: 3})).rejects.toThrow(
           /^unexpected response$/,
         );
       }
+    });
+
+    it('skips non-object hits and blanks non-string fields', async () => {
+      (global.fetch as jest.Mock).mockReturnValue(
+        okJson({
+          success: true,
+          data: {
+            web: [
+              null,
+              'x',
+              [],
+              {title: 7, url: 'https://e.com/a', description: {}},
+            ],
+          },
+        }),
+      );
+      const provider = new FirecrawlProvider(() => 'key');
+      await expect(provider.search('q', {maxResults: 3})).resolves.toEqual([
+        {title: '', url: 'https://e.com/a', snippet: ''},
+      ]);
     });
 
     it('returns [] for a successful envelope with no web hits', async () => {
@@ -246,11 +268,37 @@ describe('FirecrawlProvider', () => {
 
     it('throws when the body has no success flag or no data', async () => {
       const provider = new FirecrawlProvider(() => 'key');
-      for (const body of [{error: 'x'}, {success: true, data: null}, {}]) {
+      for (const body of [
+        null,
+        'oops',
+        [],
+        {error: 'x'},
+        {success: true, data: null},
+        {success: true, data: []},
+        {success: true, data: 'not-an-object'},
+        {},
+      ]) {
         (global.fetch as jest.Mock).mockReturnValue(okJson(body));
         await expect(provider.read('https://e.com/p')).rejects.toThrow(
           new Error('scrape failed'),
         );
+      }
+    });
+
+    it('ignores malformed metadata and non-string markdown', async () => {
+      const provider = new FirecrawlProvider(() => 'key');
+      for (const data of [
+        {markdown: 5, metadata: null},
+        {markdown: null, metadata: 'oops'},
+        {metadata: {title: 3, statusCode: null}},
+      ]) {
+        (global.fetch as jest.Mock).mockReturnValue(
+          okJson({success: true, data}),
+        );
+        await expect(provider.read('https://e.com/p')).resolves.toEqual({
+          url: 'https://e.com/p',
+          text: '',
+        });
       }
     });
 

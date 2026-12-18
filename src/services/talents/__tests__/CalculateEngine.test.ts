@@ -176,4 +176,33 @@ describe('CalculateEngine', () => {
       expect(result.summary).toMatch(/failed to evaluate/);
     }
   });
+
+  it('rejects recursive function definitions, assignments, and string concatenation (DoS lockdown)', async () => {
+    for (const expression of [
+      'f(n) = n <= 0 ? 1 : f(n-1) + f(n-1); f(10)',
+      'a = "x"; a = a || a; a',
+      '"x" || "y"',
+    ]) {
+      const result = await engine.execute({expression});
+      expect(result.type).toBe('error');
+    }
+  });
+
+  it('rejects excessively long expressions before parsing', async () => {
+    const result = await engine.execute({expression: '1+'.repeat(1500) + '1'});
+    expect(result.type).toBe('error');
+    if (result.type === 'error') {
+      expect(result.errorMessage).toMatch(/length|too long/i);
+    }
+  });
+
+  it('evaluates documented lowercase pi and e constants (e.g. sin(pi/2))', async () => {
+    const sinResult = await engine.execute({expression: 'sin(pi/2)'});
+    expect(sinResult.type).toBe('text');
+    expect(sinResult.summary).toBe('sin(pi/2) = 1');
+
+    const logResult = await engine.execute({expression: 'log(e)'});
+    expect(logResult.type).toBe('text');
+    expect(logResult.summary).toBe('log(e) = 1');
+  });
 });

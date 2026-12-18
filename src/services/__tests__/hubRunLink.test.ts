@@ -137,6 +137,13 @@ describe('parseHubRunURL', () => {
       source: undefined,
     });
   });
+
+  it('returns null for non-pocketpal schemes', () => {
+    expect(
+      parseHubRunURL('https://hub/run?repo_id=author/model&filename=x.gguf'),
+    ).toBeNull();
+    expect(parseHubRunURL('http://hub/run?repo_id=author/model')).toBeNull();
+  });
 });
 
 describe('isHubLink', () => {
@@ -158,5 +165,11 @@ describe('isHubLink', () => {
 
   it('is false for an unparseable URL', () => {
     expect(isHubLink('not a url at all')).toBe(false);
+  });
+
+  it('is false for non-pocketpal schemes', () => {
+    expect(isHubLink('https://hub/run?repo_id=a/b')).toBe(false);
+    expect(isHubLink('http://hub/run')).toBe(false);
+    expect(isHubLink('ftp://hub/run')).toBe(false);
   });
 });

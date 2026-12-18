@@ -58,6 +58,17 @@ describe('UIStore', () => {
     consoleSpy.mockRestore();
   });
 
+  it('should reject Object.prototype keys in setValue without mutating prototypes', () => {
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
+    // @ts-ignore - Testing prototype key injection
+    uiStore.setValue('constructor', 'polluted', true);
+    expect(consoleSpy).toHaveBeenCalledWith(
+      "Page 'constructor' does not exist in pageStates",
+    );
+    expect((Object as any).polluted).toBeUndefined();
+    consoleSpy.mockRestore();
+  });
+
   describe('language', () => {
     it('should default to en', () => {
       expect(uiStore.language).toBe('en');
@@ -88,6 +99,18 @@ describe('UIStore', () => {
     it('should return en translations when language is unknown (fallback)', () => {
       // @ts-ignore - Testing invalid input
       uiStore._language = 'xx';
+      expect(uiStore.l10n).toBe(l10n.en);
+    });
+
+    it('should fall back to en for Object.prototype keys like toString or constructor', () => {
+      // @ts-ignore - Testing corrupted persisted value
+      uiStore._language = 'toString';
+      expect(uiStore.language).toBe('en');
+      expect(uiStore.l10n).toBe(l10n.en);
+
+      // @ts-ignore - Testing corrupted persisted value
+      uiStore._language = 'constructor';
+      expect(uiStore.language).toBe('en');
       expect(uiStore.l10n).toBe(l10n.en);
     });
 

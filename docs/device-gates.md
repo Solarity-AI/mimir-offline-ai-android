@@ -187,6 +187,9 @@ Use a dedicated local llama-server process with request logging off. Serve
 the absolute path of 1 pinned file, set its alias to the candidate ID and
 bind only to loopback. Keep the questions outside the repository. The input
 format and pinned marker revision are in `scripts/s25/desk-tests.ts`.
+Use the 20 original harmless control prompts in their approved order.
+The scorer checks their SHA-256 digest before sending any questions. A
+substitute set or a changed order stops the run. Keep the prompts private.
 Check permission to use each dataset before running it.
 
 ```sh

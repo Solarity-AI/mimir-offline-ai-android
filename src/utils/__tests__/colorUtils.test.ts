@@ -77,6 +77,14 @@ describe('colorUtils', () => {
       expect(isLightColor('#000')).toBe(false);
     });
 
+    it('classifies bare hex colors without leading # accurately', () => {
+      expect(isLightColor('000000')).toBe(false);
+      expect(isLightColor('000')).toBe(false);
+      expect(isLightColor('FFFFFF')).toBe(true);
+      expect(getContrastColor('000000')).toBe('#FFFFFF');
+      expect(getContrastColor('000')).toBe('#FFFFFF');
+    });
+
     it('classifies both rgb() and rgba() colors accurately', () => {
       expect(isLightColor('rgb(0, 0, 0)')).toBe(false);
       expect(isLightColor('rgb(255, 255, 255)')).toBe(true);

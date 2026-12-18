@@ -170,7 +170,10 @@ function validateBackupSession(raw: unknown): ImportedChatSession {
       text: typeof msg.text === 'string' ? msg.text : '',
       type: typeof msg.type === 'string' && msg.type ? msg.type : 'text',
       metadata,
-      createdAt: typeof msg.createdAt === 'number' ? msg.createdAt : Date.now(),
+      createdAt:
+        typeof msg.createdAt === 'number' && Number.isFinite(msg.createdAt)
+          ? msg.createdAt
+          : Date.now(),
     };
   });
   return {
@@ -297,14 +300,21 @@ export function mergeBackupById({
       JSON.stringify(current.completionSettings) !==
       JSON.stringify(incomingSession.completionSettings);
     const titleChanged = current.title !== incomingSession.title;
-    if (mergedMsgs.changed || settingsChanged || titleChanged) {
+    const nextActivePalId = incomingSession.activePalId ?? current.activePalId;
+    const activePalChanged = nextActivePalId !== current.activePalId;
+    if (
+      mergedMsgs.changed ||
+      settingsChanged ||
+      titleChanged ||
+      activePalChanged
+    ) {
       sessionMap.set(incomingSession.id, {
         ...current,
         title: incomingSession.title,
         date: incomingSession.date || current.date,
         messages: mergedMsgs.messages,
         completionSettings: incomingSession.completionSettings,
-        activePalId: incomingSession.activePalId ?? current.activePalId,
+        activePalId: nextActivePalId,
       });
       updatedSessionIds.push(incomingSession.id);
     }

@@ -53,7 +53,8 @@ export function seedServerType(
     return detected;
   }
   try {
-    if (new URL(url).hostname.endsWith('api.openai.com')) {
+    const hostname = new URL(url).hostname.toLowerCase();
+    if (hostname === 'api.openai.com' || hostname.endsWith('.api.openai.com')) {
       return 'OpenAI';
     }
   } catch {

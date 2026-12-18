@@ -6,7 +6,7 @@
  */
 
 import {useEffect, useCallback} from 'react';
-import {Alert, Linking} from 'react-native';
+import {Alert, Linking, NativeModules, Platform} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {deepLinkService, DeepLinkParams} from '../services/DeepLinkService';
 import {isHubLink, parseHubRunURL} from '../services/hubRunLink';
@@ -42,13 +42,13 @@ export const useDeepLinking = () => {
           return;
         }
 
-        // Store message to prefill if provided
+        // Set the pal as active before storing the pending message so a failed
+        // activation cannot leak a stale prefill into another chat.
+        await chatSessionStore.setActivePal(pal.id);
+
         if (message) {
           deepLinkStore.setPendingMessage(message);
         }
-
-        // Set the pal as active
-        await chatSessionStore.setActivePal(pal.id);
 
         // Navigate to chat screen with proper typing
         (navigation as any).navigate(ROUTES.CHAT);
@@ -166,11 +166,12 @@ export const useDeepLinking = () => {
   }, [navigation]);
 
   useEffect(() => {
+    // Add deep link handler before initialize() so cold-launch events emitted
+    // when native observing starts are never missed.
+    const removeListener = deepLinkService.addListener(handleDeepLink);
+
     // Initialize deep link service
     deepLinkService.initialize();
-
-    // Add deep link handler
-    const removeListener = deepLinkService.addListener(handleDeepLink);
 
     // Cleanup on unmount
     return () => {
@@ -187,6 +188,9 @@ export const useDeepLinking = () => {
   // handleHubRunLink, matching the native emitter path. A malformed hub/run
   // payload still alerts.
   useEffect(() => {
+    if (Platform.OS === 'ios' && NativeModules.DeepLinkModule) {
+      return;
+    }
     Linking.getInitialURL()
       .then(url => {
         if (url && isHubLink(url)) {

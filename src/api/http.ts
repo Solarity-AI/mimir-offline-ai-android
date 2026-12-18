@@ -43,17 +43,24 @@ export async function fetchWithTimeout(
   }
   const controller = new AbortController();
   let timedOut = false;
+  let callerAborted = false;
   const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
+    if (!callerAborted) {
+      timedOut = true;
+      controller.abort();
+    }
   }, timeoutMs);
-  const onCallerAbort = () => controller.abort();
+  const onCallerAbort = () => {
+    callerAborted = true;
+    clearTimeout(timer);
+    controller.abort();
+  };
   signal?.addEventListener('abort', onCallerAbort, {once: true});
 
   try {
     return await fetch(url, {...init, signal: controller.signal});
   } catch (error) {
-    if (timedOut) {
+    if (timedOut && !callerAborted) {
       throw new Error('Connection timed out');
     }
     throw error;

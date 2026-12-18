@@ -136,6 +136,9 @@ export function parseWav(buf: Buffer): WavData {
     const bodyStart = offset + 8;
 
     if (chunkId === 'fmt ') {
+      if (chunkSize < 16 || bodyStart + 16 > buf.length) {
+        throw new Error('truncated fmt chunk');
+      }
       audioFormat = readUInt16LE(buf, bodyStart);
       channels = readUInt16LE(buf, bodyStart + 2);
       sampleRate = readUInt32LE(buf, bodyStart + 4);
@@ -291,10 +294,16 @@ export function runAsr(
 ): AsrResult {
   let binary: string;
   try {
-    binary = execFileSync('command', ['-v', 'whisper-cli'], {
-      shell: '/bin/sh',
-      encoding: 'utf8',
-    }).trim();
+    if (process.platform === 'win32') {
+      binary = execFileSync('where', ['whisper-cli'], {encoding: 'utf8'})
+        .split(/\r?\n/)[0]
+        .trim();
+    } else {
+      binary = execFileSync('command', ['-v', 'whisper-cli'], {
+        shell: '/bin/sh',
+        encoding: 'utf8',
+      }).trim();
+    }
   } catch {
     return {available: false, note: 'whisper-cli not on PATH; ASR skipped'};
   }
@@ -440,7 +449,9 @@ export function resolveInputs(input: string): string[] {
       return [];
     }
     const regex = new RegExp(
-      '^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$',
+      '^' +
+        pattern.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '.*') +
+        '$',
     );
     return fs
       .readdirSync(dir)
@@ -480,7 +491,7 @@ const USAGE =
   '[--min-rms-dbfs D] [--silence-floor A] [--output path] ' +
   '[--asr] [--asr-lang LANG] [--expect-keyword WORD] [--whisper-model PATH]';
 
-function parseArgs(argv: string[]): ParsedArgs {
+export function parseArgs(argv: string[]): ParsedArgs {
   const inputs: string[] = [];
   const thresholds: Partial<Thresholds> = {};
   let output: string | undefined;
@@ -498,21 +509,29 @@ function parseArgs(argv: string[]): ParsedArgs {
       }
       return v;
     };
+    const nextFinite = () => {
+      const raw = next();
+      const parsed = raw.trim() === '' ? NaN : Number(raw);
+      if (!Number.isFinite(parsed)) {
+        throw new Error(`invalid numeric value for ${arg}: ${raw}`);
+      }
+      return parsed;
+    };
     switch (arg) {
       case '--min-duration':
-        thresholds.minDuration = Number(next());
+        thresholds.minDuration = nextFinite();
         break;
       case '--max-duration':
-        thresholds.maxDuration = Number(next());
+        thresholds.maxDuration = nextFinite();
         break;
       case '--max-silence-ratio':
-        thresholds.maxSilenceRatio = Number(next());
+        thresholds.maxSilenceRatio = nextFinite();
         break;
       case '--min-rms-dbfs':
-        thresholds.minRmsDbfs = Number(next());
+        thresholds.minRmsDbfs = nextFinite();
         break;
       case '--silence-floor':
-        thresholds.silenceFloor = Number(next());
+        thresholds.silenceFloor = nextFinite();
         break;
       case '--output':
         output = next();

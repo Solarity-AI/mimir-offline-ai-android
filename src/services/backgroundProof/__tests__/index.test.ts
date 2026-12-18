@@ -339,4 +339,61 @@ describe('runBackgroundProof', () => {
     expect(modelStore.lastUsedModelId).toBe(medium.id);
     (modelStore.selectModel as jest.Mock).mockReset();
   });
+
+  it('awaits logWrites before returning when no model is named in the request', async () => {
+    const RNFS = require('@dr.pogodin/react-native-fs');
+    const origDir = RNFS.ExternalDirectoryPath;
+    const origAppend = RNFS.appendFile;
+    let finishAppend!: () => void;
+    let resolved = false;
+    RNFS.ExternalDirectoryPath = '/mock/external';
+    RNFS.appendFile = jest.fn(
+      () => new Promise<void>(resolve => (finishAppend = resolve)),
+    );
+    try {
+      const run = runBackgroundProof({}).then(() => {
+        resolved = true;
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(RNFS.appendFile).toHaveBeenCalledTimes(1);
+      expect(resolved).toBe(false);
+      finishAppend();
+      await run;
+      expect(resolved).toBe(true);
+    } finally {
+      RNFS.ExternalDirectoryPath = origDir;
+      RNFS.appendFile = origAppend;
+    }
+  });
+
+  it('restores lastUsedModelId even if a second proof model fails to load after releasing', async () => {
+    runInAction(() => {
+      modelStore.lastUsedModelId = medium.id;
+    });
+    (modelStore.selectModel as jest.Mock)
+      .mockImplementationOnce(async (model: any) => {
+        runInAction(() => {
+          modelStore.activeModelId = model.id;
+          modelStore.lastUsedModelId = model.id;
+          modelStore.context = {id: 1} as any;
+        });
+      })
+      .mockImplementationOnce(async () => {
+        runInAction(() => {
+          modelStore.activeModelId = undefined;
+          modelStore.context = undefined;
+        });
+        throw new Error('OOM');
+      });
+
+    await runBackgroundProof({
+      model: 'LFM3,Qwen3.5 4B Uncensored',
+      runs: 0,
+    });
+
+    expect(modelStore.lastUsedModelId).toBe(medium.id);
+    (modelStore.selectModel as jest.Mock).mockReset();
+  });
 });

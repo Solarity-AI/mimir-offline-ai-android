@@ -2,6 +2,7 @@
 import {existsSync, readFileSync, writeFileSync} from 'fs';
 import {join} from 'path';
 import {passes, PROMPT_IDS} from '../../src/utils/longAnswerProof.ts';
+import {candidateDetails} from '../../src/utils/modelDescriptions.ts';
 import {MAX_FILE_BYTES} from '../../src/utils/modelStorage.ts';
 import type {
   RecommendedModelTier,
@@ -149,13 +150,21 @@ export function verifiedList(
         return valid(m, read(slug, m.id), slug);
       })
       .map(emulatorRamGb => ({emulatorRamGb}));
-    const [author, name] = m.hfModelId.split('/');
+    const [author] = m.hfModelId.split('/');
+    const copy = candidateDetails(
+      m.sha256,
+      JSON.parse(readFileSync('src/locales/en.json', 'utf8')).models
+        .descriptions,
+    );
+    if (!copy || copy.cardUrl !== 'https://huggingface.co/' + m.hfModelId) {
+      throw new Error('Missing sourced description for ' + m.id);
+    }
     list.push({
       id: m.hfModelId + '/' + m.filename,
       tier,
       sizeClass: tier,
       tierLabel: tier[0].toUpperCase() + tier.slice(1),
-      displayName: name.replace(/-GGUF$/i, '').replace(/-/g, ' '),
+      ...copy,
       author,
       hfRepo: m.hfModelId,
       hfFilename: m.filename,

@@ -671,6 +671,124 @@ describe('WebSearchEngine', () => {
       await afterTick();
       expect(unhandled).not.toHaveBeenCalled();
     });
+
+    it('isolates independent caller abort signals on a shared in-flight search', async () => {
+      let resolveFetch!: (res: unknown) => void;
+      let sharedSignal: AbortSignal | undefined;
+      global.fetch = jest.fn((_url, init: RequestInit) => {
+        sharedSignal = init.signal ?? undefined;
+        return new Promise((resolve, reject) => {
+          resolveFetch = resolve;
+          sharedSignal?.addEventListener('abort', () =>
+            reject(new Error('aborted')),
+          );
+        });
+      }) as unknown as typeof fetch;
+
+      const engine = new WebSearchEngine(
+        makeAccess({getActiveProvider: () => new TavilyProvider(() => 'key')}),
+      );
+      const first = new AbortController();
+      const second = new AbortController();
+
+      const p1 = engine.execute({query: 'mars'}, {signal: first.signal});
+      const p2 = engine.execute({query: 'mars'}, {signal: second.signal});
+      await Promise.resolve();
+
+      // Aborting the first caller must cancel only the first caller, not the second.
+      first.abort();
+      await expect(p1).resolves.toMatchObject({
+        type: 'error',
+        errorMessage: 'cancelled',
+      });
+      expect(sharedSignal?.aborted).toBe(false);
+
+      resolveFetch({
+        ok: true,
+        status: 200,
+        headers: {get: () => null},
+        text: () =>
+          Promise.resolve(
+            JSON.stringify({
+              results: [{title: 'Mars', url: marsUrl, content: 'rover'}],
+            }),
+          ),
+      });
+      await expect(p2).resolves.toMatchObject({type: 'search'});
+      await afterTick();
+      expect(unhandled).not.toHaveBeenCalled();
+    });
+
+    it('cancels a joining caller immediately when only its signal aborts', async () => {
+      let resolveFetch!: (res: unknown) => void;
+      global.fetch = jest.fn(
+        () =>
+          new Promise(resolve => {
+            resolveFetch = resolve;
+          }),
+      ) as unknown as typeof fetch;
+
+      const engine = new WebSearchEngine(
+        makeAccess({getActiveProvider: () => new TavilyProvider(() => 'key')}),
+      );
+      const first = new AbortController();
+      const second = new AbortController();
+
+      const p1 = engine.execute({query: 'jupiter'}, {signal: first.signal});
+      const p2 = engine.execute({query: 'jupiter'}, {signal: second.signal});
+      await Promise.resolve();
+
+      second.abort();
+      await expect(p2).resolves.toMatchObject({
+        type: 'error',
+        errorMessage: 'cancelled',
+      });
+
+      resolveFetch({
+        ok: true,
+        status: 200,
+        headers: {get: () => null},
+        text: () =>
+          Promise.resolve(
+            JSON.stringify({
+              results: [{title: 'Jupiter', url: marsUrl, content: 'giant'}],
+            }),
+          ),
+      });
+      await expect(p1).resolves.toMatchObject({type: 'search'});
+      await afterTick();
+      expect(unhandled).not.toHaveBeenCalled();
+    });
+
+    it('cleans up in-flight state when the caller aborts synchronously during fetch', async () => {
+      const caller = new AbortController();
+      let sharedSignal: AbortSignal | undefined;
+      global.fetch = abortableFetch({
+        onCall: ({signal}) => {
+          sharedSignal = signal;
+          caller.abort();
+        },
+      });
+      const engine = new WebSearchEngine(
+        makeAccess({getActiveProvider: () => new TavilyProvider(() => 'key')}),
+      );
+
+      const first = await engine.execute(
+        {query: 'saturn'},
+        {signal: caller.signal},
+      );
+      expect(first).toMatchObject({type: 'error', errorMessage: 'cancelled'});
+      expect(sharedSignal?.aborted).toBe(true);
+
+      global.fetch = abortableFetch({
+        body: JSON.stringify({
+          results: [{title: 'Saturn', url: marsUrl, content: 'rings'}],
+        }),
+      });
+      const retry = await engine.execute({query: 'saturn'});
+      expect(retry).toMatchObject({type: 'search'});
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('systemPromptFragment', () => {

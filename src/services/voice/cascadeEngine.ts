@@ -33,16 +33,28 @@ const findTurn = (turnId: string) => {
 export class CascadeVoiceEngine implements VoiceEngine {
   readonly id = 'cascade';
   private tier: AsrTier | null = null;
+  private prepareEpoch = 0;
 
   async prepare(tier: AsrTier): Promise<void> {
-    this.tier = tier;
+    const epoch = ++this.prepareEpoch;
     const started = Date.now();
     await whisperAsrEngine.preload(tier);
+    if (epoch !== this.prepareEpoch) {
+      await whisperAsrEngine.release();
+      return;
+    }
     const whisperLoaded = Date.now();
     const voice = ttsStore.currentVoice;
     if (voice) {
       await ttsRuntime.acquire(getEngine(voice.engine), async () => {});
+      if (epoch !== this.prepareEpoch) {
+        if (!ttsStore.streamsReplies) {
+          await ttsRuntime.release();
+        }
+        return;
+      }
     }
+    this.tier = tier;
     if (__DEV__) {
       console.log(
         `[voiceMode] prepare: whisper ${whisperLoaded - started} ms, voice ${
@@ -53,6 +65,7 @@ export class CascadeVoiceEngine implements VoiceEngine {
   }
 
   async release(): Promise<void> {
+    this.prepareEpoch++;
     this.tier = null;
     await whisperAsrEngine.release();
     if (!ttsStore.streamsReplies) {
@@ -69,6 +82,7 @@ export class CascadeVoiceEngine implements VoiceEngine {
     let turnId: string | null = null;
     let sending: Promise<void> | null = null;
     let interrupting: Promise<void> | null = null;
+    let idleWait: (Promise<void> & {cancel(): void}) | null = null;
     let finished = false;
 
     const interrupt = (): Promise<void> => {
@@ -77,6 +91,7 @@ export class CascadeVoiceEngine implements VoiceEngine {
       }
       interrupting ??= (async () => {
         aborted = true;
+        idleWait?.cancel();
         vtrace('turn.interrupt', {sending: !!sending, turnId});
         if (!sending) {
           await whisperAsrEngine.cancelTranscription().catch(err => {
@@ -88,6 +103,7 @@ export class CascadeVoiceEngine implements VoiceEngine {
         port.stop();
         await sending.catch(() => {});
         await stopping;
+        idleWait?.cancel();
       })();
       return interrupting;
     };
@@ -152,7 +168,16 @@ export class CascadeVoiceEngine implements VoiceEngine {
           sendFailed = true;
         }
         vtrace('turn.sent', {turnId, failed: sendFailed});
-        await when(() => ttsStore.playbackState.mode === 'idle');
+        if (!aborted) {
+          idleWait = when(() => ttsStore.playbackState.mode === 'idle');
+          try {
+            await idleWait;
+          } catch {
+            // Cancelled by interrupt().
+          } finally {
+            idleWait = null;
+          }
+        }
         vtrace('turn.idle');
       } finally {
         stopWatching();

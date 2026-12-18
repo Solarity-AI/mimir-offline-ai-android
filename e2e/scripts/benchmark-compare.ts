@@ -282,6 +282,26 @@ export function compareReports(
   };
 }
 
+export function defaultComparisonOutputPath(currentPath: string): string {
+  return /\.json$/i.test(currentPath)
+    ? currentPath.replace(/\.json$/i, '-comparison.json')
+    : `${currentPath}-comparison.json`;
+}
+
+export function parseThresholdFlag(
+  flag: string,
+  raw: string | undefined,
+): number {
+  if (raw === undefined || raw.trim() === '') {
+    throw new Error(`Invalid ${flag} value: ${raw ?? '(missing)'}`);
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`Invalid ${flag} value: ${raw}`);
+  }
+  return parsed;
+}
+
 function main(): void {
   const args = process.argv.slice(2);
   let pct: number | undefined;
@@ -289,8 +309,13 @@ function main(): void {
   const positional: string[] = [];
 
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--pct' && i + 1 < args.length) {
-      pct = Number(args[++i]);
+    if (args[i] === '--pct') {
+      try {
+        pct = parseThresholdFlag('--pct', args[++i]);
+      } catch (e) {
+        console.error((e as Error).message);
+        process.exit(2);
+      }
     } else if (args[i] === '--output' && i + 1 < args.length) {
       outputPath = args[++i];
     } else if (args[i] === '--help' || args[i] === '-h') {
@@ -336,8 +361,7 @@ function main(): void {
 
   const result = compareReports(baseline, current, {pct});
 
-  const savePath =
-    outputPath || curPath.replace(/\.json$/, '-comparison.json');
+  const savePath = outputPath || defaultComparisonOutputPath(curPath);
   fs.writeFileSync(savePath, JSON.stringify(result, null, 2));
 
   console.error(

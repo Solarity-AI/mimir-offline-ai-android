@@ -165,30 +165,75 @@ function validateEnvironment(): void {
   }
 }
 
-const runnerArgs = parseArgs();
-const {platform, appPath, allModels} = runnerArgs;
+let runnerArgs: RunnerArgs = {
+  platform: 'android',
+  appPath: DEFAULT_ANDROID_APP,
+  allModels: false,
+  vars: {},
+  dryRun: false,
+};
+let client: DeviceFarmClient;
 
-if (runnerArgs.dryRun) {
-  console.log(JSON.stringify({...runnerArgs, appExists: fs.existsSync(appPath)}, null, 2));
-  const spec = prepareTestSpec(platform, allModels);
-  console.log(`--- test spec to upload (${spec}) ---\n${fs.readFileSync(spec, 'utf8')}`);
-  process.exit(0);
+export function applyTestSpecTransforms(
+  content: string,
+  vars: Record<string, string>,
+  useAllModels: boolean,
+): string {
+  let transformed = content;
+  for (const key of Object.keys(vars)) {
+    transformed = transformed.split(`__${key}__`).join(vars[key]);
+  }
+  const leftover = transformed.match(/__[A-Z][A-Z0-9_]*__/g);
+  if (leftover) {
+    throw new Error(
+      `Unset test spec variables: ${[...new Set(leftover)].join(', ')}`,
+    );
+  }
+  if (useAllModels) {
+    transformed = transformed.replace(
+      /npx ts-node scripts\/run-e2e\.ts --platform (ios|android) --each-model --mode device-farm/g,
+      'npx ts-node scripts/run-e2e.ts --platform $1 --each-model --all-models --mode device-farm',
+    );
+  }
+  return transformed;
 }
 
-// Validate environment before proceeding
-validateEnvironment();
+export function mergeDeviceFarmJunitXml(xmlContents: string[]): {
+  xml: string;
+  totalTests: number;
+  totalFailures: number;
+  totalErrors: number;
+  totalSkipped: number;
+} {
+  let totalTests = 0;
+  let totalFailures = 0;
+  let totalErrors = 0;
+  let totalSkipped = 0;
+  const testSuites: string[] = [];
 
-// Validate app file exists
-if (!fs.existsSync(appPath)) {
-  console.error(`Error: App file not found: ${appPath}`);
-  console.error('\nMake sure to build the app first:');
-  console.error('  Android: yarn build:android:release (creates APK)');
-  console.error('  iOS:     yarn ios:build:ipa (creates IPA via Fastlane)');
-  console.error('\nOr specify a custom path: yarn test:aws --platform ios --app /path/to/app.ipa');
-  process.exit(1);
+  for (const content of xmlContents) {
+    const suiteMatch = content.match(/<testsuite\b[\s\S]*?<\/testsuite>/g);
+    if (suiteMatch) {
+      for (const suite of suiteMatch) {
+        testSuites.push(suite);
+        const testsMatch = suite.match(/tests="(\d+)"/);
+        const failuresMatch = suite.match(/failures="(\d+)"/);
+        const errorsMatch = suite.match(/errors="(\d+)"/);
+        const skippedMatch = suite.match(/skipped="(\d+)"/);
+        if (testsMatch) totalTests += parseInt(testsMatch[1], 10);
+        if (failuresMatch) totalFailures += parseInt(failuresMatch[1], 10);
+        if (errorsMatch) totalErrors += parseInt(errorsMatch[1], 10);
+        if (skippedMatch) totalSkipped += parseInt(skippedMatch[1], 10);
+      }
+    }
+  }
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="${totalTests}" failures="${totalFailures}" errors="${totalErrors}" skipped="${totalSkipped}">
+${testSuites.join('\n')}
+</testsuites>`;
+  return {xml, totalTests, totalFailures, totalErrors, totalSkipped};
 }
-
-const client = new DeviceFarmClient({region: REGION});
 
 // Helper to upload file content to S3 URL with retry logic
 async function uploadToS3WithRetry(
@@ -301,47 +346,36 @@ function createTestPackage(): string {
  * Create a modified testspec with --all-models flag if needed.
  * Returns path to the testspec file to upload.
  */
-function prepareTestSpec(targetPlatform: 'ios' | 'android', useAllModels: boolean): string {
+function prepareTestSpec(
+  targetPlatform: 'ios' | 'android',
+  useAllModels: boolean,
+  args: RunnerArgs = runnerArgs,
+): string {
   const packageDir = path.join(__dirname, '..');
   const originalPath =
-    runnerArgs.testSpec || path.join(packageDir, `testspec-${targetPlatform}.yml`);
+    args.testSpec || path.join(packageDir, `testspec-${targetPlatform}.yml`);
 
-  const varKeys = Object.keys(runnerArgs.vars);
-  const placeholder = /__[A-Z][A-Z0-9_]*__/;
-  if (varKeys.length > 0 || placeholder.test(fs.readFileSync(originalPath, 'utf8'))) {
-    let templated = fs.readFileSync(originalPath, 'utf8');
-    for (const key of varKeys) {
-      templated = templated.split(`__${key}__`).join(runnerArgs.vars[key]);
-    }
-    const leftover = templated.match(/__[A-Z][A-Z0-9_]*__/g);
-    if (leftover) {
-      throw new Error(`Unset test spec variables: ${[...new Set(leftover)].join(', ')}`);
-    }
+  const original = fs.readFileSync(originalPath, 'utf8');
+  const varKeys = Object.keys(args.vars);
+  const hasPlaceholders = /__[A-Z][A-Z0-9_]*__/.test(original);
+
+  if (varKeys.length === 0 && !hasPlaceholders && !useAllModels) {
+    return originalPath;
+  }
+
+  const transformed = applyTestSpecTransforms(original, args.vars, useAllModels);
+  if (varKeys.length > 0 || hasPlaceholders) {
     const tempPath = path.join(
       fs.mkdtempSync(path.join(os.tmpdir(), 'df-testspec-')),
       path.basename(originalPath),
     );
-    fs.writeFileSync(tempPath, templated);
+    fs.writeFileSync(tempPath, transformed);
     console.log(`Test spec with variables: ${tempPath}`);
     return tempPath;
   }
 
-  if (!useAllModels) {
-    return originalPath;
-  }
-
-  // Read original testspec and add --all-models flag
-  let content = fs.readFileSync(originalPath, 'utf8');
-
-  // Replace the run-e2e.ts command to include --all-models
-  content = content.replace(
-    /npx ts-node scripts\/run-e2e\.ts --platform (ios|android) --each-model --mode device-farm/g,
-    'npx ts-node scripts/run-e2e.ts --platform $1 --each-model --all-models --mode device-farm',
-  );
-
-  // Write to temporary file
   const tempPath = path.join(packageDir, `testspec-${targetPlatform}-allmodels.yml`);
-  fs.writeFileSync(tempPath, content);
+  fs.writeFileSync(tempPath, transformed);
   console.log(`Created modified testspec with --all-models: ${tempPath}`);
 
   return tempPath;
@@ -543,40 +577,16 @@ async function downloadArtifacts(runArn: string, outputDir: string): Promise<voi
   }
 
   if (junitFiles.length > 0) {
-    // Merge all JUnit files into one
-    let totalTests = 0;
-    let totalFailures = 0;
-    let totalErrors = 0;
-    let totalSkipped = 0;
-    const testSuites: string[] = [];
-
-    for (const junitFile of junitFiles) {
-      const content = fs.readFileSync(junitFile, 'utf8');
-      const suiteMatch = content.match(/<testsuite[\s\S]*?<\/testsuite>/g);
-      if (suiteMatch) {
-        for (const suite of suiteMatch) {
-          testSuites.push(suite);
-          const testsMatch = suite.match(/tests="(\d+)"/);
-          const failuresMatch = suite.match(/failures="(\d+)"/);
-          const errorsMatch = suite.match(/errors="(\d+)"/);
-          const skippedMatch = suite.match(/skipped="(\d+)"/);
-          if (testsMatch) totalTests += parseInt(testsMatch[1], 10);
-          if (failuresMatch) totalFailures += parseInt(failuresMatch[1], 10);
-          if (errorsMatch) totalErrors += parseInt(errorsMatch[1], 10);
-          if (skippedMatch) totalSkipped += parseInt(skippedMatch[1], 10);
-        }
-      }
-    }
-
-    const mergedXml = `<?xml version="1.0" encoding="UTF-8"?>
-<testsuites tests="${totalTests}" failures="${totalFailures}" errors="${totalErrors}" skipped="${totalSkipped}">
-${testSuites.join('\n')}
-</testsuites>`;
+    const merged = mergeDeviceFarmJunitXml(
+      junitFiles.map(junitFile => fs.readFileSync(junitFile, 'utf8')),
+    );
 
     const mergedPath = path.join(outputDir, 'junit-results.xml');
-    fs.writeFileSync(mergedPath, mergedXml);
+    fs.writeFileSync(mergedPath, merged.xml);
     console.log(`  Merged ${junitFiles.length} JUnit file(s) into: ${mergedPath}`);
-    console.log(`    Total: ${totalTests} tests, ${totalFailures} failures, ${totalErrors} errors`);
+    console.log(
+      `    Total: ${merged.totalTests} tests, ${merged.totalFailures} failures, ${merged.totalErrors} errors`,
+    );
   }
 
   console.log(`Artifacts saved to: ${outputDir}`);
@@ -612,6 +622,37 @@ async function waitForRunComplete(runArn: string): Promise<Run> {
 }
 
 async function main(): Promise<void> {
+  runnerArgs = parseArgs();
+  const {platform, appPath, allModels} = runnerArgs;
+
+  if (runnerArgs.dryRun) {
+    console.log(
+      JSON.stringify({...runnerArgs, appExists: fs.existsSync(appPath)}, null, 2),
+    );
+    const spec = prepareTestSpec(platform, allModels, runnerArgs);
+    console.log(
+      `--- test spec to upload (${spec}) ---\n${fs.readFileSync(spec, 'utf8')}`,
+    );
+    process.exit(0);
+  }
+
+  // Validate environment before proceeding
+  validateEnvironment();
+
+  // Validate app file exists
+  if (!fs.existsSync(appPath)) {
+    console.error(`Error: App file not found: ${appPath}`);
+    console.error('\nMake sure to build the app first:');
+    console.error('  Android: yarn build:android:release (creates APK)');
+    console.error('  iOS:     yarn ios:build:ipa (creates IPA via Fastlane)');
+    console.error(
+      '\nOr specify a custom path: yarn test:aws --platform ios --app /path/to/app.ipa',
+    );
+    process.exit(1);
+  }
+
+  client = new DeviceFarmClient({region: REGION});
+
   try {
     console.log(`\n${'='.repeat(50)}`);
     console.log('AWS Device Farm Test Runner');
@@ -732,4 +773,6 @@ async function main(): Promise<void> {
   }
 }
 
-main();
+if (require.main === module) {
+  main();
+}

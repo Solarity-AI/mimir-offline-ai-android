@@ -20,6 +20,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const {extractRegistryLanguages} = require('./lib/registry-languages');
 
 const ROOT = path.join(__dirname, '..');
 const TYPOGRAPHY_PATH = path.join(
@@ -226,26 +227,30 @@ function verifyHeadlineGlyphCoverage() {
     : [];
   // A missing Fraunces asset is already reported by the bundling check;
   // don't crash here and mask it.
-  if (!fs.existsSync(indexPath) || frauncesCuts.length === 0) {
+  if (frauncesCuts.length === 0) {
     return [];
+  }
+  if (!fs.existsSync(indexPath)) {
+    console.error(
+      'verify-fonts: missing src/locales/index.ts — refusing to declare success.',
+    );
+    process.exit(2);
   }
   const indexSrc = fs.readFileSync(indexPath, 'utf-8');
   const typographySrc = fs.readFileSync(TYPOGRAPHY_PATH, 'utf-8');
 
-  const registryBlock = indexSrc.match(
-    /const languageRegistry = \{([\s\S]*?)\n\} as const;/,
-  );
+  const extraLangs = extractRegistryLanguages(indexSrc);
   const exemptBlock = typographySrc.match(
     /NON_LATIN_LOCALES: ReadonlyArray<AvailableLanguage> = \[([\s\S]*?)\];/,
   );
-  if (!registryBlock || !exemptBlock) {
+  if (!extraLangs || !exemptBlock) {
     console.error(
       'verify-fonts: could not parse languageRegistry / NON_LATIN_LOCALES — refusing to declare success.',
     );
     process.exit(2);
   }
 
-  const wired = [...registryBlock[1].matchAll(/^\s*(\w+):/gm)].map(m => m[1]);
+  const wired = ['en', ...extraLangs];
   const exempt = new Set(
     [...exemptBlock[1].matchAll(/'([^']+)'/g)].map(m => m[1]),
   );
@@ -263,6 +268,7 @@ function verifyHeadlineGlyphCoverage() {
     }
     const jsonPath = path.join(localesDir, `${lang}.json`);
     if (!fs.existsSync(jsonPath)) {
+      errors.push(`${lang}: missing src/locales/${lang}.json`);
       continue;
     }
     const missing = [...localeLetters(jsonPath)].filter(c => !covered.has(c));
