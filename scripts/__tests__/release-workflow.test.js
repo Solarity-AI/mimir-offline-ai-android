@@ -59,6 +59,22 @@ describe('release workflow', () => {
     );
   });
 
+  // #276: every Metro transform worker inherited the 4 GB heap ceiling and
+  // Metro sized its pool from the host's cores, so the 8g release container
+  // SIGKILLed the bundle step (exit 137) after a 50-minute build.
+  it('caps Metro transform workers before the bundle runs', () => {
+    const build = release.slice(
+      release.indexOf('- name: Build the release APK'),
+      release.indexOf('- name: Remove the signing key'),
+    );
+    expect(build).toContain(
+      'export METRO_MAX_WORKERS="${METRO_MAX_WORKERS:-1}"',
+    );
+    expect(build.indexOf('METRO_MAX_WORKERS')).toBeLessThan(
+      build.indexOf('./gradlew'),
+    );
+  });
+
   // #130: React Native ships hermesc only for Linux x86_64, macOS and
   // Windows; an arm64 Linux runner failed with "OS not recognized" after
   // a 90-minute native build. The host check fails in seconds instead.

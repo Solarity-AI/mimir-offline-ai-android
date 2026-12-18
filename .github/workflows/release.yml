@@ -115,6 +115,11 @@ jobs:
           export ANDROID_NDK_MAX_JOBS="${ANDROID_NDK_MAX_JOBS:-2}"
           export ANDROID_NDK_LINK_JOBS="${ANDROID_NDK_LINK_JOBS:-1}"
           export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$ANDROID_NDK_MAX_JOBS}"
+          # Every Metro transform worker inherits that heap ceiling, and Metro
+          # sizes its pool from the host's cores, not the container's CPU cap.
+          # Several 4 GB workers next to Gradle's JVM got the bundle step
+          # SIGKILLed (exit 137) by the 8g container (#276).
+          export METRO_MAX_WORKERS="${METRO_MAX_WORKERS:-1}"
           ./gradlew --no-daemon --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdRelease
 
       - name: Remove the signing key and release caches
