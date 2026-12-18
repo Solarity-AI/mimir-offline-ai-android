@@ -245,7 +245,7 @@ describe('ModelStore visible models folder', () => {
         importForeign: false,
       });
 
-      expect(addMock).toHaveBeenCalledWith(goodPath);
+      expect(addMock).toHaveBeenCalledWith(goodPath, undefined);
       expect(modelStore.modelFolder.modelCount).toBe(1);
       expect(modelStore.modelFolder.totalBytes).toBe(2048);
       expect(modelStore.modelFolder.flagged).toEqual([
@@ -263,6 +263,45 @@ describe('ModelStore visible models folder', () => {
       modelStore.addLocalModel = originalAddLocalModel;
     }
   });
+
+  it('keeps the computed file digest when a copied model is renamed', async () => {
+    const path = `${modelFolderRoot()}/renamed.gguf`;
+    const sha256 = 'a'.repeat(64);
+    (NativeModelFolder.getInfo as jest.Mock).mockResolvedValueOnce({
+      folderGranted: true,
+      modelsFolderGranted: true,
+    });
+    (NativeModelFolder.importFromFolder as jest.Mock).mockResolvedValueOnce([
+      {path, size: 2048, sha256, status: 'imported'},
+    ]);
+    (NativeModelFolder.scanFolder as jest.Mock).mockResolvedValueOnce([
+      {path, size: 2048, status: 'ok'},
+    ]);
+    (RNFS.exists as jest.Mock).mockResolvedValue(true);
+    (RNFS.stat as jest.Mock).mockResolvedValue({size: 2048});
+    await modelStore.rescanModelFolder({importForeign: 'models'});
+    expect(modelStore.models).toHaveLength(1);
+    expect(modelStore.models[0].hash).toBe(sha256);
+  });
+
+  it.each([true, false])(
+    'only auto-imports copied files from an exact models grant (%s)',
+    async exact => {
+      (NativeModelFolder.getInfo as jest.Mock).mockResolvedValueOnce({
+        supported: true,
+        path: modelFolderRoot(),
+        relativePath: 'Download/Mimir/models',
+        folderGranted: true,
+        modelsFolderGranted: exact,
+      });
+      (NativeModelFolder.scanFolder as jest.Mock).mockResolvedValueOnce([]);
+      (NativeModelFolder.importFromFolder as jest.Mock).mockResolvedValue([]);
+      await modelStore.rescanModelFolder({importForeign: 'models'});
+      expect(NativeModelFolder.importFromFolder).toHaveBeenCalledTimes(
+        exact ? 1 : 0,
+      );
+    },
+  );
 
   it('delegates openModelFolder, grantModelFolder and shareModelFile to the native module', async () => {
     const visiblePath = `${modelFolderRoot()}/hf/org/repo/model-q4_k_m.gguf`;

@@ -20,11 +20,7 @@ import {
   candidateDetails,
   isTooLargeForDevice,
   optionalLargeLabel,
-  RECOMMENDED_DEFAULT_MODELS,
   toRecommendedDownloadPair,
-  VERIFIED_MODELS,
-  type RecommendedModelEntry,
-  type VerifiedModelEntry,
 } from '../../utils/recommendedModels';
 import type {Model, HuggingFaceModel, ModelFile} from '../../utils/types';
 import {
@@ -32,17 +28,31 @@ import {
   useSpaceLabel,
 } from '../../components/RecommendedModelsCard/downloadSpace';
 import {IconAction} from './Controls';
-import {activate, download, fitFor, onPhone} from './library';
+import {
+  activate,
+  download,
+  fitFor,
+  onPhone,
+  labelFor,
+  hasUncensoredMarker,
+  isUncensoredModel,
+} from './library';
 import {Folder, Page, Progress, styles} from './Layout';
 import {ModelSearch} from './ModelSearch';
-import {orderedSections, compareModels, type Section} from './modelSections';
+import {orderedSections} from './modelSections';
+import {
+  LIBRARY_CATALOG,
+  sizeTier,
+  type LibraryEntry,
+} from '../../utils/libraryCatalog';
 import {useSimpleColors} from './theme';
 
-type Entry = RecommendedModelEntry | VerifiedModelEntry;
+type Entry = LibraryEntry;
 type Row = {
   id: string;
   name: string;
-  tier: Section | 'search';
+  tier: Entry['tier'];
+  category: Entry['category'];
   bytes: number;
   fit: PreDownloadFitAssessment;
   loaded: boolean;
@@ -56,18 +66,20 @@ const ram = {small: 6, medium: 8, large: 12};
 const verified = (entry?: Entry) =>
   entry && 'verifiedOn' in entry && entry.verifiedOn.length ? entry : undefined;
 
-const sameFile = (model: Model, entry: Entry) => {
-  const hash = model.hash || model.hfModelFile?.lfs?.oid;
-  if (hash) return hash === entry.sha256;
-  if ('verifiedOn' in entry)
-    return model.id === entry.id && model.size === entry.sizeBytes;
-  return (
-    model.id === entry.id ||
-    (model.filename === entry.hfFilename &&
-      model.size === entry.sizeBytes &&
-      (!model.hfModel || model.hfModel.id === entry.hfRepo))
+function catalogMatch(
+  filename: string,
+  size: number,
+  hash?: string,
+  repo?: string,
+) {
+  return LIBRARY_CATALOG.find(entry =>
+    hash
+      ? hash === entry.sha256
+      : filename === entry.hfFilename &&
+        size === entry.sizeBytes &&
+        (!repo || repo === entry.hfRepo),
   );
-};
+}
 
 function localRow(
   model: Model,
@@ -75,23 +87,25 @@ function localRow(
   memory?: DownloadMemory,
 ): Row {
   const loaded = modelStore.activeModelId === model.id && !!modelStore.engine;
-  const entry =
-    VERIFIED_MODELS.find(m => sameFile(model, m)) ??
-    RECOMMENDED_DEFAULT_MODELS.find(m => sameFile(model, m));
   const digest = model.hash || model.hfModelFile?.lfs?.oid;
+  const entry = catalogMatch(
+    model.filename,
+    model.size,
+    digest,
+    model.hfModel?.id,
+  );
   const pinned = digest ? candidateDetails(digest, descriptions) : undefined;
   const fit = fitFor(model, memory);
   return {
     id: model.id,
     model,
     entry,
-    tier: 'phone',
+    tier: entry?.tier ?? sizeTier(fit.weightsBytes || model.size),
+    category:
+      entry?.category ?? (isUncensoredModel(model) ? 'uncensored' : 'censored'),
     loaded,
     fit,
-    name:
-      entry?.displayName ??
-      pinned?.displayName ??
-      model.name.replace(/\.gguf$/i, ''),
+    name: entry?.displayName ?? pinned?.displayName ?? labelFor(model),
     bytes: fit.weightsBytes || model.size,
     tooLarge: !loaded && fit.kind === 'will_not_fit',
   };
@@ -110,6 +124,7 @@ function catalogRow(entry: Entry, memory?: DownloadMemory): Row {
     entry,
     fit,
     tier: entry.tier,
+    category: entry.category,
     name: entry.displayName,
     loaded: false,
     bytes: entry.sizeBytes,
@@ -226,7 +241,7 @@ const ModelCard = observer(
       : model && modelStore.loadingModel?.id === model.id
         ? copy.loading
         : '';
-    const suffix = entry && !proof ? entry.tier : row.id;
+    const suffix = row.id;
     const testID = model
       ? 'local-card-' + model.id
       : row.remote
@@ -350,15 +365,8 @@ const Details = observer(
       row.remote?.modelFile.lfs?.oid ||
       entry?.sha256;
     const candidate = digest && candidateDetails(digest, descriptions);
-    const defaults = {
-      small: descriptions.defaultSmall,
-      medium: descriptions.defaultMedium,
-      large: descriptions.defaultLarge,
-    };
     const description =
-      entry && !verified(entry)
-        ? defaults[entry.tier]
-        : (candidate && candidate.description) || entry?.description;
+      (candidate && candidate.description) || entry?.description;
     const filename =
       entry?.hfFilename ??
       model?.filename ??
@@ -475,110 +483,126 @@ export const ModelLibrary = observer(
     } = useContext(L10nContext).models;
     const [query, setQuery] = useState('');
     const term = query.trim().toLowerCase();
-    const models = onPhone();
-    // Keep publication separate from the size and memory filters on this page.
-    const catalog: readonly Entry[] = VERIFIED_MODELS.length
-      ? VERIFIED_MODELS
-      : RECOMMENDED_DEFAULT_MODELS;
-    const rows = [
-      ...models.map(m => localRow(m, descriptions, memory)),
-      ...catalog
-        .filter(entry => !models.some(m => sameFile(m, entry)))
-        .map(entry => catalogRow(entry, memory)),
+    const [repo, setRepo] = useState<HuggingFaceModel>();
+    const installed = onPhone().map(m => localRow(m, descriptions, memory));
+    const present = new Set(installed.map(row => row.entry?.sha256));
+    const remoteRows =
+      repo &&
+      getLLMFiles(repo.siblings).map((file): Row => {
+        const id = repo.id + '/' + file.rfilename;
+        const digest = file.lfs?.oid;
+        const entry = catalogMatch(
+          file.rfilename,
+          file.size ?? 0,
+          digest,
+          repo.id,
+        );
+        const existing = installed.find(
+          row =>
+            row.id === id ||
+            (digest &&
+              (row.model?.hash || row.model?.hfModelFile?.lfs?.oid) ===
+                digest) ||
+            (entry && row.entry === entry),
+        );
+        if (existing) return existing;
+        const fit = evaluatePreDownloadFit(file, repo, {
+          ...memory,
+          contextInitParams: modelStore.contextInitParams,
+          includeVisionProjector: false,
+        });
+        return {
+          id,
+          entry,
+          fit,
+          remote: {hfModel: repo, modelFile: file},
+          category:
+            entry?.category ??
+            (hasUncensoredMarker(
+              [
+                file.rfilename,
+                file.displayName,
+                ...(file.ggufMetadata?.general_tags ?? []),
+              ],
+              repo,
+            )
+              ? 'uncensored'
+              : 'censored'),
+          tier: entry?.tier ?? sizeTier(fit.weightsBytes),
+          name: entry?.displayName ?? file.displayName ?? file.rfilename,
+          bytes: fit.totalDownloadBytes,
+          loaded: false,
+          tooLarge: fit.kind === 'will_not_fit',
+        };
+      });
+    const rows = remoteRows ?? [
+      ...installed,
+      ...LIBRARY_CATALOG.filter(entry => !present.has(entry.sha256)).map(
+        entry => catalogRow(entry, memory),
+      ),
     ];
-    const filtered = rows.filter(row =>
-      [
-        row.name,
-        row.model?.filename,
-        row.entry?.hfFilename,
-        row.entry?.hfRepo,
-        verified(row.entry)?.baseModel,
-      ].some(value => value?.toLowerCase().includes(term)),
-    );
+    const filtered =
+      remoteRows ??
+      rows.filter(row =>
+        [
+          row.name,
+          row.model?.filename,
+          row.entry?.hfFilename,
+          row.entry?.hfRepo,
+          verified(row.entry)?.baseModel,
+        ].some(value => value?.toLowerCase().includes(term)),
+      );
     const groups = orderedSections(filtered);
     return (
       <Page title="Models">
         <ModelSearch
-          renderFiles={repo => {
-            const matches = getLLMFiles(repo.siblings)
-              .map((file): Row => {
-                const id = repo.id + '/' + file.rfilename;
-                const existing = models.find(m => m.id === id);
-                if (existing) return localRow(existing, descriptions, memory);
-                const entry = [
-                  ...VERIFIED_MODELS,
-                  ...RECOMMENDED_DEFAULT_MODELS,
-                ].find(m => m.id === id && m.sha256 === file.lfs?.oid);
-                const pinned =
-                  file.lfs && candidateDetails(file.lfs.oid, descriptions);
-                const fit = evaluatePreDownloadFit(file, repo, {
-                  ...memory,
-                  contextInitParams: modelStore.contextInitParams,
-                  includeVisionProjector: false,
-                });
-                return {
-                  id,
-                  entry,
-                  fit,
-                  remote: {hfModel: repo, modelFile: file},
-                  tier: 'search',
-                  name:
-                    entry?.displayName ??
-                    pinned?.displayName ??
-                    file.displayName ??
-                    file.rfilename,
-                  bytes: fit.totalDownloadBytes,
-                  loaded: false,
-                  tooLarge: !fit.canOneTapDownload,
-                };
-              })
-              .sort(compareModels);
-            return matches.length ? (
-              matches.map(row => (
-                <ModelCard
-                  key={row.id}
-                  row={row}
-                  free={free}
-                  firstDownload={false}
-                />
-              ))
-            ) : (
-              <Text style={[styles.meta, {color: c.muted}]}>
-                {copy.noFiles}
-              </Text>
-            );
-          }}
+          repo={repo}
+          onSelectRepo={setRepo}
           onQueryChange={setQuery}
           count={t(labels.count, {shown: filtered.length, total: rows.length})}
         />
         {children}
-        {groups.map(group => {
-          const {tier} = group;
-          const count = group.rows.length;
-          const amount = t(count === 1 ? copy.model : copy.models, {count});
-          const title =
-            tier === 'phone'
-              ? t(copy.phone, {amount})
-              : t(copy.group, {tier: labels[tier], amount, ram: ram[tier]});
-          return (
-            <View key={tier} style={sheet.group}>
-              <Text
-                accessibilityRole="header"
-                style={[sheet.title, {color: c.text}]}>
-                {title}
-              </Text>
-              {group.rows.map(row => (
-                <ModelCard
-                  key={row.id}
-                  row={row}
-                  free={free}
-                  firstDownload={!models.length}
-                />
-              ))}
-            </View>
-          );
-        })}
-        <Folder />
+        {repo && !rows.length && (
+          <Text style={[styles.meta, {color: c.muted}]}>{copy.noFiles}</Text>
+        )}
+        {groups.map(({category, sections}) => (
+          <View key={category} style={sheet.group}>
+            <Text
+              accessibilityRole="header"
+              style={[styles.heading, {color: c.text}]}>
+              {copy[category]}
+            </Text>
+            {sections.map(({tier, rows: items}) => {
+              const count = items.length;
+              const amount = t(count === 1 ? copy.model : copy.models, {count});
+              return (
+                <View
+                  key={tier}
+                  testID={category + '-' + tier}
+                  style={sheet.group}>
+                  <Text
+                    accessibilityRole="header"
+                    style={[sheet.title, {color: c.muted}]}>
+                    {t(copy.group, {
+                      tier: labels[tier],
+                      amount,
+                      ram: ram[tier],
+                    })}
+                  </Text>
+                  {items.map(row => (
+                    <ModelCard
+                      key={row.id}
+                      row={row}
+                      free={free}
+                      firstDownload={!repo && !installed.length}
+                    />
+                  ))}
+                </View>
+              );
+            })}
+          </View>
+        ))}
+        <Folder copiedFiles />
       </Page>
     );
   },

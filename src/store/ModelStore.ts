@@ -419,6 +419,7 @@ class ModelStore {
     path?: string;
     relativePath?: string;
     folderGranted: boolean;
+    modelsFolderGranted?: boolean;
     busy: boolean;
     progress?: {
       phase: string;
@@ -2208,16 +2209,19 @@ class ModelStore {
   rescanModelFolder = async ({
     fullCheck = false,
     importForeign = false,
-  }: {fullCheck?: boolean; importForeign?: boolean} = {}) => {
+  }: {fullCheck?: boolean; importForeign?: boolean | 'models'} = {}) => {
     await this.withModelFolderTask(async () => {
       const info = await NativeModelFolder.getInfo();
       runInAction(() => {
         this.modelFolder.path = info.path;
         this.modelFolder.relativePath = info.relativePath;
         this.modelFolder.folderGranted = info.folderGranted;
+        this.modelFolder.modelsFolderGranted = info.modelsFolderGranted;
       });
       const imported: ScannedFile[] =
-        importForeign && info.folderGranted
+        info.folderGranted &&
+        (importForeign === true ||
+          (importForeign === 'models' && info.modelsFolderGranted))
           ? await NativeModelFolder.importFromFolder([])
           : [];
       const scanned: ScannedFile[] = await NativeModelFolder.scanFolder(
@@ -2240,8 +2244,15 @@ class ModelStore {
         this.modelFolder.totalBytes = summary.totalBytes;
         this.modelFolder.modelCount = summary.modelCount;
       });
+      // Use the digest computed from the actual import, even after a rename.
+      // A quick scan alone can return an unchecked value from a sidecar.
+      const digests = new Map(
+        imported
+          .filter(file => file.status === 'imported' && file.sha256)
+          .map(file => [file.path, file.sha256]),
+      );
       for (const path of summary.toRegister) {
-        await this.addLocalModel(path);
+        await this.addLocalModel(path, digests.get(path));
       }
       await this.refreshDownloadStatuses();
     });
@@ -4325,7 +4336,7 @@ class ModelStore {
     }
   };
 
-  addLocalModel = async (localFilePath: string) => {
+  addLocalModel = async (localFilePath: string, hash?: string) => {
     const filename = localFilePath.split('/').pop(); // Extract filename from path
     if (!filename) {
       throw new Error('Invalid local file path');
@@ -4354,6 +4365,7 @@ class ModelStore {
       progress: 0,
       filename,
       fullPath: localFilePath,
+      hash,
       isLocal: true, // Kept for backward compatibility
       origin: ModelOrigin.LOCAL,
       defaultChatTemplate: {...defaultSettings.chatTemplate},

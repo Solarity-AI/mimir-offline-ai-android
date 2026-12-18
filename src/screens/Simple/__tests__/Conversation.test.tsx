@@ -77,9 +77,16 @@ const prompt: MessageType.Text = {
 };
 
 it.each([false, true])(
-  'keeps the reading offset across 50 streamed chunks (manually scrolled: %s)',
+  'keeps the reading offset on send and across 51 streamed chunks (manually scrolled: %s)',
   manual => {
-    const view = render(<Conversation messages={[prompt]} generating />);
+    const history = [
+      {
+        ...turn,
+        id: 'earlier',
+        steps: [{content: 'Earlier message. '.repeat(80)}],
+      },
+    ];
+    const view = render(<Conversation messages={history} generating={false} />);
     const list = () => view.UNSAFE_getByType(FlatList);
     const native = () =>
       view.UNSAFE_getByType(ScrollView).instance as React.ComponentRef<
@@ -117,12 +124,12 @@ it.each([false, true])(
           },
         ],
       };
-      view.rerender(<Conversation messages={[stream, prompt]} generating />);
+      view.rerender(
+        <Conversation messages={[stream, prompt, ...history]} generating />,
+      );
       layout();
     };
     layout();
-    height += 26;
-    renderChunk(1);
     if (manual) {
       act(() =>
         list().props.onScrollBeginDrag?.({
@@ -144,42 +151,33 @@ it.each([false, true])(
     const first = readingOffset();
     const calls = () =>
       scrollTo.mock.calls.length + scrollToEnd.mock.calls.length;
-    const initialCalls = calls();
-    expect(initialCalls).toBe(1);
+    view.rerender(<Conversation messages={[prompt, ...history]} generating />);
+    height += 50;
+    layout();
+    expect(readingOffset()).toBe(first);
+    height += 26;
+    renderChunk(1);
+    expect(readingOffset()).toBe(first);
+    expect(calls()).toBe(0);
     fireEvent.press(view.getByText('Thinking'));
     for (let chunk = 2; chunk <= 51; chunk++) {
       height += 26;
       renderChunk(chunk);
       // With a bottom origin an unchanged numeric offset still moves the text.
       expect(readingOffset()).toBe(first);
-      expect(calls()).toBe(initialCalls);
+      expect(calls()).toBe(0);
       expect(list().props.maintainVisibleContentPosition).toBeUndefined();
     }
     expect(view.getByText('Thinking line. '.repeat(51).trim())).toBeTruthy();
     expect(list().props.data.map((m: MessageType.Any) => m.id)).toEqual([
+      'earlier',
       'question',
       'turn',
     ]);
   },
 );
 
-it('cancels initial reply placement when the reader drags before its layout', () => {
-  const view = render(<Conversation messages={[prompt]} generating />);
-  const list = () => view.UNSAFE_getByType(FlatList);
-  const native = view.UNSAFE_getByType(ScrollView)
-    .instance as React.ComponentRef<typeof ScrollView>;
-  const end = jest.spyOn(native, 'scrollToEnd').mockClear();
-  const scroll = jest.spyOn(native, 'scrollTo').mockClear();
-  act(() =>
-    list().props.onScrollBeginDrag({nativeEvent: {contentOffset: {y: 32}}}),
-  );
-  view.rerender(<Conversation messages={[turn, prompt]} generating />);
-  act(() => list().props.onContentSizeChange(360, 1000));
-  expect(end).not.toHaveBeenCalled();
-  expect(scroll).not.toHaveBeenCalled();
-});
-
-it('opens a 200-turn history at its latest row and keeps the list chronological', () => {
+it('opens a 200-turn history without seeking and keeps the list chronological', () => {
   const rows = Array.from({length: 200}, (_, i) => [
     {...prompt, id: 'user-' + i},
     {...turn, id: 'reply-' + i},
@@ -188,7 +186,8 @@ it('opens a 200-turn history at its latest row and keeps the list chronological'
     .reverse();
   const view = render(<Conversation messages={rows} generating={false} />);
   const list = view.UNSAFE_getByType(FlatList);
-  expect(list.props.initialScrollIndex).toBe(399);
+  expect(list.props.scrollsChildToFocus).toBe(false);
+  expect(list.props.initialScrollIndex).toBeUndefined();
   expect(list.props.data[399].id).toBe('reply-199');
   expect(rows[0].id).toBe('reply-199');
   expect(
@@ -197,7 +196,7 @@ it('opens a 200-turn history at its latest row and keeps the list chronological'
   view.rerender(
     <Conversation messages={[{...prompt, id: 'next'}, ...rows]} generating />,
   );
-  expect(list.props.initialScrollIndex).toBe(399);
+  expect(list.props.initialScrollIndex).toBeUndefined();
 });
 
 it('mounts both rows without a virtual spacer when opening a short stream', () => {

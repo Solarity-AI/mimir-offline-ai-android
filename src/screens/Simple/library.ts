@@ -55,16 +55,33 @@ export function isUncensoredModel(model: Model) {
   ) {
     return true;
   }
-  // Imported files and search downloads can be outside the curated catalog.
+  return hasUncensoredMarker(
+    [
+      model.name,
+      model.filename,
+      model.repo,
+      ...(model.ggufMetadata?.general_tags ?? []),
+    ],
+    model.hfModel,
+  );
+}
+
+export function hasUncensoredMarker(
+  names: (string | undefined)[],
+  repo?: HuggingFaceModel,
+) {
   const marker =
-    /(?:^|[^a-z0-9])(?:uncensored|abliterated|obliterated)(?:$|[^a-z0-9])/i;
+    /(?:^|[^a-z0-9])(?:uncensored|unfiltered|abliterated|abliteration|obliterated|heretic)(?:$|[^a-z0-9])/i;
+  if (repo?.uncensoredModelCard) return true;
+  const card = repo?.cardData;
   return [
-    model.name,
-    model.filename,
-    model.repo,
-    model.hfModel?.id.split('/').pop(),
-    ...(model.hfModel?.tags ?? []),
-  ].some(value => value && marker.test(value));
+    ...names,
+    repo?.id,
+    ...(repo?.tags ?? []),
+    card?.model_name,
+    card?.description,
+    ...(Array.isArray(card?.tags) ? card.tags : []),
+  ].some(value => typeof value === 'string' && marker.test(value));
 }
 
 export const labelFor = (model: Model) =>
