@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useState} from 'react';
 import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
 import {observer} from 'mobx-react';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -143,80 +143,17 @@ export function Conversation({
   messages: MessageType.Any[];
   generating: boolean;
 }) {
-  const list = useRef<FlatList<MessageType.Any>>(null);
   const latest = messages[0];
-  const questionId = messages.find(row => row.author.id === userId)?.id;
-  // Mount the newest row when reopening a long chat. Keep this index fixed
-  // as new rows arrive so virtualized history can still be read normally.
-  const [initialIndex] = useState(() =>
-    messages.length > 10 ? messages.length - 1 : undefined,
-  );
-  // A short list already mounts all its rows. A nonzero initial index
-  // would insert an estimated spacer as tall as the streaming reply.
-  const revealSavedEnd = useRef(
-    initialIndex === undefined && messages.length > 1 && !generating,
-  );
-  const handledQuestion = useRef(
-    generating && latest?.id === questionId ? undefined : questionId,
-  );
-  const dragged = useRef(false);
-  const questionLayout = useRef<{id: string; height: number} | undefined>(
-    undefined,
-  );
-  const showEnd = () => {
-    list.current?.getNativeScrollRef()?.scrollToEnd({animated: false});
-  };
+  // New tokens grow below the existing rows. Only a drag moves the viewport.
   return (
     <FlatList
-      ref={list}
+      scrollsChildToFocus={false}
       data={[...messages].reverse()}
-      initialScrollIndex={initialIndex}
-      onScrollToIndexFailed={() => {
-        // Row heights vary. The native view knows its laid-out end even
-        // when the list has not yet measured the exact reopening index.
-        if (!dragged.current) {
-          showEnd();
-        }
-      }}
+      keyboardDismissMode="none"
+      scrollsToTop={false}
       keyExtractor={message => message.id}
       contentContainerStyle={styles.messages}
       keyboardShouldPersistTaps="handled"
-      onScrollBeginDrag={() => {
-        dragged.current = true;
-        handledQuestion.current = questionId;
-      }}
-      onContentSizeChange={(_, height) => {
-        if (revealSavedEnd.current) {
-          revealSavedEnd.current = false;
-          if (!dragged.current && !generating) {
-            showEnd();
-          }
-        }
-        if (latest && latest.id === questionId) {
-          questionLayout.current = {id: questionId, height};
-        }
-        if (
-          generating &&
-          latest?.type === 'assistant_turn' &&
-          questionId &&
-          handledQuestion.current !== questionId
-        ) {
-          // Reveal the new reply once. Later text and expanded thinking
-          // grow below a top-origin viewport without moving the reader.
-          handledQuestion.current = questionId;
-          const previous = questionLayout.current;
-          if (previous?.id === questionId) {
-            // The end of the question precedes the start of this answer,
-            // including when the first delivered chunk fills several screens.
-            list.current?.scrollToOffset({
-              offset: previous.height,
-              animated: false,
-            });
-          } else {
-            showEnd();
-          }
-        }
-      }}
       renderItem={({item}) => (
         <MessageRow
           message={item}

@@ -140,6 +140,7 @@ export const SimpleHistory = observer(
           />
         </View>
         <FlatList
+          scrollsChildToFocus={false}
           data={sessions}
           keyExtractor={item => item.id}
           style={width >= 1440 ? styles.wideList : styles.list}

@@ -730,6 +730,8 @@ export interface HuggingFaceModel {
   siblings: ModelFile[];
   url?: string;
   specs?: GGUFSpecs;
+  cardData?: {model_name?: string; tags?: string[]; description?: string};
+  uncensoredModelCard?: boolean;
 }
 
 export interface HuggingFaceModelsResponse {

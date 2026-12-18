@@ -1,14 +1,21 @@
 import React from 'react';
-import {Alert, Platform, StyleSheet} from 'react-native';
+import {Alert, Platform, ScrollView, StyleSheet} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 import {runInAction} from 'mobx';
-import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '../../../../jest/test-utils';
 import {createModel} from '../../../../jest/fixtures/models';
 import {hfStore, modelStore} from '../../../store';
 import {models as files} from '../../../../e2e/fixtures/verified-candidates.json';
 import en from '../../../locales/en.json';
 import NativeHardwareInfo from '../../../specs/NativeHardwareInfo';
 import {ModelOrigin} from '../../../utils/types';
+import {LIBRARY_CATALOG} from '../../../utils/libraryCatalog';
 import {EXTENDED_UI} from '../../../config/features';
 import * as memoryService from '../../../services/memory';
 import {SimpleModels, StartModel} from '../Models';
@@ -24,6 +31,16 @@ const previousOS = Platform.OS;
 const previousVersion = Platform.Version;
 
 const [smallItem, mediumItem, largeItem] = recommendedModels;
+
+const catalogSmall = LIBRARY_CATALOG.find(
+  m => m.sha256 === smallItem.entry.sha256,
+)!;
+const catalogMedium = LIBRARY_CATALOG.find(
+  m => m.category === 'uncensored' && m.tier === 'medium',
+)!;
+const catalogLarge = LIBRARY_CATALOG.find(
+  m => m.category === 'uncensored' && m.tier === 'large',
+)!;
 
 const smallModel = createModel({
   id: smallItem.entry.id,
@@ -203,16 +220,18 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
   });
   const view = render(<SimpleModels />, options);
   await waitFor(() =>
-    expect(view.getByTestId('recommended-download-medium')).toBeTruthy(),
+    expect(
+      view.getByTestId('recommended-download-' + catalogMedium.id),
+    ).toBeTruthy(),
   );
   expect(view.queryByText('Hidden server')).toBeNull();
   expect(view.getAllByText(smallItem.entry.displayName)).toHaveLength(1);
-  expect(view.queryByTestId('recommended-card-small')).toBeNull();
-  expect(view.getByTestId('recommended-card-medium')).toBeTruthy();
-  expect(view.getByTestId('recommended-card-large')).toBeTruthy();
+  expect(view.queryByTestId('recommended-card-' + catalogSmall.id)).toBeNull();
+  expect(view.getByTestId('recommended-card-' + catalogMedium.id)).toBeTruthy();
+  expect(view.getByTestId('recommended-card-' + catalogLarge.id)).toBeTruthy();
   expect(view.getByLabelText('Search Hugging Face')).toBeTruthy();
 
-  fireEvent.press(view.getByTestId('recommended-download-medium'));
+  fireEvent.press(view.getByTestId('recommended-download-' + catalogMedium.id));
   expect(modelStore.downloadHFModel).not.toHaveBeenCalled();
   expect(confirm.mock.calls[0][1]).toMatch(/Not verified with Mimir/);
   expect(confirm.mock.calls[0][1]).toMatch(/free/);
@@ -222,10 +241,10 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
       ?.onPress?.();
   });
   expect(modelStore.downloadHFModel).toHaveBeenCalledWith(
-    expect.objectContaining({id: mediumItem.entry.hfRepo}),
+    expect.objectContaining({id: catalogMedium.hfRepo}),
     expect.objectContaining({
-      rfilename: mediumItem.entry.hfFilename,
-      lfs: expect.objectContaining({oid: mediumItem.entry.sha256}),
+      rfilename: catalogMedium.hfFilename,
+      lfs: expect.objectContaining({oid: catalogMedium.sha256}),
     }),
     {enableVision: false},
   );
@@ -256,20 +275,15 @@ it('never offers models that cannot fit as defaults on a 6 GB phone', async () =
   });
 
   const modelsScreen = render(<SimpleModels />, options);
-  await waitFor(() =>
-    expect(modelsScreen.getByTestId('recommended-card-small')).toBeTruthy(),
+  const large = await modelsScreen.findByTestId(
+    'recommended-card-' + catalogLarge.id,
   );
   await waitFor(() => {
-    for (const tier of ['medium', 'large']) {
-      const card = modelsScreen.getByTestId('recommended-card-' + tier);
-      expect(StyleSheet.flatten(card.props.style).opacity).toBeLessThan(1);
-      expect(
-        modelsScreen.getByTestId('recommended-download-' + tier),
-      ).toBeDisabled();
-    }
-    expect(modelsScreen.getAllByText(/too large for this phone/i)).toHaveLength(
-      2,
-    );
+    expect(StyleSheet.flatten(large.props.style).opacity).toBeLessThan(1);
+    expect(
+      modelsScreen.getByTestId('recommended-download-' + catalogLarge.id),
+    ).toBeDisabled();
+    expect(within(large).getByText(/too large for this phone/i)).toBeTruthy();
   });
 });
 
@@ -308,13 +322,12 @@ it('uses the lower live memory reading for both sets of recommendations', async 
   expect(start.queryByTestId('recommended-option-large')).toBeNull();
   expect(start.queryByTestId('recommended-option-medium')).toBeNull();
   const list = render(<SimpleModels />, options);
-  await waitFor(() =>
-    expect(list.getByTestId('recommended-card-small')).toBeTruthy(),
-  );
   await waitFor(() => {
-    expect(list.getByTestId('recommended-download-large')).toBeDisabled();
-    expect(list.getByTestId('recommended-download-medium')).toBeDisabled();
-    expect(list.getAllByText(/too large for this phone/i)).toHaveLength(2);
+    const large = list.getByTestId('recommended-card-' + catalogLarge.id);
+    expect(within(large).getByText(/too large for this phone/i)).toBeTruthy();
+    expect(
+      list.getByTestId('recommended-download-' + catalogLarge.id),
+    ).toBeDisabled();
   });
 });
 
@@ -382,48 +395,69 @@ it('does not present the old Q6 as the start model when it is the only download'
   expect(modelStore.selectModel).not.toHaveBeenCalled();
 });
 
-it('shows 4 ordered sections with counts and filters without submitting a remote search', async () => {
+it('shows 33 models once in 2 categories with accurate counts and search results', async () => {
   const view = render(<SimpleModels />, options);
-  await view.findByText('3 of 3');
-  const headings = () => view.getAllByRole('header').map(h => h.props.children);
-  expect(headings()).toEqual([
+  await view.findByText('33 of 33');
+  expect(modelStore.rescanModelFolder).toHaveBeenCalledWith({
+    importForeign: 'models',
+  });
+  const sizes = ['Small', 'Medium', 'Large'];
+  const headers = (count: number) =>
+    sizes.map(
+      (tier, i) =>
+        tier +
+        ' · ' +
+        count +
+        (count === 1 ? ' model' : ' models') +
+        ' · for phones with ' +
+        [6, 8, 12][i] +
+        ' GB memory',
+    );
+  expect(view.getAllByRole('header').map(h => h.props.children)).toEqual([
     'Models',
-    'On this phone · 0 models',
-    'Small · 1 model · for phones with 6 GB memory',
-    'Medium · 1 model · for phones with 8 GB memory',
-    'Large · 1 model · for phones with 12 GB memory',
+    'Uncensored',
+    ...headers(10),
+    'Censored',
+    ...headers(1),
   ]);
   const search = view.getByLabelText('Search Hugging Face');
-  fireEvent.changeText(search, '  hUiHuI  ');
-  expect(view.getByText('1 of 3')).toBeTruthy();
-  expect(view.queryByText(smallItem.entry.displayName)).toBeNull();
-  expect(view.getByText(largeItem.entry.displayName)).toBeTruthy();
+  fireEvent.changeText(search, '  LuCioLe  ');
+  expect(view.getByText('1 of 33')).toBeTruthy();
+  expect(view.getByText('Luciole 1B')).toBeTruthy();
   fireEvent.changeText(search, 'no such download');
-  expect(view.getByText('0 of 3')).toBeTruthy();
+  expect(view.getByText('0 of 33')).toBeTruthy();
   fireEvent.changeText(search, '');
-  expect(view.getByText('3 of 3')).toBeTruthy();
+  expect(view.getAllByTestId(/^recommended-card-/)).toHaveLength(33);
+});
+
+it('uses 1 scroll surface with focus scrolling disabled across the entire Models page', () => {
+  const view = render(<SimpleModels />, options);
+  const lists = view.UNSAFE_getAllByType(ScrollView);
+  expect(lists).toHaveLength(1);
+  expect(lists[0].props.scrollsChildToFocus).toBe(false);
+  expect(within(lists[0]).getByLabelText('Search Hugging Face')).toBeTruthy();
+  expect(within(lists[0]).getByTestId('open-folder')).toBeTruthy();
 });
 
 it('keeps details closed until opened independently and shows 1 decimal GB', async () => {
   const view = render(<SimpleModels />, options);
-  await view.findByText(/1\.1 GB · fits/i);
-  expect(view.getByText(/4\.5 GB · /)).toBeTruthy();
-  expect(view.getByText(/4\.6 GB · /)).toBeTruthy();
+  const small = within(view.getByTestId('recommended-card-' + catalogSmall.id));
+  await waitFor(() => expect(small.getByText(/1\.1 GB · fits/i)).toBeTruthy());
   expect(view.queryByText(/Not verified with Mimir/)).toBeNull();
   expect(view.queryByText(/Quantization/)).toBeNull();
-  for (const {entry} of [smallItem, mediumItem]) {
+  for (const entry of [catalogSmall, catalogMedium]) {
     expect(view.queryByText(entry.description)).toBeNull();
     fireEvent.press(view.getByText(entry.displayName));
   }
-  expect(view.getByText(smallItem.entry.description)).toBeTruthy();
-  expect(view.getByText(mediumItem.entry.description)).toBeTruthy();
-  expect(view.getByText(/Quantization · AD-Q4_K_M/)).toBeTruthy();
+  expect(view.getByText(catalogSmall.description)).toBeTruthy();
+  expect(view.getByText(catalogMedium.description)).toBeTruthy();
+  expect(small.getByText('Quantization · ' + catalogSmall.quant)).toBeTruthy();
   expect(view.getAllByText(/Context · .* tokens/)).toHaveLength(2);
   expect(view.getAllByText(/Not verified with Mimir/)).toHaveLength(2);
-  expect(view.getByText('Source · ' + smallItem.entry.hfRepo)).toBeTruthy();
-  fireEvent.press(view.getByText(smallItem.entry.displayName));
-  expect(view.queryByText(smallItem.entry.description)).toBeNull();
-  expect(view.getByText(mediumItem.entry.description)).toBeTruthy();
+  expect(view.getByText('Source · ' + catalogSmall.hfRepo)).toBeTruthy();
+  fireEvent.press(view.getByText(catalogSmall.displayName));
+  expect(view.queryByText(catalogSmall.description)).toBeNull();
+  expect(view.getByText(catalogMedium.description)).toBeTruthy();
 });
 
 it('orders downloaded files by loaded state, fit, bytes, then name and dims oversized rows', async () => {
@@ -449,11 +483,15 @@ it('orders downloaded files by loaded state, fit, bytes, then name and dims over
   });
   const view = render(<SimpleModels />, options);
   await view.findByText(/14\.0 GB · too large for this phone/i);
-  expect(view.getByText('On this phone · 5 models')).toBeTruthy();
+  expect(view.getByText('38 of 38')).toBeTruthy();
+  expect(view.queryByText(/On this phone/)).toBeNull();
+  expect(
+    within(view.getByTestId('censored-small')).getAllByTestId(/^local-card-/),
+  ).toHaveLength(3);
   expect(
     view.getAllByTestId(/^local-card-/).map(row => row.props.testID),
   ).toEqual(
-    ['Active', 'Tiny', 'Alpha', 'Zulu', 'Oversized'].map(
+    ['Tiny', 'Alpha', 'Zulu', 'Active', 'Oversized'].map(
       name => 'local-card-' + name,
     ),
   );
@@ -493,7 +531,8 @@ it('uses the same closed size order and exact description after a submitted sear
   const file = files.find(f => f.id === 'small-02')!;
   const mock = {
     ...smallItem.hfModel,
-    id: file.hfModelId,
+    id: 'models/generic-card',
+    tags: [],
     siblings: [
       {
         ...smallItem.modelFile,
@@ -520,9 +559,24 @@ it('uses the same closed size order and exact description after a submitted sear
     expect(hfStore.fetchModels).not.toHaveBeenCalled();
     fireEvent(field, 'submitEditing');
     expect(hfStore.fetchModels).toHaveBeenCalledTimes(1);
-    fireEvent.press(await view.findByText(file.hfModelId));
+    const readme = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 206,
+      headers: {get: () => null},
+      text: async () => 'An abliterated model.',
+    } as unknown as Response);
+    fireEvent.press(await view.findByText(mock.id));
     await view.findByText('Qwen3.5 2B Aggressive');
+    expect(readme).toHaveBeenCalledWith(
+      expect.stringContaining('/README.md'),
+      expect.anything(),
+    );
     const rows = view.getAllByTestId(/^search-card-/);
+    expect(
+      within(view.getByTestId('uncensored-medium')).getByTestId(
+        'search-card-' + mock.id + '/Larger.gguf',
+      ),
+    ).toBeTruthy();
     expect(rows[0].props.testID).toContain(file.filename);
     expect(rows[1].props.testID).toContain('Larger.gguf');
     expect(view.queryByText(en.models.descriptions['small-02'])).toBeNull();
@@ -535,14 +589,71 @@ it('uses the same closed size order and exact description after a submitted sear
   }
 });
 
-it('shows tight fit with a smaller context and blocks a download without storage', async () => {
+it('blocks catalog downloads without storage and shows the shortfall in details', async () => {
   jest.spyOn(DeviceInfo, 'getFreeDiskStorage').mockResolvedValue(1e9);
   const view = render(<SimpleModels />, options);
-  await view.findByText(/4\.5 GB · tight/);
-  const action = view.getByTestId('recommended-download-medium');
+  const action = await view.findByTestId(
+    'recommended-download-' + catalogMedium.id,
+  );
   expect(action).toBeDisabled();
   fireEvent.press(action);
   expect(modelStore.downloadHFModel).not.toHaveBeenCalled();
-  fireEvent.press(view.getByText(mediumItem.entry.displayName));
+  fireEvent.press(view.getByText(catalogMedium.displayName));
   expect(view.getByText(/Not enough storage/)).toBeTruthy();
+});
+
+it('classifies copied files by marker or model card, while catalog identity takes priority', async () => {
+  const censored = LIBRARY_CATALOG.find(
+    m => m.category === 'censored' && m.tier === 'small',
+  )!;
+  const local = (id: string, size: number, extra = {}) =>
+    createModel({
+      id,
+      name: id,
+      filename: id + '.gguf',
+      size,
+      origin: ModelOrigin.LOCAL,
+      isDownloaded: true,
+      ...extra,
+    });
+  runInAction(() => {
+    modelStore.models = [
+      local('copied-heretic', 2e9),
+      local('generic', 750e6, {
+        hfModel: {
+          ...smallItem.hfModel,
+          id: 'repo/generic',
+          tags: [],
+          cardData: {description: 'An abliterated variant.'},
+        },
+      }),
+      local('renamed-uncensored', censored.sizeBytes, {hash: censored.sha256}),
+      local('huge', 16e9),
+    ];
+  });
+  const view = render(<SimpleModels />, options);
+  await view.findByText('36 of 36');
+  for (const [group, id] of [
+    ['uncensored-medium', 'copied-heretic'],
+    ['uncensored-small', 'generic'],
+    ['censored-small', 'renamed-uncensored'],
+    ['censored-large', 'huge'],
+  ]) {
+    expect(
+      within(view.getByTestId(group)).getByTestId('local-card-' + id),
+    ).toBeTruthy();
+  }
+  expect(view.queryByTestId('recommended-card-' + censored.id)).toBeNull();
+});
+
+it('uses the Android folder grant for copied files only on request', async () => {
+  const view = render(<SimpleModels />, options);
+  expect(modelStore.grantModelFolder).not.toHaveBeenCalled();
+  await act(async () =>
+    fireEvent.press(view.getByTestId('allow-copied-models')),
+  );
+  expect(modelStore.grantModelFolder).toHaveBeenCalledTimes(1);
+  expect(modelStore.rescanModelFolder).toHaveBeenLastCalledWith({
+    importForeign: 'models',
+  });
 });

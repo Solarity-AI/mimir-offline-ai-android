@@ -1,9 +1,10 @@
-import type {RecommendedModelTier} from '../../utils/recommendedModels';
+import type {LibraryEntry} from '../../utils/libraryCatalog';
 
-const tiers = ['phone', 'small', 'medium', 'large'] as const;
-export type Section = 'phone' | RecommendedModelTier;
+const categories = ['uncensored', 'censored'] as const;
+const tiers = ['small', 'medium', 'large'] as const;
 
 type Sortable = {
+  category: LibraryEntry['category'];
   tier: string;
   name: string;
   bytes: number;
@@ -11,15 +12,20 @@ type Sortable = {
   loaded?: boolean;
 };
 
-export const compareModels = (a: Sortable, b: Sortable) =>
+const compareModels = (a: Sortable, b: Sortable) =>
   Number(!!b.loaded) - Number(!!a.loaded) ||
   Number(!!a.tooLarge) - Number(!!b.tooLarge) ||
   a.bytes - b.bytes ||
   a.name.localeCompare(b.name);
 
 export function orderedSections<T extends Sortable>(models: readonly T[]) {
-  return tiers.map(tier => ({
-    tier,
-    rows: models.filter(row => row.tier === tier).sort(compareModels),
+  return categories.map(category => ({
+    category,
+    sections: tiers.map(tier => ({
+      tier,
+      rows: models
+        .filter(row => row.category === category && row.tier === tier)
+        .sort(compareModels),
+    })),
   }));
 }

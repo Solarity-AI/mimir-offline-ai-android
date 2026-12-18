@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -314,6 +315,7 @@ export const StartModel = observer(() => {
   const job = modelStore.activeDownloads[0];
   return (
     <ScrollView
+      scrollsChildToFocus={false}
       contentContainerStyle={[
         local.setup,
         compact && local.setupCompact,
@@ -372,6 +374,20 @@ export const StartModel = observer(() => {
 
 export const SimpleModels = observer(() => {
   const memory = useDownloadMemory();
+  const focused = useIsFocused();
+  const ready = modelStore.libraryReady;
+  useEffect(() => {
+    if (!focused || !ready) return;
+    const refresh = () =>
+      modelStore.rescanModelFolder({importForeign: 'models'}).catch(() => {
+        // A busy or unavailable folder retains the current library.
+      });
+    refresh();
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+    });
+    return () => listener.remove();
+  }, [focused, ready]);
   return (
     <ModelLibrary memory={memory}>
       <Failure />

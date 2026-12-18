@@ -75,6 +75,7 @@ function Welcome({
   const c = useSimpleColors();
   return (
     <ScrollView
+      scrollsChildToFocus={false}
       contentContainerStyle={styles.centered}
       keyboardShouldPersistTaps="handled">
       <View style={styles.welcome}>

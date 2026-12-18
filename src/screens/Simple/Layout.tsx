@@ -2,12 +2,12 @@ import React from 'react';
 import {
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import {ScrollView} from 'react-native-gesture-handler';
 import {observer} from 'mobx-react';
 import {useNavigation, type ParamListBase} from '@react-navigation/native';
 import type {DrawerNavigationProp} from '@react-navigation/drawer';
@@ -54,6 +54,8 @@ export function Page({
         </Text>
       </View>
       <ScrollView
+        style={styles.page}
+        scrollsChildToFocus={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.column, {maxWidth}]}>
         {children}
@@ -139,48 +141,70 @@ export const MoveProgress = observer(() => {
   );
 });
 
-export const Folder = observer(() => {
-  const c = useSimpleColors();
-  const {width} = useWindowDimensions();
-  const wide = width >= 900;
-  if (!isModelFolderSupported()) {
-    return (
-      <Text style={[styles.meta, {color: c.muted}]}>
-        Models are in private app storage on this device.
-      </Text>
-    );
-  }
-  const path =
-    modelStore.modelFolder.relativePath || MODEL_FOLDER_RELATIVE_PATH;
-  const open = async () => {
-    const opened = await modelStore.openModelFolder().catch(() => false);
-    if (!opened) {
-      Alert.alert(
-        'Open your file manager',
-        `Go to ${path} in internal storage.`,
+export const Folder = observer(
+  ({copiedFiles = false}: {copiedFiles?: boolean}) => {
+    const c = useSimpleColors();
+    const {width} = useWindowDimensions();
+    const wide = width >= 900;
+    if (!isModelFolderSupported()) {
+      return (
+        <Text style={[styles.meta, {color: c.muted}]}>
+          Models are in private app storage on this device.
+        </Text>
       );
     }
-  };
-  return (
-    <View
-      style={[
-        styles.panel,
-        wide && styles.folderWide,
-        {backgroundColor: c.surface},
-      ]}>
-      <View style={wide ? styles.folderInfoWide : styles.folderInfo}>
-        <Text style={[styles.body, {color: c.text}]}>Models folder</Text>
-        <Text style={[styles.meta, {color: c.muted}]} selectable>
-          {path}
-        </Text>
-        <MoveProgress />
+    const path =
+      modelStore.modelFolder.relativePath || MODEL_FOLDER_RELATIVE_PATH;
+    const allow = async () => {
+      if (await modelStore.grantModelFolder().catch(() => false)) {
+        await modelStore
+          .rescanModelFolder({importForeign: 'models'})
+          .catch(() =>
+            Alert.alert(
+              'Could not check copied models',
+              'Check access to ' + path + ' and try again.',
+            ),
+          );
+      }
+    };
+    const open = async () => {
+      const opened = await modelStore.openModelFolder().catch(() => false);
+      if (!opened) {
+        Alert.alert(
+          'Open your file manager',
+          `Go to ${path} in internal storage.`,
+        );
+      }
+    };
+    return (
+      <View
+        style={[
+          styles.panel,
+          wide && styles.folderWide,
+          {backgroundColor: c.surface},
+        ]}>
+        <View style={wide ? styles.folderInfoWide : styles.folderInfo}>
+          <Text style={[styles.body, {color: c.text}]}>Models folder</Text>
+          <Text style={[styles.meta, {color: c.muted}]} selectable>
+            {path}
+          </Text>
+          <MoveProgress />
+        </View>
+        <View style={wide ? styles.folderActionWide : undefined}>
+          <Action label="Open folder" testID="open-folder" onPress={open} />
+          {copiedFiles && !modelStore.modelFolder.modelsFolderGranted && (
+            <Action
+              label="Allow access to copied models"
+              testID="allow-copied-models"
+              disabled={modelStore.modelFolder.busy}
+              onPress={allow}
+            />
+          )}
+        </View>
       </View>
-      <View style={wide ? styles.folderActionWide : undefined}>
-        <Action label="Open folder" testID="open-folder" onPress={open} />
-      </View>
-    </View>
-  );
-});
+    );
+  },
+);
 
 export const styles = StyleSheet.create({
   page: {flex: 1},

@@ -1,52 +1,55 @@
 import {models} from '../../../../e2e/fixtures/verified-candidates.json';
-import en from '../../../locales/en.json';
-import {candidateDetails} from '../../../utils/modelDescriptions';
 import {orderedSections} from '../modelSections';
 
-it('keeps the loaded model first and sorts all 4 sections by fit, exact bytes and name', () => {
-  const files = ['large', 'medium', 'small', 'phone'].flatMap(tier =>
-    [
-      {name: 'Zulu', bytes: 1004},
-      {name: 'Alpha', bytes: 1004},
-      {name: 'Beta', bytes: 1003},
-      {name: 'Oversized', bytes: 500, tooLarge: true},
-    ].map(row => ({tier, ...row})),
-  );
-  const groups = orderedSections([
-    ...files,
-    {tier: 'phone', name: 'Loaded', bytes: 1500, loaded: true},
+it('keeps 3 size groups inside each category and sorts each group by loaded, fit, bytes and name', () => {
+  const files = [
+    {name: 'Zulu', bytes: 1004},
+    {name: 'Alpha', bytes: 1004},
+    {name: 'Beta', bytes: 1003},
+    {name: 'Oversized', bytes: 500, tooLarge: true},
+    {name: 'Loaded', bytes: 1500, loaded: true},
+  ].map(row => ({
+    ...row,
+    category: 'uncensored' as const,
+    tier: 'small' as const,
+  }));
+  const groups = orderedSections(files);
+  expect(groups.map(group => group.category)).toEqual([
+    'uncensored',
+    'censored',
   ]);
-  expect(groups.map(group => group.tier)).toEqual([
-    'phone',
-    'small',
-    'medium',
-    'large',
-  ]);
-  expect(groups.map(group => group.rows.length)).toEqual([5, 4, 4, 4]);
   for (const group of groups) {
-    expect(group.rows.map(row => row.name)).toEqual([
-      ...(group.tier === 'phone' ? ['Loaded'] : []),
-      'Beta',
-      'Alpha',
-      'Zulu',
-      'Oversized',
+    expect(group.sections.map(size => size.tier)).toEqual([
+      'small',
+      'medium',
+      'large',
     ]);
   }
+  expect(groups[0].sections[0].rows.map(row => row.name)).toEqual([
+    'Loaded',
+    'Beta',
+    'Alpha',
+    'Zulu',
+    'Oversized',
+  ]);
+  expect(groups[1].sections[0].rows).toHaveLength(0);
 });
 
-it('sorts the 30 pinned example rows without publishing them as verified', () => {
+it('places each pinned file in exactly 1 of the 6 groups', () => {
   const picks = models
     .filter(file => file.star)
     .map(file => ({
+      category: 'uncensored' as const,
       tier: file.sizeClass,
-      name: candidateDetails(file.sha256, en.models.descriptions)!.displayName,
+      name: file.filename,
       bytes: file.size,
     }));
-  const sections = orderedSections(picks);
-  expect(sections.map(group => group.rows.length)).toEqual([0, 10, 10, 10]);
-  for (const {rows} of sections) {
-    for (let i = 1; i < rows.length; i++) {
-      expect(rows[i].bytes).toBeGreaterThanOrEqual(rows[i - 1].bytes);
-    }
-  }
+  const groups = orderedSections(picks);
+  expect(
+    groups.flatMap(group => group.sections.map(size => size.rows.length)),
+  ).toEqual([10, 10, 10, 0, 0, 0]);
+  expect(
+    new Set(groups.flatMap(group => group.sections.flatMap(size => size.rows)))
+      .size,
+  ).toBe(picks.length);
 });
