@@ -134,7 +134,7 @@ describe('ChatPalModelPickerSheet', () => {
     );
 
     expect(getByTestId('bottom-sheet')).toBeTruthy();
-    expect(getByTestId('bottom-sheet-flatlist')).toBeTruthy();
+    expect(getByTestId('bottom-sheet-scrollview')).toBeTruthy();
     expect(getByTestId('chat-pal-model-picker-tab-models')).toBeTruthy();
     expect(getByTestId('chat-pal-model-picker-tab-pals')).toBeTruthy();
   });
@@ -230,8 +230,7 @@ describe('ChatPalModelPickerSheet', () => {
     );
     fireEvent.press(palsTab);
 
-    // Tab should be active after press
-    expect(palsTab).toBeTruthy();
+    expect(getByText('Test Assistant')).toBeTruthy();
   });
 
   it('calls onModelSelect when model is selected', async () => {

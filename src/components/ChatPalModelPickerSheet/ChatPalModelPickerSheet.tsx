@@ -1,12 +1,8 @@
 import React, {useRef, useContext, useEffect} from 'react';
-import {Alert, Dimensions, View, Pressable, Keyboard} from 'react-native';
+import {Alert, View, Pressable, Keyboard} from 'react-native';
 import {observer} from 'mobx-react';
 import {Text} from 'react-native-paper';
-import BottomSheet, {
-  BottomSheetFlatList,
-  BottomSheetFlatListMethods,
-  BottomSheetScrollView,
-} from '@gorhom/bottom-sheet';
+import BottomSheet, {BottomSheetScrollView} from '@gorhom/bottom-sheet';
 
 import {useTheme} from '../../hooks';
 import {createStyles} from './styles';
@@ -81,7 +77,6 @@ export const ChatPalModelPickerSheet = observer(
     const l10n = useContext(L10nContext);
     const styles = createStyles({theme});
     const bottomSheetRef = useRef<BottomSheet>(null);
-    const flatListRef = useRef<BottomSheetFlatListMethods>(null);
 
     const TABS = React.useMemo(
       () => [
@@ -123,20 +118,12 @@ export const ChatPalModelPickerSheet = observer(
       };
     }, [isVisible, onClose]);
 
-    const handleTabPress = (tab: Tab, index: number) => {
-      setActiveTab(tab);
-      flatListRef.current?.scrollToIndex({
-        index,
-        animated: true,
-      });
-    };
-
-    const renderTab = (tab: Tab, label: string, index: number) => (
+    const renderTab = (tab: Tab, label: string) => (
       <Pressable
         key={tab}
         testID={`chat-pal-model-picker-tab-${tab}`}
         style={[styles.tab, activeTab === tab && styles.activeTab]}
-        onPress={() => handleTabPress(tab, index)}>
+        onPress={() => setActiveTab(tab)}>
         <Text
           style={[styles.tabText, activeTab === tab && styles.activeTabText]}>
           {label}
@@ -327,34 +314,6 @@ export const ChatPalModelPickerSheet = observer(
       ],
     );
 
-    const renderContent = React.useCallback(
-      ({item}: {item: (typeof TABS)[0]}) => (
-        <View style={{width: Dimensions.get('window').width}}>
-          <BottomSheetScrollView
-            contentContainerStyle={{paddingBottom: chatInputHeight + 66}}>
-            {item.id === 'models'
-              ? modelStore.availableModels.map(renderModelItem)
-              : [renderDisablePalItem(), ...palStore.pals.map(renderPalItem)]}
-          </BottomSheetScrollView>
-        </View>
-      ),
-      [chatInputHeight, renderDisablePalItem, renderModelItem, renderPalItem],
-    );
-
-    const onViewableItemsChanged = React.useCallback(
-      ({viewableItems}: {viewableItems: any[]}) => {
-        if (viewableItems[0]) {
-          setActiveTab(viewableItems[0].item.id);
-        }
-      },
-      [],
-    );
-
-    const viewabilityConfig = React.useRef({
-      itemVisiblePercentThreshold: 90,
-      minimumViewTime: 100,
-    }).current;
-
     // If the snapPoints not memoized, the sheet gets closed when the tab is changed for the first time.
     const snapPoints = React.useMemo(() => ['70%'], []);
 
@@ -383,21 +342,15 @@ export const ChatPalModelPickerSheet = observer(
         // See: https://github.com/gorhom/react-native-bottom-sheet/issues/1141
         accessible={false}>
         <View style={styles.tabs}>
-          {TABS.map((tab, index) => renderTab(tab.id, tab.label, index))}
+          {TABS.map(tab => renderTab(tab.id, tab.label))}
         </View>
-        <BottomSheetFlatList
-          ref={flatListRef}
-          data={TABS}
-          renderItem={renderContent}
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-          keyExtractor={item => item.id}
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          onViewableItemsChanged={onViewableItemsChanged}
-          viewabilityConfig={viewabilityConfig}
-        />
+        <BottomSheetScrollView
+          key={activeTab}
+          contentContainerStyle={{paddingBottom: chatInputHeight + 66}}>
+          {activeTab === 'models'
+            ? modelStore.availableModels.map(renderModelItem)
+            : [renderDisablePalItem(), ...palStore.pals.map(renderPalItem)]}
+        </BottomSheetScrollView>
       </BottomSheet>
     );
   },
