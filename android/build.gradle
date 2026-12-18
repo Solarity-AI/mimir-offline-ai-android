@@ -42,7 +42,8 @@ allprojects {
 }
 
 // Keep every Android library and app subproject on the single pinned NDK and
-// bound CMake Ninja compile/link concurrency so native builds do not saturate
+// build-tools (a library that omits them falls back to the AGP default, which a
+// read-only runner SDK may not have licensed or installed), and bound CMake Ninja compile/link concurrency so native builds do not saturate
 // every host core.
 def parsePositiveInt = { value, fallback ->
     try {
@@ -70,6 +71,9 @@ subprojects { subproject ->
         if (androidExt != null) {
             if (rootProject.ext.has("ndkVersion")) {
                 androidExt.ndkVersion = rootProject.ext.ndkVersion
+            }
+            if (rootProject.ext.has("buildToolsVersion")) {
+                androidExt.buildToolsVersion = rootProject.ext.buildToolsVersion
             }
             def cmakeOptions = androidExt.defaultConfig?.externalNativeBuild?.cmake
             if (cmakeOptions != null) {

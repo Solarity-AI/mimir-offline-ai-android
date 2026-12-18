@@ -1,8 +1,11 @@
-// Guards Android NDK version alignment across all subprojects (issues #96, #97).
+// Guards Android NDK and build-tools version alignment across all subprojects
+// (issues #96, #97, #129).
 //
 // AGP 9 defaults to NDK 28.x whenever a library subproject omits `ndkVersion`,
 // which fails builds on runners with a read-only SDK containing only the
-// project-pinned NDK and mixes C++ ABIs across native libraries.
+// project-pinned NDK and mixes C++ ABIs across native libraries. The same
+// fallback for `buildToolsVersion` made the release build ask the read-only
+// runner SDK for unlicensed build-tools 36.0.0 (#129).
 const fs = require('fs');
 const path = require('path');
 
@@ -31,6 +34,16 @@ describe('Android NDK version pin', () => {
     );
     expect(rootGradle).toMatch(
       /androidExt\.ndkVersion\s*=\s*rootProject\.ext\.ndkVersion|ndkVersion\s*=\s*rootProject\.ext\.ndkVersion/,
+    );
+  });
+
+  it('applies rootProject.ext.buildToolsVersion to every Android application and library subproject', () => {
+    const match = rootGradle.match(
+      /buildToolsVersion\s*=\s*["'](\d+\.\d+\.\d+)["']/,
+    );
+    expect(match).not.toBeNull();
+    expect(rootGradle).toMatch(
+      /androidExt\.buildToolsVersion\s*=\s*rootProject\.ext\.buildToolsVersion/,
     );
   });
 });
