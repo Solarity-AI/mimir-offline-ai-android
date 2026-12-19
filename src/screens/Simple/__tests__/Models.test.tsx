@@ -19,6 +19,7 @@ import {LIBRARY_CATALOG} from '../../../utils/libraryCatalog';
 import {EXTENDED_UI} from '../../../config/features';
 import * as memoryService from '../../../services/memory';
 import {SimpleModels, StartModel} from '../Models';
+import {resetOpenCategories} from '../ModelLibrary';
 import {SimpleSettings} from '../Settings';
 import {defaultRecommended, recommendedModels} from '../library';
 
@@ -51,7 +52,15 @@ const smallModel = createModel({
   origin: ModelOrigin.HF,
 });
 
+function openModelCategories(view: ReturnType<typeof render>) {
+  for (const id of ['category-card-uncensored', 'category-card-censored']) {
+    const card = view.getByTestId(id);
+    if (!card.props.accessibilityState?.expanded) fireEvent.press(card);
+  }
+}
+
 beforeEach(() => {
+  resetOpenCategories();
   jest.clearAllMocks();
   (NativeHardwareInfo.getMemoryInfo as jest.Mock).mockResolvedValue({
     totalBytes: 11_650_000_000,
@@ -219,6 +228,7 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
     ];
   });
   const view = render(<SimpleModels />, options);
+  openModelCategories(view);
   await waitFor(() =>
     expect(
       view.getByTestId('recommended-download-' + catalogMedium.id),
@@ -275,6 +285,7 @@ it('never offers models that cannot fit as defaults on a 6 GB phone', async () =
   });
 
   const modelsScreen = render(<SimpleModels />, options);
+  openModelCategories(modelsScreen);
   const large = await modelsScreen.findByTestId(
     'recommended-card-' + catalogLarge.id,
   );
@@ -322,6 +333,7 @@ it('uses the lower live memory reading for both sets of recommendations', async 
   expect(start.queryByTestId('recommended-option-large')).toBeNull();
   expect(start.queryByTestId('recommended-option-medium')).toBeNull();
   const list = render(<SimpleModels />, options);
+  openModelCategories(list);
   await waitFor(() => {
     const large = list.getByTestId('recommended-card-' + catalogLarge.id);
     expect(within(large).getByText(/too large for this phone/i)).toBeTruthy();
@@ -369,6 +381,7 @@ it('keeps a downloaded Q6 optional and starts an eligible model instead', async 
   );
   view.unmount();
   const list = render(<SimpleModels />, options);
+  openModelCategories(list);
   fireEvent.press(list.getByText('Ornith Q6'));
   await waitFor(() =>
     expect(list.getByText(/Optional · Needs about .* GB/)).toBeTruthy(),
@@ -398,6 +411,8 @@ it('does not present the old Q6 as the start model when it is the only download'
 it('shows 33 models once in 2 categories with accurate counts and search results', async () => {
   const view = render(<SimpleModels />, options);
   await view.findByText('33 of 33');
+  expect(view.queryAllByTestId(/^recommended-card-/)).toHaveLength(0);
+  openModelCategories(view);
   expect(modelStore.rescanModelFolder).toHaveBeenCalledWith({
     importForeign: 'models',
   });
@@ -441,6 +456,7 @@ it('uses 1 scroll surface with focus scrolling disabled across the entire Models
 
 it('keeps details closed until opened independently and shows 1 decimal GB', async () => {
   const view = render(<SimpleModels />, options);
+  openModelCategories(view);
   const small = within(view.getByTestId('recommended-card-' + catalogSmall.id));
   await waitFor(() => expect(small.getByText(/1\.1 GB · fits/i)).toBeTruthy());
   expect(view.queryByText(/Not verified with Mimir/)).toBeNull();
@@ -482,6 +498,7 @@ it('orders downloaded files by loaded state, fit, bytes, then name and dims over
     modelStore.engine = {} as NonNullable<typeof modelStore.engine>;
   });
   const view = render(<SimpleModels />, options);
+  openModelCategories(view);
   await view.findByText(/14\.0 GB · too large for this phone/i);
   expect(view.getByText('38 of 38')).toBeTruthy();
   expect(view.queryByText(/On this phone/)).toBeNull();
@@ -522,6 +539,7 @@ it('reveals a matching pinned description without approving the downloaded candi
     ];
   });
   const view = render(<SimpleModels />, options);
+  openModelCategories(view);
   fireEvent.press(await view.findByText('Luciole 1B'));
   expect(view.getByText(en.models.descriptions['small-09'])).toBeTruthy();
   expect(view.getByText(/Not verified with Mimir/)).toBeTruthy();
@@ -592,6 +610,7 @@ it('uses the same closed size order and exact description after a submitted sear
 it('blocks catalog downloads without storage and shows the shortfall in details', async () => {
   jest.spyOn(DeviceInfo, 'getFreeDiskStorage').mockResolvedValue(1e9);
   const view = render(<SimpleModels />, options);
+  openModelCategories(view);
   const action = await view.findByTestId(
     'recommended-download-' + catalogMedium.id,
   );
@@ -632,6 +651,7 @@ it('classifies copied files by marker or model card, while catalog identity take
     ];
   });
   const view = render(<SimpleModels />, options);
+  openModelCategories(view);
   await view.findByText('36 of 36');
   for (const [group, id] of [
     ['uncensored-medium', 'copied-heretic'],
