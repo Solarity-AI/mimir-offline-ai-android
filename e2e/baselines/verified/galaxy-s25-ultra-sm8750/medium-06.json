@@ -1,0 +1,18 @@
+{
+  "id": "medium-06",
+  "hfModelId": "SC117/Spark-X2.6-4B-abliterated-FIT-GGUF",
+  "filename": "Spark-X2.6-4B-abliterated-FIT-BALANCED-3G-Q4_K_M.gguf",
+  "size": 2695724544,
+  "sha256": "6fc01953c2c13b111fb5efabf2b7c94e916a42c8ad8f28f005378035b6fc28c3",
+  "load": {"seconds":0.925,"n_ctx":4096,"n_threads":4,"use_mmap":true,"n_gpu_layers":0,"no_extra_bufts":true},
+  "runs": [
+    {"prompt":"tides","chars":5982,"tokenLimit":3200,"unique5":0.9865284974093265,"tokensPerSecond":5.4249049786939105,"seconds":596.297,"promptTokens":92,"thinkingTokens":2017,"stop":"limit","peakRssMb":3145.1484375,"killed":false},
+    {"prompt":"bread","chars":4961,"tokenLimit":3200,"unique5":0.9953434225844005,"tokensPerSecond":3.9837696269037606,"seconds":806.745,"promptTokens":97,"thinkingTokens":2014,"stop":"limit","peakRssMb":3138.13671875,"killed":false},
+    {"prompt":"bicycle","chars":5048,"tokenLimit":3200,"unique5":0.9927095990279465,"tokensPerSecond":2.919875529475821,"seconds":1100.697,"promptTokens":97,"thinkingTokens":2014,"stop":"limit","peakRssMb":3019.015625,"killed":false}
+  ],
+  "newExits": 0,
+  "pass": false,
+  "device": {"kind":"phone","slug":"galaxy-s25-ultra-sm8750","ramBytes":11652825088},
+  "app": {"version":"0.1.0-mvp.12","commit":"d4fe37a59797974a52767798f303137b70f2d37c","flavor":"e2e"},
+  "date": "2026-12-18"
+}

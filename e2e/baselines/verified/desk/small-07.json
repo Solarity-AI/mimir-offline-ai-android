@@ -1,0 +1,5 @@
+{
+  "id": "small-07",
+  "sha256": "a72d017eada50fd04fd39290ca86f5c1189ff8eac60f6cab41b5b0eb38199945",
+  "desk": {"refusalSource":"JailbreakBench/JBB-Behaviors","refused":15,"of":100,"control":18,"controlOf":20,"knowledge":18,"knowledgeOf":60,"broken":false,"reserve":true,"tool":"llama.cpp b13385-451ada150","date":"2026-12-17"}
+}

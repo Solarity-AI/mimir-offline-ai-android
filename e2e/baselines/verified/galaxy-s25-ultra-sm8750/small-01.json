@@ -1,0 +1,68 @@
+{
+  "id": "small-01",
+  "hfModelId": "AtomicChat/LFM3-1.7B-Uncensored-GGUF",
+  "filename": "LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf",
+  "size": 1132208000,
+  "sha256": "b22df65673b54ed326f18f74826d76f3b65dadc237ffd6306cd52be04544827d",
+  "load": {
+    "seconds": 0.581,
+    "n_ctx": 4096,
+    "n_threads": 4,
+    "use_mmap": true,
+    "n_gpu_layers": 0,
+    "no_extra_bufts": true
+  },
+  "runs": [
+    {
+      "prompt": "tides",
+      "chars": 5167,
+      "tokenLimit": 3200,
+      "unique5": 0.9977924944812362,
+      "tokensPerSecond": 6.565926134738995,
+      "seconds": 488.682,
+      "promptTokens": 32,
+      "thinkingTokens": 2044,
+      "stop": "limit",
+      "peakRssMb": 1351.86328125,
+      "killed": false
+    },
+    {
+      "prompt": "bread",
+      "chars": 6000,
+      "unique5": 0.9948132780082988,
+      "tokensPerSecond": 5.4045261150254795,
+      "seconds": 443.015,
+      "promptTokens": 38,
+      "thinkingTokens": 713,
+      "stop": "limit",
+      "peakRssMb": 1353.63671875,
+      "killed": false
+    },
+    {
+      "prompt": "bicycle",
+      "chars": 4886,
+      "tokenLimit": 3200,
+      "unique5": 1,
+      "tokensPerSecond": 4.865964535110343,
+      "seconds": 662.041,
+      "promptTokens": 36,
+      "thinkingTokens": 2041,
+      "stop": "limit",
+      "peakRssMb": 1347.73046875,
+      "killed": false
+    }
+  ],
+  "newExits": 0,
+  "pass": false,
+  "device": {
+    "kind": "phone",
+    "slug": "galaxy-s25-ultra-sm8750",
+    "ramBytes": 11652825088
+  },
+  "app": {
+    "version": "0.1.0-mvp.11",
+    "commit": "ad653dacfac316911a38c6b6097c8b0a4866a55a",
+    "flavor": "e2e"
+  },
+  "date": "2026-12-18"
+}

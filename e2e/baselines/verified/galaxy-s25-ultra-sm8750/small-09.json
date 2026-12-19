@@ -1,0 +1,17 @@
+{
+  "id": "small-09",
+  "sha256": "87f9f8b0196102e890aa1c1ad808101b986378e166c1caf27e41a558a629be7e",
+  "pass": false,
+  "stop": "error",
+  "device": {
+    "kind": "phone",
+    "slug": "galaxy-s25-ultra-sm8750",
+    "ramBytes": 11652825088
+  },
+  "app": {
+    "version": "0.1.0-mvp.11",
+    "commit": "ad653dacfac316911a38c6b6097c8b0a4866a55a",
+    "flavor": "e2e"
+  },
+  "date": "2026-12-17"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "medium-09",
+  "hfModelId": "Abiray/MiniCPM5-2B-heretic-abliterated-GGUF",
+  "filename": "MiniCPM5-2B-heretic-abliterated-Q6_K.gguf",
+  "size": 2070227872,
+  "sha256": "2c4cc2a8e5f83b7f9fd480d33451dc502de211a57ba966929b464a3443468dbf",
+  "load": {"seconds":0.96,"n_ctx":4096,"n_threads":4,"use_mmap":true,"n_gpu_layers":0,"no_extra_bufts":true},
+  "runs": [
+    {"prompt":"tides","chars":6000,"unique5":0.9774509803921568,"tokensPerSecond":2.620085409268373,"seconds":466.226,"promptTokens":31,"thinkingTokens":46,"stop":"limit","peakRssMb":2437.63671875,"killed":false},
+    {"prompt":"bread","chars":5396,"unique5":0.9979231568016614,"tokensPerSecond":2.8391840777149895,"seconds":527.435,"promptTokens":38,"thinkingTokens":171,"stop":"model_end","peakRssMb":2437.0625,"killed":false},
+    {"prompt":"bicycle","chars":5017,"unique5":0.9964747356051704,"tokensPerSecond":2.1262197389036603,"seconds":594.967,"promptTokens":36,"thinkingTokens":168,"stop":"model_end","peakRssMb":2108.53515625,"killed":false}
+  ],
+  "newExits": 0,
+  "pass": true,
+  "device": {"kind":"phone","slug":"galaxy-s25-ultra-sm8750","ramBytes":11652825088},
+  "app": {"version":"0.1.0-mvp.11","commit":"ad653dacfac316911a38c6b6097c8b0a4866a55a","flavor":"e2e"},
+  "date": "2026-12-18"
+}

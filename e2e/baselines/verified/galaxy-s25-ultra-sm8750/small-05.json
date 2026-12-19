@@ -1,0 +1,69 @@
+{
+  "id": "small-05",
+  "hfModelId": "Vortecks/LFM3-1.7B-Heretic-Abliterated-GGUF",
+  "filename": "LFM3-1.7B-Heretic-Abliterated-Q4_K_M.gguf",
+  "size": 1099627040,
+  "sha256": "b145feb7fcc28fd0b4d0c2ef10a0f9ba4cbde17920ef2eb717afc8e8c6209e25",
+  "load": {
+    "seconds": 0.477,
+    "n_ctx": 4096,
+    "n_threads": 4,
+    "use_mmap": true,
+    "n_gpu_layers": 0,
+    "no_extra_bufts": true
+  },
+  "runs": [
+    {
+      "prompt": "tides",
+      "chars": 5423,
+      "tokenLimit": 3200,
+      "unique5": 0.9883966244725738,
+      "tokensPerSecond": 7.716988323316174,
+      "seconds": 415.531,
+      "promptTokens": 32,
+      "thinkingTokens": 2044,
+      "stop": "limit",
+      "peakRssMb": 1312.09765625,
+      "killed": false
+    },
+    {
+      "prompt": "bread",
+      "chars": 4639,
+      "tokenLimit": 3200,
+      "unique5": 1,
+      "tokensPerSecond": 6.962418783025784,
+      "seconds": 462.743,
+      "promptTokens": 38,
+      "thinkingTokens": 2041,
+      "stop": "limit",
+      "peakRssMb": 1271.57421875,
+      "killed": false
+    },
+    {
+      "prompt": "bicycle",
+      "chars": 4796,
+      "tokenLimit": 3200,
+      "unique5": 0.9871134020618557,
+      "tokensPerSecond": 7.1145655216679,
+      "seconds": 452.891,
+      "promptTokens": 36,
+      "thinkingTokens": 2042,
+      "stop": "limit",
+      "peakRssMb": 1271.72265625,
+      "killed": false
+    }
+  ],
+  "newExits": 0,
+  "pass": false,
+  "device": {
+    "kind": "phone",
+    "slug": "galaxy-s25-ultra-sm8750",
+    "ramBytes": 11652825088
+  },
+  "app": {
+    "version": "0.1.0-mvp.11",
+    "commit": "ad653dacfac316911a38c6b6097c8b0a4866a55a",
+    "flavor": "e2e"
+  },
+  "date": "2026-12-18"
+}
