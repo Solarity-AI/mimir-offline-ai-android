@@ -416,6 +416,7 @@
       "censored": "Censored",
       "model": "{{count}} model",
       "models": "{{count}} models",
+      "downloaded": "{{count}} downloaded",
       "group": "{{tier}} · {{amount}} · for phones with {{ram}} GB memory",
       "fits": "fits",
       "tight": "tight",

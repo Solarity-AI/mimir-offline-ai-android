@@ -472,6 +472,13 @@ const Details = observer(
   },
 );
 
+const rememberedCategories = new Set<'uncensored' | 'censored'>();
+
+/** Cleared only when this module loads again, which is a new app start. */
+export function resetOpenCategories() {
+  rememberedCategories.clear();
+}
+
 export const ModelLibrary = observer(
   ({memory, children}: React.PropsWithChildren<{memory?: DownloadMemory}>) => {
     const c = useSimpleColors();
@@ -482,6 +489,7 @@ export const ModelLibrary = observer(
       descriptions,
     } = useContext(L10nContext).models;
     const [query, setQuery] = useState('');
+    const [generation, setGeneration] = useState(0);
     const term = query.trim().toLowerCase();
     const [repo, setRepo] = useState<HuggingFaceModel>();
     const installed = onPhone().map(m => localRow(m, descriptions, memory));
@@ -565,43 +573,91 @@ export const ModelLibrary = observer(
         {repo && !rows.length && (
           <Text style={[styles.meta, {color: c.muted}]}>{copy.noFiles}</Text>
         )}
-        {groups.map(({category, sections}) => (
-          <View key={category} style={sheet.group}>
-            <Text
-              accessibilityRole="header"
-              style={[styles.heading, {color: c.text}]}>
-              {copy[category]}
-            </Text>
-            {sections.map(({tier, rows: items}) => {
-              const count = items.length;
-              const amount = t(count === 1 ? copy.model : copy.models, {count});
-              return (
-                <View
-                  key={tier}
-                  testID={category + '-' + tier}
-                  style={sheet.group}>
+        {groups.map(({category, sections}) => {
+          const members = sections.flatMap(section => section.rows);
+          const downloaded = members.filter(row => row.model).length;
+          const open = term
+            ? members.length > 0
+            : rememberedCategories.has(category);
+          const total = t(members.length === 1 ? copy.model : copy.models, {
+            count: members.length,
+          });
+          const saved = t(copy.downloaded, {count: downloaded});
+          return (
+            <View
+              key={category}
+              style={[
+                sheet.category,
+                {backgroundColor: c.raised, borderColor: c.border},
+              ]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  copy[category] + ', ' + total + ', ' + saved
+                }
+                accessibilityState={{expanded: open}}
+                testID={'category-card-' + category}
+                onPress={() => {
+                  if (term) return;
+                  if (rememberedCategories.has(category))
+                    rememberedCategories.delete(category);
+                  else rememberedCategories.add(category);
+                  setGeneration(generation + 1);
+                }}
+                style={({pressed}) => [
+                  sheet.categorySummary,
+                  pressed && styles.pressed,
+                ]}>
+                <View style={styles.row}>
                   <Text
                     accessibilityRole="header"
-                    style={[sheet.title, {color: c.muted}]}>
-                    {t(copy.group, {
-                      tier: labels[tier],
-                      amount,
-                      ram: ram[tier],
-                    })}
+                    style={[styles.heading, styles.grow, {color: c.text}]}>
+                    {copy[category]}
                   </Text>
-                  {items.map(row => (
-                    <ModelCard
-                      key={row.id}
-                      row={row}
-                      free={free}
-                      firstDownload={!repo && !installed.length}
-                    />
-                  ))}
+                  <Icon
+                    name={open ? 'chevron-up' : 'chevron-down'}
+                    size={22}
+                    color={c.muted}
+                    accessible={false}
+                  />
                 </View>
-              );
-            })}
-          </View>
-        ))}
+                <Text style={[styles.meta, {color: c.muted}]}>{total}</Text>
+                <Text style={[styles.meta, {color: c.muted}]}>{saved}</Text>
+              </Pressable>
+              {open &&
+                sections.map(({tier, rows: items}) => {
+                  const count = items.length;
+                  const amount = t(count === 1 ? copy.model : copy.models, {
+                    count,
+                  });
+                  return (
+                    <View
+                      key={tier}
+                      testID={category + '-' + tier}
+                      style={sheet.group}>
+                      <Text
+                        accessibilityRole="header"
+                        style={[sheet.title, {color: c.muted}]}>
+                        {t(copy.group, {
+                          tier: labels[tier],
+                          amount,
+                          ram: ram[tier],
+                        })}
+                      </Text>
+                      {items.map(row => (
+                        <ModelCard
+                          key={row.id}
+                          row={row}
+                          free={free}
+                          firstDownload={!repo && !installed.length}
+                        />
+                      ))}
+                    </View>
+                  );
+                })}
+            </View>
+          );
+        })}
         <Folder copiedFiles />
       </Page>
     );
@@ -609,6 +665,18 @@ export const ModelLibrary = observer(
 );
 
 const sheet = StyleSheet.create({
+  category: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 8,
+    gap: 12,
+  },
+  categorySummary: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
   group: {gap: 12},
   title: {fontSize: 15, fontWeight: '600', lineHeight: 22},
   card: {
