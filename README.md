@@ -32,7 +32,7 @@ Upstream's own README, unchanged, is in [docs/UPSTREAM_README.md](docs/UPSTREAM_
 
 Download the APK from [Releases](https://github.com/Solarity-AI/mimir-offline-ai-android/releases) and open it on an arm64 Android phone (Android 7 or newer).
 
-Pre-releases are test builds. Update an existing Mimir installation in place to keep its chats and models.
+Pre-releases are test builds. Update an existing Mimir installation in place to keep its chats and models. The maintainers' test devices install each new release automatically within 5 minutes of publication, so keep the asset names `mimir-<tag>-arm64.apk` and `.sha256` and 1 pre-release label family (`mvp.N`); releases are cut at most once a day (#291).
 
 Open Mimir and choose a model. Check the download size and free storage before starting. Mimir reserves an extra 5% of the remaining download plus 500 MiB. Tap a suggested message or type your own once the model is ready. Use **Models** to download or switch models.
 
