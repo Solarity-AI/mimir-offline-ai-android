@@ -78,6 +78,18 @@ function rejectUnsupported(body: Json) {
   if (isPresent(body.tool_choice) && body.tool_choice !== 'none') {
     unsupported('tool_choice');
   }
+  // The legacy form of tools: dropping it would look like a model that chose
+  // not to call a function.
+  if (
+    Array.isArray(body.functions)
+      ? body.functions.length > 0
+      : isPresent(body.functions)
+  ) {
+    unsupported('functions');
+  }
+  if (isPresent(body.function_call) && body.function_call !== 'none') {
+    unsupported('function_call');
+  }
   if (isPresent(body.n) && body.n !== 1) {
     unsupported('n');
   }
