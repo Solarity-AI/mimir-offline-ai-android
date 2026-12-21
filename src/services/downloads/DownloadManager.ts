@@ -647,6 +647,9 @@ export class DownloadManager {
       }
 
       console.error(`${TAG}: Download failed for ID: ${model.id}:`, error);
+      // A failed transfer (a non-200 status, a network error mid-way) must not
+      // leave its partial file behind, like the "not the model" path and Cancel.
+      await RNFS.unlink(destinationPath).catch(() => {});
       runInAction(() => {
         const job = this.downloadJobs.get(model.id);
         if (job) {
