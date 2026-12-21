@@ -701,7 +701,12 @@ describe('load memory check', () => {
       const large = big({id: 'm-large', name: 'large', size: 4.62 * GB});
       try {
         await withParams(
-          {n_ctx: 4096, use_mmap: 'true', no_extra_bufts: true, n_gpu_layers: 0},
+          {
+            n_ctx: 4096,
+            use_mmap: 'true',
+            no_extra_bufts: true,
+            n_gpu_layers: 0,
+          },
           async () => {
             runInAction(() => {
               modelStore.models = [medium, large];
