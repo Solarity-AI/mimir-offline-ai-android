@@ -20,6 +20,7 @@ import {
 import {
   SUMMARY_REQUEST_OVERHEAD_TOKENS,
   cleanSummary,
+  cutLineToFit,
   fitTranscript,
   summaryBlock,
   transcriptLine,
@@ -230,7 +231,18 @@ async function summarizeDropped(
     policy.summaryMaxTokens -
     SUMMARY_REQUEST_OVERHEAD_TOKENS -
     previousSummaryTokens;
-  const transcript = fitTranscript(lines, lineTokens, budget);
+  let transcript = fitTranscript(lines, lineTokens, budget);
+  if (!transcript) {
+    // Nothing fit because the newest dropped line alone is over the budget:
+    // keep its start instead of losing the whole summary.
+    let newest = lines.length - 1;
+    while (newest >= 0 && !lines[newest]) {
+      newest--;
+    }
+    if (newest >= 0 && budget > 0) {
+      transcript = await cutLineToFit(lines[newest], budget, counter);
+    }
+  }
   if (!transcript) {
     return '';
   }

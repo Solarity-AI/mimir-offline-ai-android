@@ -5,6 +5,7 @@
 
 import type {ChatMessage} from '../../utils/types';
 import {removeThinkingParts} from '../../utils/chat';
+import type {TokenCounter} from './tokens';
 
 /** Heading of the summary block added to the system prompt. */
 export const SUMMARY_HEADING =
@@ -76,6 +77,34 @@ export function fitTranscript(
     kept.unshift(lines[i]);
   }
   return kept.join('\n');
+}
+
+/**
+ * The start of `line`, cut so it costs at most `budget` tokens (plus 1 for its
+ * newline, like `fitTranscript`'s costs), or '' when not even a few characters
+ * fit. Used when the newest dropped line alone exceeds the budget (a long tool
+ * result at a small context): its start beats an empty summary.
+ */
+export async function cutLineToFit(
+  line: string,
+  budget: number,
+  counter: TokenCounter,
+): Promise<string> {
+  const chars = Array.from(line);
+  let length = chars.length;
+  let text = line;
+  let cost = (await counter.countText(text)) + 1;
+  while (cost > budget) {
+    // Shrink in proportion to the overrun, with a margin: the length strictly
+    // falls, so this ends.
+    length = Math.floor(((length * budget) / cost) * 0.9);
+    if (length < 1) {
+      return '';
+    }
+    text = `${chars.slice(0, length).join('')} …`;
+    cost = (await counter.countText(text)) + 1;
+  }
+  return text;
 }
 
 /** The messages that ask the model for the summary. */
