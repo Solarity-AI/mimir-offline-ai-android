@@ -18,21 +18,32 @@ const read = name => fs.readFileSync(path.join(WORKFLOWS, name), 'utf8');
 describe('release workflow', () => {
   const release = read('release.yml');
 
-  it('runs only from main, in the release environment, on the release runner', () => {
+  // #291: the release job runs on a GitHub-hosted runner, a fresh single-use
+  // VM per job, so the nightly release needs nobody to register a runner.
+  it('runs only from main, in the release environment, on a fresh hosted runner', () => {
     expect(release).toMatch(/^\s+if: github\.ref == 'refs\/heads\/main'$/m);
     expect(release).toMatch(/^\s+environment: release$/m);
-    expect(release).toMatch(
-      new RegExp(`^\\s+runs-on: \\[self-hosted, ${RELEASE_LABEL}\\]$`, 'm'),
-    );
+    expect(release).toMatch(/^\s+runs-on: ubuntu-latest$/m);
   });
 
-  it('can only be started by hand', () => {
+  it('starts only by hand or from the nightly release workflow', () => {
     const on = release.slice(
       release.indexOf('\non:'),
       release.indexOf('\npermissions:'),
     );
     expect(on).toMatch(/workflow_dispatch:/);
+    expect(on).toMatch(/workflow_call:/);
     expect(on).not.toMatch(/pull_request|push:|schedule:|workflow_run:/);
+    const callers = workflowFiles().filter(n =>
+      read(n).includes('uses: ./.github/workflows/release.yml'),
+    );
+    expect(callers).toEqual(['nightly-release.yml']);
+  });
+
+  it('runs lint, typecheck and unit tests before the key is written', () => {
+    const checks = release.indexOf('yarn lint && yarn typecheck && yarn test');
+    expect(checks).toBeGreaterThan(-1);
+    expect(checks).toBeLessThan(release.indexOf('base64 --decode'));
   });
 
   it('writes the key private and removes it afterwards', () => {
