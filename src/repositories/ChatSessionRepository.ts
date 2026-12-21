@@ -45,6 +45,9 @@ const setRecordId = (record: any, id: string) => {
   record.id = id;
 };
 
+// Global setting written in the JSON migration's own transaction.
+const JSON_MIGRATION_MARKER_KEY = 'jsonMigrationComplete';
+
 class ChatSessionRepository {
   // Check if we need to migrate from JSON files
   async checkAndMigrateFromJSON(): Promise<boolean> {
@@ -55,6 +58,19 @@ class ChatSessionRepository {
 
       if (migrationComplete) {
         console.log('Database migration already completed');
+        return false;
+      }
+
+      // The flag file is written after the transaction and can fail (disk
+      // full). The marker written inside the transaction is the real record:
+      // seeing it means the chats are already in the database.
+      const marker = await database.collections
+        .get('global_settings')
+        .query(Q.where('key', JSON_MIGRATION_MARKER_KEY))
+        .fetch();
+      if (marker.length > 0) {
+        await RNFS.writeFile(migrationFlagPath, 'true');
+        console.log('Database migration already completed (marker)');
         return false;
       }
 
@@ -176,6 +192,15 @@ class ChatSessionRepository {
               record.value = JSON.stringify(migratedGlobalSettings);
             });
         }
+
+        // Committed with the chats, so a failed flag file write below cannot
+        // make the next launch import every chat again.
+        await database.collections
+          .get('global_settings')
+          .create((record: any) => {
+            record.key = JSON_MIGRATION_MARKER_KEY;
+            record.value = 'true';
+          });
       });
 
       // Mark migration as complete
