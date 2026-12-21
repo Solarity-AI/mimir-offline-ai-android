@@ -24,6 +24,7 @@ import {
   isVisionRepo,
   evaluatePreDownloadFit,
   getModelFileTotalSize,
+  estimateModelFileSize,
   PreDownloadFitAssessment,
 } from '../../../../../utils';
 import {
@@ -176,8 +177,17 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
       [convertedModel, modelStore.models],
     );
 
+    // A split with a part of unknown size: `convertedModel.size` is only the
+    // known parts, which would hide a low-memory warning. Check an estimate.
+    const memoryCheckModel = useMemo(() => {
+      const size = estimateModelFileSize(modelFile) ?? convertedModel.size;
+      return size === convertedModel.size
+        ? convertedModel
+        : {...convertedModel, size};
+    }, [convertedModel, modelFile]);
+
     const {shortMemoryWarning, multimodalWarning} = useMemoryCheck(
-      convertedModel,
+      memoryCheckModel,
       projectionModelForCheck,
     );
 

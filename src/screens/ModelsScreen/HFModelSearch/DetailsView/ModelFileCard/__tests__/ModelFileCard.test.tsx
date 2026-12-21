@@ -20,6 +20,7 @@ import {ModelFileCard} from '../ModelFileCard';
 import {downloadManager} from '../../../../../../services/downloads';
 
 import {modelStore} from '../../../../../../store';
+import {useMemoryCheck} from '../../../../../../hooks/useMemoryCheck';
 
 const render = (ui: React.ReactElement, options: any = {}) =>
   baseRender(ui, {withBottomSheetProvider: true, ...options});
@@ -197,6 +198,27 @@ describe('ModelFileCard', () => {
       'Are you sure you want to delete this downloaded model?',
       expect.any(Array),
     );
+  });
+
+  it('checks memory with an estimate while a split part size is unknown (#295)', () => {
+    const GB = 1024 ** 3;
+    const splitFile = {
+      rfilename: 'Model-Q4_K_M-00001-of-00003.gguf',
+      oid: 'split-unknown-oid',
+      canFitInStorage: true,
+      splitParts: [
+        {rfilename: 'Model-Q4_K_M-00001-of-00003.gguf', size: 10 * GB},
+        {rfilename: 'Model-Q4_K_M-00002-of-00003.gguf'},
+        {rfilename: 'Model-Q4_K_M-00003-of-00003.gguf', size: 4 * GB},
+      ],
+    };
+
+    render(<ModelFileCard modelFile={splitFile} hfModel={mockHFModel1} />);
+
+    const calls = (useMemoryCheck as jest.Mock).mock.calls;
+    const checked = calls[calls.length - 1][0];
+    // Known parts alone are 14 GB; the missing part counts as 10 GB.
+    expect(checked.size).toBe(24 * GB);
   });
 
   it('blocks 1-tap download and displays Will not fit when a split model exceeds phone memory', async () => {
