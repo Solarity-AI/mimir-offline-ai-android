@@ -154,19 +154,6 @@ function toWireToolCall(
  * malformed. Synthesize an "aborted" sentinel response for every
  * unmatched call so the invariant holds on reload.
  */
-/**
- * True when a step has something the model wrote that it must see on the next
- * request: visible text or a tool call. A step stopped before its first token
- * (or holding only thinking) has neither and would be sent as an empty
- * assistant message.
- */
-function hasModelVisibleContent(step: AgentStep): boolean {
-  if (step.toolCalls && step.toolCalls.length > 0) {
-    return true;
-  }
-  return removeThinkingParts(step.content ?? '').trim() !== '';
-}
-
 function stepToApiMessages(step: AgentStep): ChatMessage[] {
   const assistantMsg: ChatMessage = {
     role: 'assistant',
@@ -216,15 +203,12 @@ export function convertToChatMessages(
         return false;
       }
       if (message.type === 'assistant_turn') {
-        // Include any AssistantTurn with a step the model must see again.
-        // A step with only tool_calls (empty content) counts — the model
-        // still needs those plus their tool responses on the next iteration
-        // so tool_call_id back-refs resolve. A Stop before the first token
-        // leaves an empty step: it said nothing, so it is left out, matching
-        // localHistory's `messageFor`.
-        return ((message as MessageType.AssistantTurn).steps ?? []).some(
-          hasModelVisibleContent,
-        );
+        // Include any AssistantTurn whose steps array is non-empty.
+        // Filter rule preserves turns where a step has only tool_calls
+        // (empty content) — the model still needs to see those plus
+        // their tool responses on the next iteration so tool_call_id
+        // back-refs resolve.
+        return ((message as MessageType.AssistantTurn).steps ?? []).length > 0;
       }
       if (message.type === 'text') {
         const text = (message as MessageType.Text).text;
@@ -238,9 +222,7 @@ export function convertToChatMessages(
         // Each step → assistant message (+ tool messages). All steps for
         // one turn are emitted as one inner group so the OUTER reverse
         // keeps them adjacent in chronological order.
-        return (turn.steps ?? [])
-          .filter(hasModelVisibleContent)
-          .flatMap(stepToApiMessages);
+        return (turn.steps ?? []).flatMap(stepToApiMessages);
       }
 
       const textMessage = message as MessageType.Text;

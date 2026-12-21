@@ -302,39 +302,6 @@ describe('convertToChatMessages — AssistantTurn', () => {
     expect(result).toEqual([{role: 'assistant', content: 'Hi there!'}]);
   });
 
-  it('leaves out a turn stopped before its first token (#295)', () => {
-    // Stop pressed after the step started but before any token: 1 empty step.
-    const result = convertToChatMessages(
-      [
-        makeUserText('next question', 'u2'),
-        makeAssistantTurn([{content: ''}], 't1'),
-        makeUserText('first question', 'u1'),
-      ],
-      true,
-    );
-    expect(result).toEqual([
-      {role: 'user', content: 'first question'},
-      {role: 'user', content: 'next question'},
-    ]);
-  });
-
-  it('drops empty and thinking-only steps but keeps tool-call steps (#295)', () => {
-    const call = {id: 'c1', function: {name: 'x', arguments: '{}'}};
-    const result = convertToChatMessages(
-      [
-        makeAssistantTurn([
-          {content: '  '},
-          {content: '<think>plan</think>', reasoningContent: 'plan'},
-          {content: '', toolCalls: [call]},
-          {content: ''},
-        ]),
-      ],
-      true,
-    );
-    expect(result.map(m => m.role)).toEqual(['assistant', 'tool']);
-    expect((result[0] as any).tool_calls).toHaveLength(1);
-  });
-
   it('#2 [preamble+toolCall, followup] → assistant(content, tool_calls) + tool + assistant(content) — three API messages', () => {
     const turn = makeAssistantTurn([
       {
