@@ -61,6 +61,15 @@ const customRender = (ui: React.ReactElement, options: any = {}) =>
 const glyphStroke = (glyphWrapper: any): string =>
   glyphWrapper.props.children.props.stroke;
 
+/**
+ * The text a rendered node shows, read from the rendered tree. Compare this,
+ * never `props.children`: those are React elements, and deep equality over
+ * them walks their owner fiber into React Navigation's default context, whose
+ * getters throw "Couldn't find a navigation context" (#165).
+ */
+const shownText = (node: any): string =>
+  typeof node === 'string' ? node : node.children.map(shownText).join('');
+
 describe('ModelCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -1171,7 +1180,7 @@ describe('ModelCard', () => {
         const before = [
           glyphStroke(getByTestId(headerGlyph)),
           getByTestId(visionCell).props.accessibilityLabel,
-          getByTestId(contextCell).props.children,
+          shownText(getByTestId(contextCell)),
         ];
 
         act(() => {
@@ -1185,7 +1194,7 @@ describe('ModelCard', () => {
         expect([
           glyphStroke(getByTestId(headerGlyph)),
           getByTestId(visionCell).props.accessibilityLabel,
-          getByTestId(contextCell).props.children,
+          shownText(getByTestId(contextCell)),
         ]).toEqual(before);
         expect(
           queryByText(l10n.en.models.modelCard.labels.visionSupported),
