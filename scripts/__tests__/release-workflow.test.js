@@ -147,7 +147,10 @@ describe('release workflow', () => {
         .split('\n')
         .filter(line => /^\s+(- )?uses: /.test(line))
         .filter(
-          line => !/uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40}(\s|$)/.test(line),
+          line =>
+            // A workflow in this repository (./.github/...) needs no pin.
+            !/uses: \.\/\.github\//.test(line) &&
+            !/uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40}(\s|$)/.test(line),
         );
       expect({name, unpinned}).toEqual({name, unpinned: []});
     }

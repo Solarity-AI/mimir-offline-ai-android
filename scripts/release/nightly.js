@@ -29,7 +29,10 @@ function dallasParts(date) {
     hourCycle: 'h23',
   }).formatToParts(date);
   const get = type => parts.find(p => p.type === type).value;
-  return {day: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour'))};
+  return {
+    day: `${get('year')}-${get('month')}-${get('day')}`,
+    hour: Number(get('hour')),
+  };
 }
 
 /** The next tag in the repo's scheme: v0.1.0-mvp.14 -> v0.1.0-mvp.15. */
@@ -55,16 +58,28 @@ function versionFor(tag) {
  * @param {string[]} s.releaseTimes    created_at of recent releases (ISO)
  * @param {boolean} s.manual           started by hand (skips the hour gate)
  */
-function decide({now, lastTag, commitsSinceLast, releaseTimes, manual = false}) {
+function decide({
+  now,
+  lastTag,
+  commitsSinceLast,
+  releaseTimes,
+  manual = false,
+}) {
   const {day, hour} = dallasParts(now);
   // 2 UTC crons (05:00 and 06:00) cover 00:00 Dallas in summer and winter
   // time; the one that lands on 23:00 Dallas skips. Late starts up to 02:59
   // still count as tonight's run.
   if (!manual && hour > 2) {
-    return {release: false, reason: `Dallas hour is ${hour}, not the 00:00 window`};
+    return {
+      release: false,
+      reason: `Dallas hour is ${hour}, not the 00:00 window`,
+    };
   }
   if (releaseTimes.some(t => dallasParts(new Date(t)).day === day)) {
-    return {release: false, reason: `a release already exists for Dallas day ${day}`};
+    return {
+      release: false,
+      reason: `a release already exists for Dallas day ${day}`,
+    };
   }
   if (commitsSinceLast < 1) {
     return {release: false, reason: `main has no commits since ${lastTag}`};
@@ -95,14 +110,20 @@ function buildNotes(tag, prs) {
   const groups = {New: [], Fixed: [], Changed: []};
   for (const pr of prs) {
     const hit = GROUPS.find(([, re]) => re.test(pr.title));
-    groups[hit ? hit[0] : 'Changed'].push(`- ${plainTitle(pr.title)} (#${pr.number})`);
+    groups[hit ? hit[0] : 'Changed'].push(
+      `- ${plainTitle(pr.title)} (#${pr.number})`,
+    );
   }
   const lines = [`# Mimir · Offline AI ${tag}`, ''];
   for (const [name, items] of Object.entries(groups)) {
     if (items.length) lines.push(`## ${name}`, '', ...items, '');
   }
-  if (!prs.length) lines.push('Maintenance build with no merged pull requests.', '');
-  lines.push('Install this update over your current preview to keep your chats and downloads.', '');
+  if (!prs.length)
+    lines.push('Maintenance build with no merged pull requests.', '');
+  lines.push(
+    'Install this update over your current preview to keep your chats and downloads.',
+    '',
+  );
   return lines.join('\n');
 }
 
@@ -112,15 +133,27 @@ const sh = (cmd, args) => execFileSync(cmd, args, {encoding: 'utf8'}).trim();
 const repo = () => process.env.GITHUB_REPOSITORY;
 
 function releases() {
-  const out = sh('gh', ['api', `repos/${repo()}/releases?per_page=30`, '--jq', '[.[] | {tag: .tag_name, created: .created_at}]']);
+  const out = sh('gh', [
+    'api',
+    `repos/${repo()}/releases?per_page=30`,
+    '--jq',
+    '[.[] | {tag: .tag_name, created: .created_at}]',
+  ]);
   return JSON.parse(out).filter(r => TAG_RE.test(r.tag));
 }
 
 function mergedPrs(fromTag, toSha) {
-  const shas = sh('git', ['log', '--format=%H', `${fromTag}..${toSha}`]).split('\n').filter(Boolean);
+  const shas = sh('git', ['log', '--format=%H', `${fromTag}..${toSha}`])
+    .split('\n')
+    .filter(Boolean);
   const seen = new Map();
   for (const sha of shas) {
-    const out = sh('gh', ['api', `repos/${repo()}/commits/${sha}/pulls`, '--jq', '[.[] | select(.merged_at) | {number, title}]']);
+    const out = sh('gh', [
+      'api',
+      `repos/${repo()}/commits/${sha}/pulls`,
+      '--jq',
+      '[.[] | select(.merged_at) | {number, title}]',
+    ]);
     for (const pr of JSON.parse(out)) seen.set(pr.number, pr);
   }
   return [...seen.values()].sort((a, b) => a.number - b.number);
@@ -132,7 +165,9 @@ function main(argv) {
     const list = releases();
     if (!list.length) throw new Error('no earlier release tag found');
     const lastTag = list[0].tag;
-    const commitsSinceLast = Number(sh('git', ['rev-list', '--count', `${lastTag}..HEAD`]));
+    const commitsSinceLast = Number(
+      sh('git', ['rev-list', '--count', `${lastTag}..HEAD`]),
+    );
     const result = decide({
       now: new Date(),
       lastTag,
@@ -146,7 +181,10 @@ function main(argv) {
     console.log(`reason=${result.reason}`);
   } else if (cmd === 'notes') {
     const [fromTag, toSha, outFile] = rest;
-    fs.writeFileSync(outFile, buildNotes(rest[3] || 'release', mergedPrs(fromTag, toSha)));
+    fs.writeFileSync(
+      outFile,
+      buildNotes(rest[3] || 'release', mergedPrs(fromTag, toSha)),
+    );
   } else if (cmd === 'version') {
     const v = versionFor(rest[0]);
     console.log(`code=${v.code}`);
@@ -160,4 +198,11 @@ if (require.main === module) {
   main(process.argv.slice(2));
 }
 
-module.exports = {dallasParts, nextTag, versionFor, decide, plainTitle, buildNotes};
+module.exports = {
+  dallasParts,
+  nextTag,
+  versionFor,
+  decide,
+  plainTitle,
+  buildNotes,
+};
