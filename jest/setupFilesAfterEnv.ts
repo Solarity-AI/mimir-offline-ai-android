@@ -7,7 +7,12 @@ import {configure} from '@testing-library/react-native';
 
 import {mockModelStore} from '../__mocks__/stores/modelStore';
 
+import {reactElementEquality} from './reactElementEquality';
+
 configure({asyncUtilTimeout: 5000});
+
+// React elements compare by what they render, never by their owner fiber.
+expect.addEqualityTesters([reactElementEquality]);
 
 beforeEach(() => {
   mockModelStore.resetGenerationSlot();
