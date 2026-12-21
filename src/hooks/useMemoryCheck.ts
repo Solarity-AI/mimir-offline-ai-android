@@ -35,6 +35,9 @@ export const useMemoryCheck = (
   const memoryInputs = memoryDeps(model as Model);
 
   useEffect(() => {
+    // A newer check (another model, or new inputs) owns the result: an older
+    // one that finishes later must not overwrite it.
+    let current = true;
     const checkMemory = async () => {
       // Reset warnings first
       setMemoryWarning('');
@@ -49,6 +52,9 @@ export const useMemoryCheck = (
           }),
           'badge',
         );
+        if (!current) {
+          return;
+        }
         if (memory.kind === 'unavailable') {
           console.error('Memory check failed:', memory.error);
           return;
@@ -75,11 +81,14 @@ export const useMemoryCheck = (
           'supportsMultimodal' in model && model.supportsMultimodal;
         if (isMultimodal) {
           const isCapable = await isHighEndDevice();
-          if (!isCapable) {
+          if (current && !isCapable) {
             setMultimodalWarning(l10n.memory.multimodalWarning);
           }
         }
       } catch (error) {
+        if (!current) {
+          return;
+        }
         // Clear all warnings when there's an error
         setMemoryWarning('');
         setShortMemoryWarning('');
@@ -90,6 +99,9 @@ export const useMemoryCheck = (
     };
 
     checkMemory();
+    return () => {
+      current = false;
+    };
   }, [
     model,
     projectionModel,

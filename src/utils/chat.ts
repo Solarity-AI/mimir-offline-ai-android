@@ -196,6 +196,12 @@ export function convertToChatMessages(
 ): ChatMessage[] {
   const groups: ChatMessage[][] = messages
     .filter(message => {
+      // App notices (completion failed, model not loaded, conversation
+      // reset) are shown in the chat but are not turns the model wrote,
+      // matching localHistory's `messageFor`.
+      if (message.metadata?.system) {
+        return false;
+      }
       if (message.type === 'assistant_turn') {
         // Include any AssistantTurn whose steps array is non-empty.
         // Filter rule preserves turns where a step has only tool_calls

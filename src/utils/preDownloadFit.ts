@@ -20,7 +20,7 @@ import {
   freeMemoryAtSettings,
   planLoad,
 } from './memoryEstimator';
-import {getModelFileTotalSize} from './hf';
+import {getModelFileTotalSize, isModelFileSizeComplete} from './hf';
 import {
   getVisionModelSizeBreakdown,
   isProjectionModel,
@@ -189,7 +189,11 @@ export function evaluatePreDownloadFit(
   hfModel: Pick<HuggingFaceModel, 'siblings' | 'specs'>,
   options: PreDownloadFitOptions = {},
 ): PreDownloadFitAssessment {
-  const weightsBytes = getModelFileTotalSize(modelFile) ?? 0;
+  // A split with a part of unknown size has no real total yet: judging the
+  // known parts alone would call a model that is too big a fit.
+  const weightsBytes = isModelFileSizeComplete(modelFile)
+    ? (getModelFileTotalSize(modelFile) ?? 0)
+    : 0;
   const includeVision = options.includeVisionProjector ?? true;
 
   let mmprojBytes = 0;
