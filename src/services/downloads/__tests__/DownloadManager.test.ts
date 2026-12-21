@@ -310,6 +310,104 @@ describe('DownloadManager', () => {
     expect(downloadManager.isDownloading('model-1')).toBe(false);
   });
 
+  describe('cancel while the download is still starting', () => {
+    it('stops the native download that the start was waiting on', async () => {
+      let nativeStarted: (response: {downloadId: string}) => void = () => {};
+      NativeModules.DownloadModule.startDownload.mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            nativeStarted = resolve;
+          }),
+      );
+      const callbacks = {onStart: jest.fn(), onError: jest.fn()};
+      downloadManager.setCallbacks(callbacks);
+
+      const started = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      expect(downloadManager.isDownloading('model-1')).toBe(true);
+
+      await downloadManager.cancelDownload('model-1');
+      nativeStarted({downloadId: 'download-start'});
+
+      await expect(started).rejects.toBeInstanceOf(DownloadCancelledError);
+      expect(NativeModules.DownloadModule.cancelDownload).toHaveBeenCalledWith(
+        'download-start',
+      );
+      expect(downloadManager.isDownloading('model-1')).toBe(false);
+      expect(callbacks.onStart).not.toHaveBeenCalled();
+      expect(callbacks.onError).not.toHaveBeenCalled();
+    });
+
+    it('never starts the native download when cancelled during the permission prompt', async () => {
+      let grantPermission: () => void = () => {};
+      (ensureNotificationPermission as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise<void>(resolve => {
+            grantPermission = resolve;
+          }),
+      );
+
+      const started = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      await downloadManager.cancelDownload('model-1');
+      grantPermission();
+
+      await expect(started).rejects.toBeInstanceOf(DownloadCancelledError);
+      expect(NativeModules.DownloadModule.startDownload).not.toHaveBeenCalled();
+      expect(downloadManager.isDownloading('model-1')).toBe(false);
+    });
+
+    it('never starts the native download when cancelled during the space check', async () => {
+      let answerSpace: (enough: boolean) => void = () => {};
+      jest.spyOn(utils, 'hasEnoughSpace').mockImplementationOnce(
+        () =>
+          new Promise<boolean>(resolve => {
+            answerSpace = resolve;
+          }),
+      );
+
+      const started = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+      );
+      await downloadManager.cancelDownload('model-1');
+      answerSpace(true);
+
+      await expect(started).rejects.toBeInstanceOf(DownloadCancelledError);
+      expect(NativeModules.DownloadModule.startDownload).not.toHaveBeenCalled();
+      expect(downloadManager.isDownloading('model-1')).toBe(false);
+    });
+
+    it('lets a later download of the same model start normally', async () => {
+      let answerSpace: (enough: boolean) => void = () => {};
+      jest.spyOn(utils, 'hasEnoughSpace').mockImplementationOnce(
+        () =>
+          new Promise<boolean>(resolve => {
+            answerSpace = resolve;
+          }),
+      );
+      const first = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+      );
+      await downloadManager.cancelDownload('model-1');
+      answerSpace(true);
+      await expect(first).rejects.toBeInstanceOf(DownloadCancelledError);
+
+      NativeModules.DownloadModule.startDownload.mockResolvedValue({
+        downloadId: 'download-again',
+      });
+      await downloadManager.startDownload(basicModel, '/path/to/model.bin');
+      expect(downloadManager.isDownloading('model-1')).toBe(true);
+    });
+  });
+
   it('cancels a download', async () => {
     // Setup a download first
     NativeModules.DownloadModule.startDownload.mockResolvedValue({
