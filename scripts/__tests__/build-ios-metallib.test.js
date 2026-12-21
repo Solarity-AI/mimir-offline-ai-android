@@ -3,6 +3,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const {resolveBash} = require('../lib/bash');
+
+const BASH = resolveBash();
+
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'build-ios-metallib.sh');
 const GGML_SRC = path.join(
@@ -116,7 +120,7 @@ function run({
   args = [GGML_SRC, ...kernelSet],
   env = {},
 } = {}) {
-  const result = spawnSync('bash', [SCRIPT, ...args], {
+  const result = spawnSync(BASH, [SCRIPT, ...args], {
     encoding: 'utf-8',
     env: {
       ...process.env,

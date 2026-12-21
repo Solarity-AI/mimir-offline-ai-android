@@ -3,6 +3,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const {resolveBash} = require('../lib/bash');
+
+const BASH = resolveBash();
+
 const SCRIPT = path.join(__dirname, '..', 'verify-ios-symbol-overlap.sh');
 
 const fixtures = [];
@@ -492,7 +496,7 @@ function run(aSymbols, bSymbols, {env = {}, args, selfTest = false} = {}) {
     ),
   );
   const result = spawnSync(
-    'bash',
+    BASH,
     [SCRIPT, ...(args || [...(selfTest ? ['--self-test'] : []), a, b])],
     {
       encoding: 'utf-8',

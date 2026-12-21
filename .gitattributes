@@ -1,1 +1,4 @@
 *.sh text eol=lf
+# Test fixtures are compared byte for byte (the Phonon manifest by SHA-256),
+# so a Windows CRLF checkout must not rewrite them (#288).
+**/__tests__/fixtures/** -text

@@ -8,6 +8,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+const {resolveBash} = require('../../lib/bash');
+
+const BASH = resolveBash();
+
 const REPO = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(REPO, 'scripts/s25/run-gates.sh');
 const FIXTURES_FILE = path.join(REPO, 'e2e/fixtures/s25-models.json');
@@ -56,7 +60,7 @@ function run(
     S25_DL_START_TIMEOUT_S: '5',
     ...opts.env,
   };
-  const res = spawnSync('bash', [SCRIPT, ...args], {
+  const res = spawnSync(BASH, [SCRIPT, ...args], {
     cwd: REPO,
     env,
     encoding: 'utf8',
