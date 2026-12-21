@@ -673,6 +673,68 @@ describe('load memory check', () => {
       expect(modelStore.context).toBeUndefined();
     });
 
+    it('keeps a memory-mapped model loaded when the next one cannot fit (#119)', async () => {
+      // Clean mmap weights sit in page cache that available memory already
+      // counts, so releasing them frees nothing: the refusal must come before
+      // the working model is released, not after.
+      requirement.mockImplementation((m: Model) => m.size * 1.1);
+      answerAlert(1);
+      const originalOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+      const memory = (availableBytes: number) => ({
+        totalBytes: 11.65 * GB,
+        availableBytes,
+        memAvailableBytes: availableBytes,
+        lowMemThresholdBytes: 256 * 1024 * 1024,
+        lowMemory: false,
+        processRssBytes: 200 * 1024 * 1024,
+      });
+      const release = jest.fn().mockResolvedValue(undefined);
+      (initLlama as jest.Mock).mockResolvedValue({
+        release,
+        isMultimodalEnabled: jest.fn().mockResolvedValue(false),
+      });
+      const medium = big({id: 'm-medium', name: 'medium', size: 4.48 * GB});
+      const large = big({id: 'm-large', name: 'large', size: 4.62 * GB});
+      try {
+        await withParams(
+          {n_ctx: 4096, use_mmap: 'true', no_extra_bufts: true, n_gpu_layers: 0},
+          async () => {
+            runInAction(() => {
+              modelStore.models = [medium, large];
+            });
+            (NativeHardwareInfo.getMemoryInfo as jest.Mock).mockResolvedValue(
+              memory(4 * GB),
+            );
+            await modelStore.initContext(medium);
+            expect(modelStore.activeModelId).toBe('m-medium');
+            (initLlama as jest.Mock).mockClear();
+
+            // Other apps grew: 2 GB is free, the medium weights still mapped.
+            (NativeHardwareInfo.getMemoryInfo as jest.Mock).mockResolvedValue(
+              memory(2 * GB),
+            );
+            await expect(modelStore.initContext(large)).rejects.toThrow(
+              /Model loading refused/,
+            );
+
+            expect(initLlama).not.toHaveBeenCalled();
+            expect(release).not.toHaveBeenCalled();
+            expect(modelStore.activeModelId).toBe('m-medium');
+            expect(modelStore.context).toBeDefined();
+          },
+        );
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          value: originalOS,
+          configurable: true,
+        });
+      }
+    });
+
     it('keeps the settings as they are when the load fits', async () => {
       requirement.mockReturnValue(GB);
 
