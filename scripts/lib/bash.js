@@ -19,7 +19,9 @@ const win = path.win32;
 function gitInstallRoot(gitExecPath) {
   // e.g. C:/Program Files/Git/mingw64/libexec/git-core -> C:/Program Files/Git
   const parts = win.normalize(gitExecPath.trim()).split(win.sep);
-  const idx = parts.findIndex(p => /^(mingw64|mingw32|clangarm64|usr)$/i.test(p));
+  const idx = parts.findIndex(p =>
+    /^(mingw64|mingw32|clangarm64|usr)$/i.test(p),
+  );
   const root = idx > 0 ? parts.slice(0, idx).join(win.sep) : '';
   return root ? root : null;
 }

@@ -100,9 +100,7 @@ describe('test files spawn the resolved Bash', () => {
     .map(dir => path.join(ROOT, dir))
     .filter(dir => fs.existsSync(dir))
     .flatMap(walk)
-    .filter(file =>
-    /[\\/]__tests__[\\/].*\.test\.[jt]sx?$/.test(file),
-  );
+    .filter(file => /[\\/]__tests__[\\/].*\.test\.[jt]sx?$/.test(file));
 
   it('finds the shell-script tests', () => {
     expect(testFiles.length).toBeGreaterThan(10);
@@ -120,43 +118,70 @@ describe('test files spawn the resolved Bash', () => {
   });
 });
 
+const checkAttr = (attr, files) =>
+  execFileSync('git', ['check-attr', '-z', attr, '--', ...files], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })
+    .split('\0')
+    .reduce((rows, part, i, parts) => {
+      if (i % 3 === 0 && part) {
+        rows.push({file: part, value: parts[i + 2]});
+      }
+      return rows;
+    }, []);
+
+describe('source files check out with LF on every OS', () => {
+  // ESLint (prettier/prettier) and the shell scripts expect LF; with
+  // core.autocrlf=true a Windows checkout otherwise gets CRLF.
+  it.each([
+    'scripts/lib/bash.js',
+    'src/services/tts/constants.ts',
+    'package.json',
+  ])('%s', file => {
+    expect(checkAttr('eol', [file])).toEqual([{file, value: 'lf'}]);
+    expect(fs.readFileSync(path.join(ROOT, file)).includes(13)).toBe(false);
+  });
+});
+
 describe('test fixtures keep their bytes on checkout', () => {
-  // Tests pin fixture bytes (the Phonon manifest by SHA-256), so a CRLF
-  // checkout must not rewrite them.
+  // Tests compare fixture bytes (the Phonon manifest by SHA-256, the router
+  // SSE captures with their CRLF), so no checkout may rewrite them.
   const fixtures = execFileSync(
     'git',
-    ['ls-files', '-z', '--', ':(glob)**/__tests__/fixtures/**'],
+    ['ls-files', '-z', '--', ':(glob)**/fixtures/**'],
     {cwd: ROOT, encoding: 'utf8'},
   )
     .split('\0')
     .filter(Boolean);
 
-  it('includes the pinned Phonon manifest', () => {
-    expect(fixtures).toContain(
-      'src/services/tts/engines/phonon/__tests__/fixtures/phonon-31m-en-coreml.manifest.tsv',
+  it('includes the pinned Phonon manifest and the CRLF SSE captures', () => {
+    expect(fixtures).toEqual(
+      expect.arrayContaining([
+        'src/services/tts/engines/phonon/__tests__/fixtures/phonon-31m-en-coreml.manifest.tsv',
+        'jest/fixtures/router-wire/sse-unauthorized-401.txt',
+      ]),
     );
   });
 
   it('turns line-ending conversion off for every fixture', () => {
-    const converted = execFileSync(
-      'git',
-      ['check-attr', '-z', 'text', '--', ...fixtures],
-      {cwd: ROOT, encoding: 'utf8'},
-    )
-      .split('\0')
-      .reduce((rows, part, i, parts) => {
-        if (i % 3 === 0 && part) {
-          rows.push({file: part, value: parts[i + 2]});
-        }
-        return rows;
-      }, [])
+    const converted = checkAttr('text', fixtures)
       .filter(row => row.value !== 'unset')
       .map(row => row.file);
     expect(converted).toEqual([]);
   });
 
-  it('keeps the Phonon manifest LF-only in the working tree', () => {
-    const manifest = fixtures.find(file => file.endsWith('.manifest.tsv'));
-    expect(fs.readFileSync(path.join(ROOT, manifest)).includes(13)).toBe(false);
+  it('keeps the Phonon manifest LF-only and the SSE captures CRLF', () => {
+    const read = file => fs.readFileSync(path.join(ROOT, file));
+    expect(
+      read(
+        'src/services/tts/engines/phonon/__tests__/fixtures/phonon-31m-en-coreml.manifest.tsv',
+      ).includes(13),
+    ).toBe(false);
+    expect(
+      read('jest/fixtures/router-wire/sse-unauthorized-401.txt').includes(
+        '\r\n',
+      ),
+    ).toBe(true);
   });
 });

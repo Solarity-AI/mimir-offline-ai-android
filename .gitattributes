@@ -1,4 +1,10 @@
+# Every OS checks out text files with LF, the line ending ESLint/Prettier and
+# the tests expect, so a Windows checkout gives the same result as Linux CI (#288).
+* text=auto eol=lf
 *.sh text eol=lf
-# Test fixtures are compared byte for byte (the Phonon manifest by SHA-256),
-# so a Windows CRLF checkout must not rewrite them (#288).
-**/__tests__/fixtures/** -text
+# Windows batch files keep their CRLF bytes.
+*.bat -text
+*.cmd -text
+# Test fixtures are compared byte for byte (the Phonon manifest by SHA-256,
+# the router SSE captures with their CRLF), so they get no conversion at all.
+**/fixtures/** -text
