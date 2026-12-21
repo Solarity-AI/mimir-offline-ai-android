@@ -49,26 +49,34 @@ export function parseSplitGGUFFilename(
   };
 }
 
+const knownPartSize = (part: ModelFile): number | undefined => {
+  const size = part.lfs?.size ?? part.size;
+  return typeof size === 'number' && size > 0 ? size : undefined;
+};
+
 /**
  * Computes the effective byte size of a ModelFile (summing all split parts when
- * present, preferring `lfs.size` over `size` for each part).
+ * present, preferring `lfs.size` over `size` for each part). When a part's size
+ * is unknown this is the sum of the known parts, a lower bound: use
+ * `isModelFileSizeComplete` before treating it as the real size.
  */
 export function getModelFileTotalSize(file: ModelFile): number | undefined {
   if (file.splitParts && file.splitParts.length > 0) {
-    let total = 0;
-    let hasAll = true;
-    for (const part of file.splitParts) {
-      const partSize = part.lfs?.size ?? part.size;
-      if (typeof partSize === 'number' && partSize > 0) {
-        total += partSize;
-      } else {
-        hasAll = false;
-      }
-    }
-    return hasAll && total > 0 ? total : total > 0 ? total : undefined;
+    const total = file.splitParts.reduce(
+      (sum, part) => sum + (knownPartSize(part) ?? 0),
+      0,
+    );
+    return total > 0 ? total : undefined;
   }
-  const single = file.lfs?.size ?? file.size;
-  return typeof single === 'number' && single > 0 ? single : undefined;
+  return knownPartSize(file);
+}
+
+/** True when every byte of the file (every split part) has a known size. */
+export function isModelFileSizeComplete(file: ModelFile): boolean {
+  if (file.splitParts && file.splitParts.length > 0) {
+    return file.splitParts.every(part => knownPartSize(part) !== undefined);
+  }
+  return knownPartSize(file) !== undefined;
 }
 
 /**
