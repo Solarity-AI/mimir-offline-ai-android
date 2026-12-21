@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const {resolveBash} = require('../lib/bash');
+const {bashPathList, resolveBash} = require('../lib/bash');
 
 const BASH = resolveBash();
 
@@ -63,7 +63,7 @@ function run(args, {otool = OTOOL_CLEAN, nm = NM_MARKED, env = {}} = {}) {
     encoding: 'utf-8',
     env: {
       ...process.env,
-      PATH: `${path.join(tmp, 'bin')}:${process.env.PATH}`,
+      PATH: bashPathList([path.join(tmp, 'bin'), process.env.PATH]),
       STUB_OTOOL_OUT: path.join(tmp, 'otool.out'),
       STUB_NM_OUT: path.join(tmp, 'nm.out'),
       ...env,

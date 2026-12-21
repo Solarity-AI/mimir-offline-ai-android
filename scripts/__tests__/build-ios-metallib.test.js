@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const {resolveBash} = require('../lib/bash');
+const {bashPathList, resolveBash} = require('../lib/bash');
 
 const BASH = resolveBash();
 
@@ -124,7 +124,7 @@ function run({
     encoding: 'utf-8',
     env: {
       ...process.env,
-      PATH: `${path.join(tmp, 'bin')}:${process.env.PATH}`,
+      PATH: bashPathList([path.join(tmp, 'bin'), process.env.PATH]),
       XCRUN_LOG: path.join(tmp, 'xcrun.log'),
       KERNELS_DIR: KERNELS,
       PLATFORM_NAME: platform,

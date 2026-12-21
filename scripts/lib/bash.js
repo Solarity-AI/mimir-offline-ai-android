@@ -73,4 +73,32 @@ function resolveBash({
   return found;
 }
 
-module.exports = {resolveBash, gitInstallRoot};
+/**
+ * A Windows path (C:\\x\\y) in the form Git Bash reads in PATH (/c/x/y).
+ * Other platforms and paths without a drive letter pass through.
+ */
+function toBashPath(p, platform = process.platform) {
+  if (platform !== 'win32') {
+    return p;
+  }
+  const drive = /^([A-Za-z]):[\\/]?(.*)$/.exec(p);
+  return drive
+    ? `/${drive[1].toLowerCase()}/${drive[2].replace(/\\/g, '/')}`
+    : p.replace(/\\/g, '/');
+}
+
+/**
+ * Joins PATH lists for a Bash child. On Windows a Windows-style list (`;`)
+ * joined with `:` is unreadable to Git Bash, so commands such as node are
+ * not found (#288); each entry is converted and the list joined with `:`.
+ */
+function bashPathList(lists, platform = process.platform) {
+  const sep = platform === 'win32' ? ';' : ':';
+  return lists
+    .flatMap(list => (list ? list.split(sep) : []))
+    .filter(Boolean)
+    .map(entry => toBashPath(entry, platform))
+    .join(':');
+}
+
+module.exports = {resolveBash, gitInstallRoot, toBashPath, bashPathList};

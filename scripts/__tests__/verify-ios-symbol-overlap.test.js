@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const {resolveBash} = require('../lib/bash');
+const {bashPathList, resolveBash} = require('../lib/bash');
 
 const BASH = resolveBash();
 
@@ -502,7 +502,7 @@ function run(aSymbols, bSymbols, {env = {}, args, selfTest = false} = {}) {
       encoding: 'utf-8',
       env: {
         ...process.env,
-        PATH: `${path.join(tmp, 'bin')}:${process.env.PATH}`,
+        PATH: bashPathList([path.join(tmp, 'bin'), process.env.PATH]),
         STUB_CXXFILT_MAP: path.join(tmp, 'cxxfilt.map'),
         ...env,
       },

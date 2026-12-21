@@ -11,7 +11,12 @@ const {execFileSync} = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const {resolveBash, gitInstallRoot} = require('../lib/bash');
+const {
+  bashPathList,
+  gitInstallRoot,
+  resolveBash,
+  toBashPath,
+} = require('../lib/bash');
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -95,6 +100,42 @@ describe('resolveBash', () => {
   });
 });
 
+describe('bashPathList', () => {
+  it('converts a Windows PATH so Git Bash can read it', () => {
+    expect(
+      bashPathList(
+        [
+          'C:\\tmp\\bin',
+          'C:\\Program Files\\nodejs;D:\\tools',
+          '/usr/bin:/bin',
+        ],
+        'win32',
+      ),
+    ).toBe('/c/tmp/bin:/c/Program Files/nodejs:/d/tools:/usr/bin:/bin');
+  });
+
+  it('joins POSIX lists unchanged and skips empty parts', () => {
+    expect(bashPathList(['', '/tmp/bin', '/usr/bin:/bin'], 'linux')).toBe(
+      '/tmp/bin:/usr/bin:/bin',
+    );
+    expect(toBashPath('C:\\x', 'linux')).toBe('C:\\x');
+  });
+
+  it('lets the resolved Bash find node through the converted PATH', () => {
+    const result = execFileSync(
+      resolveBash(),
+      ['-c', 'command -v node >/dev/null && echo found'],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: bashPathList([path.dirname(process.execPath), '/usr/bin:/bin']),
+        },
+      },
+    );
+    expect(result.trim()).toBe('found');
+  });
+});
+
 describe('test files spawn the resolved Bash', () => {
   const testFiles = ['scripts', 'src', '__tests__', 'jest']
     .map(dir => path.join(ROOT, dir))
@@ -109,6 +150,10 @@ describe('test files spawn the resolved Bash', () => {
   it.each([
     ['a bare bash command', /(spawn|exec|execFile)(Sync)?\(\s*['"`]bash['"`]/],
     ['an inline Git Bash path', /Program Files\\+Git\\+bin/],
+    [
+      'a PATH joined with : around a native path',
+      /:\$\{process\.env\.PATH\}|execPath\)\}:/,
+    ],
   ])('no test uses %s', (_label, pattern) => {
     const offenders = testFiles
       .filter(file => file !== __filename)

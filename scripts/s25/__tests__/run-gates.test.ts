@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-const {resolveBash} = require('../../lib/bash');
+const {bashPathList, resolveBash} = require('../../lib/bash');
 
 const BASH = resolveBash();
 
@@ -42,9 +42,12 @@ function run(
   opts: {mode?: string; env?: Record<string, string>; adb?: boolean} = {},
 ) {
   const {dir, state} = setup();
-  const binPath = opts.adb === false ? '' : `${path.join(dir, 'bin')}:`;
   const env: Record<string, string> = {
-    PATH: `${binPath}${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+    PATH: bashPathList([
+      opts.adb === false ? '' : path.join(dir, 'bin'),
+      path.dirname(process.execPath),
+      '/usr/bin:/bin:/usr/sbin:/sbin',
+    ]),
     HOME: dir,
     FAKE_ADB_MODE: opts.mode ?? 'ok',
     FAKE_ADB_STATE: state,
