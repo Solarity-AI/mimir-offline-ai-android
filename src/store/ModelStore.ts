@@ -176,6 +176,7 @@ import NativeHardwareInfo from '../specs/NativeHardwareInfo';
 import {defaultFlashAttnType} from '../utils/flashAttnCompatibility';
 import {
   applyMemoryChanges,
+  cleanMappedWeightBytes,
   deviceWorkingSetReserveBytes,
   getModelMemoryRequirement,
   MemoryChange,
@@ -3089,6 +3090,31 @@ class ModelStore {
     }
   };
 
+  /**
+   * Memory releasing the loaded model gives back beyond what the OS already
+   * reports as available. Clean memory-mapped weights sit in page cache, which
+   * available memory already counts, so only the rest is added back.
+   */
+  private releasableLoadedBytes = (): number => {
+    const loaded = this.loadedModelBytes ?? 0;
+    const settings = this.activeContextSettings;
+    const active = this.models.find(m => m.id === this.activeModelId);
+    if (!settings || !active) {
+      return loaded;
+    }
+    const nGpuLayers = settings.n_gpu_layers ?? 0;
+    const mapped = cleanMappedWeightBytes({
+      weightsBytes: active.size,
+      metadata: active.ggufMetadata,
+      nGpuLayers,
+      backend: memoryBackendFor(settings.devices, nGpuLayers),
+      useMmap: settings.use_mmap !== 'false',
+      useMlock: Boolean(settings.use_mlock),
+      repack: Platform.OS === 'android' && !settings.no_extra_bufts,
+    });
+    return Math.max(0, loaded - mapped);
+  };
+
   private unverifiedMemory = (): Extract<MemoryVerdict, {kind: 'reject'}> => ({
     kind: 'reject',
     peakBytes: 0,
@@ -3239,7 +3265,7 @@ class ModelStore {
       // Phase 2 re-plans with fresh live available memory after release + purge.
       const reclaimableBytes =
         this.context && this.activeModelId !== model.id
-          ? (this.loadedModelBytes ?? 0)
+          ? this.releasableLoadedBytes()
           : 0;
       const plan = await this.planMemoryForLoad(
         model,
