@@ -136,6 +136,26 @@ describe('bashPathList', () => {
   });
 });
 
+describe('toBashPath', () => {
+  it('turns a Windows path into the /c/x/y form Git Bash joins with /', () => {
+    expect(toBashPath('C:\\Users\\a b\\x', 'win32')).toBe('/c/Users/a b/x');
+    expect(toBashPath('D:/x/y', 'win32')).toBe('/d/x/y');
+    expect(toBashPath('/tmp/x', 'linux')).toBe('/tmp/x');
+  });
+
+  // A script joins "$dir/name" with `/`; the shell-script tests compare what
+  // it prints with toBashPath(path.join(dir, name)), so both must agree (#288).
+  it('matches the path a script builds from it and names the same file', () => {
+    const dir = path.join(ROOT, 'scripts', 'lib');
+    const printed = execFileSync(
+      resolveBash(),
+      ['-c', 'f="$0/bash.js"; [ -f "$f" ] && printf %s "$f"', toBashPath(dir)],
+      {encoding: 'utf8'},
+    );
+    expect(printed).toBe(toBashPath(path.join(dir, 'bash.js')));
+  });
+});
+
 describe('test files spawn the resolved Bash', () => {
   const testFiles = ['scripts', 'src', '__tests__', 'jest']
     .map(dir => path.join(ROOT, dir))

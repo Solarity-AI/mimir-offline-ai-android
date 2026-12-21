@@ -3,9 +3,15 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const {bashPathList, resolveBash} = require('../lib/bash');
+const {bashPathList, resolveBash, toBashPath} = require('../lib/bash');
 
 const BASH = resolveBash();
+
+// The script joins paths with `/`, so on Windows it gets and gives paths in
+// Git Bash form (/c/x/y), and the expectations use that form too (#288).
+// Elsewhere toBashPath returns the path unchanged.
+const sh = p => toBashPath(p);
+const shJoin = (...parts) => sh(path.join(...parts));
 
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'build-ios-metallib.sh');
@@ -120,20 +126,30 @@ function run({
   args = [GGML_SRC, ...kernelSet],
   env = {},
 } = {}) {
-  const result = spawnSync(BASH, [SCRIPT, ...args], {
-    encoding: 'utf-8',
-    env: {
-      ...process.env,
-      PATH: bashPathList([path.join(tmp, 'bin'), process.env.PATH]),
-      XCRUN_LOG: path.join(tmp, 'xcrun.log'),
-      KERNELS_DIR: KERNELS,
-      PLATFORM_NAME: platform,
-      DERIVED_FILE_DIR: derived,
-      TARGET_BUILD_DIR: path.join(tmp, 'Products'),
-      UNLOCALIZED_RESOURCES_FOLDER_PATH: 'PocketPal.app',
-      ...env,
+  const paths = {
+    XCRUN_LOG: path.join(tmp, 'xcrun.log'),
+    KERNELS_DIR: KERNELS,
+    DERIVED_FILE_DIR: derived,
+    TARGET_BUILD_DIR: path.join(tmp, 'Products'),
+  };
+  for (const key of Object.keys(paths)) {
+    paths[key] = sh(env[key] ?? paths[key]);
+  }
+  const result = spawnSync(
+    BASH,
+    [SCRIPT, ...args.map(arg => (path.isAbsolute(arg) ? sh(arg) : arg))],
+    {
+      encoding: 'utf-8',
+      env: {
+        ...process.env,
+        PATH: bashPathList([path.join(tmp, 'bin'), process.env.PATH]),
+        PLATFORM_NAME: platform,
+        UNLOCALIZED_RESOURCES_FOLDER_PATH: 'PocketPal.app',
+        ...env,
+        ...paths,
+      },
     },
-  });
+  );
   const log = path.join(tmp, 'xcrun.log');
   const calls = fs.existsSync(log)
     ? fs
@@ -178,13 +194,13 @@ describe.each([
     `-mtargetos=${target}${suffix}`,
     ...defines,
     '-I',
-    GGML_METAL,
+    sh(GGML_METAL),
     '-I',
-    GGML_SRC,
+    sh(GGML_SRC),
     '-c',
-    path.join(KERNELS, `${kernel}.metal`),
+    shJoin(KERNELS, `${kernel}.metal`),
     '-o',
-    path.join(derived, 'rnllama-metal', air),
+    shJoin(derived, 'rnllama-metal', air),
   ];
 
   it('compiles each kernel for iOS 18 with bf16, the tensor API kernels again for iOS 26, and nothing else', () => {
@@ -225,20 +241,20 @@ describe.each([
         platform,
         'metallib',
         ...kernelSet.map(kernel =>
-          path.join(derived, 'rnllama-metal', `${kernel}.air`),
+          shJoin(derived, 'rnllama-metal', `${kernel}.air`),
         ),
         '-o',
-        path.join(derived, 'rnllama.metallib'),
+        shJoin(derived, 'rnllama.metallib'),
       ],
       [
         '-sdk',
         platform,
         'metallib',
         ...tensorKernels.map(kernel =>
-          path.join(derived, 'rnllama-metal', 'tensor', `${kernel}.air`),
+          shJoin(derived, 'rnllama-metal', 'tensor', `${kernel}.air`),
         ),
         '-o',
-        path.join(derived, 'ggml-tensor.metallib'),
+        shJoin(derived, 'ggml-tensor.metallib'),
       ],
     ]);
   });
@@ -279,7 +295,7 @@ describe("a DerivedSources path as long as an archive build's", () => {
     const {status, calls} = run({env: {DERIVED_FILE_DIR: longDerived}});
     expect(calls.flat().filter(arg => arg.includes('{}'))).toEqual([]);
     const tensorAirs = tensorKernels.map(kernel =>
-      path.join(airDir, 'tensor', `${kernel}.air`),
+      shJoin(airDir, 'tensor', `${kernel}.air`),
     );
     expect(
       compiles(calls)
@@ -287,7 +303,7 @@ describe("a DerivedSources path as long as an archive build's", () => {
         .sort(),
     ).toEqual(
       [
-        ...kernelSet.map(kernel => path.join(airDir, `${kernel}.air`)),
+        ...kernelSet.map(kernel => shJoin(airDir, `${kernel}.air`)),
         ...tensorAirs,
       ].sort(),
     );
@@ -296,9 +312,9 @@ describe("a DerivedSources path as long as an archive build's", () => {
         '-sdk',
         'iphoneos',
         'metallib',
-        ...kernelSet.map(kernel => path.join(airDir, `${kernel}.air`)),
+        ...kernelSet.map(kernel => shJoin(airDir, `${kernel}.air`)),
         '-o',
-        path.join(longDerived, 'rnllama.metallib'),
+        shJoin(longDerived, 'rnllama.metallib'),
       ],
       [
         '-sdk',
@@ -306,7 +322,7 @@ describe("a DerivedSources path as long as an archive build's", () => {
         'metallib',
         ...tensorAirs,
         '-o',
-        path.join(longDerived, 'ggml-tensor.metallib'),
+        shJoin(longDerived, 'ggml-tensor.metallib'),
       ],
     ]);
     expect(status).toBe(0);
@@ -350,7 +366,7 @@ describe('failures', () => {
       const {status, stderr, calls} = run({env: {STUB_NO_OUTPUT_AIR: air}});
       expect(status).not.toBe(0);
       expect(stderr).toContain(
-        `${message}${path.join(derived, 'rnllama-metal', air)}`,
+        `${message}${shJoin(derived, 'rnllama-metal', air)}`,
       );
       expect(stderr.includes('need Xcode 26.6 or later')).toBe(
         air.startsWith('tensor/'),
@@ -402,7 +418,7 @@ describe('whisper mode', () => {
       env: {KERNELS_DIR: WHISPER_KERNELS, ...env},
     });
   const whisperAir = kernel =>
-    path.join(derived, 'whisper-metal', `${kernel}.air`);
+    shJoin(derived, 'whisper-metal', `${kernel}.air`);
 
   describe.each([
     ['iphoneos', '-mtargetos=ios18.0'],
@@ -421,11 +437,11 @@ describe('whisper mode', () => {
             target,
             '-DWSP_GGML_METAL_HAS_BF16',
             '-I',
-            WHISPER_METAL,
+            sh(WHISPER_METAL),
             '-I',
-            WHISPER_CPP,
+            sh(WHISPER_CPP),
             '-c',
-            path.join(WHISPER_KERNELS, `${kernel}.metal`),
+            shJoin(WHISPER_KERNELS, `${kernel}.metal`),
             '-o',
             whisperAir(kernel),
           ]),
@@ -443,7 +459,7 @@ describe('whisper mode', () => {
           'metallib',
           ...whisperKernelSet.map(whisperAir),
           '-o',
-          path.join(derived, 'rnwhisper.metallib'),
+          shJoin(derived, 'rnwhisper.metallib'),
         ],
       ]);
     });
