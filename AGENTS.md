@@ -30,6 +30,8 @@ These rules are for people and AI agents who pick up issues here.
 
 - Data pages: a page whose list or table can grow past about 20 items ships with every data operation that fits its data: search, filters, sorting, grouping, paging or "show more", a count ("12 of 340"), bulk actions and filter state kept in the address; check this whenever such a page is built or changed.
 
+- Every new model goes into 1 of the 6 cards on the Models page (Uncensored or Censored × Small, Medium or Large); no model row appears outside them. `src/screens/Simple/__tests__/sizeCards.test.tsx` enforces it.
+
 ## New services the fork allows
 
 The fork plan adds these modules; new code for them goes in their own folders:
