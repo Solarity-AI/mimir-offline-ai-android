@@ -131,6 +131,11 @@ jobs:
           echo "GRADLE_USER_HOME=$RUNNER_TEMP/release-gradle" >> "$GITHUB_ENV"
           echo "YARN_CACHE_FOLDER=$RUNNER_TEMP/release-yarn" >> "$GITHUB_ENV"
 
+      # The Gradle wrapper downloads Gradle with a single try, so 1 bad answer
+      # from its server failed a release (#303). Fetch it here with retries.
+      - name: Download Gradle
+        run: bash scripts/ci/fetch-gradle.sh
+
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
