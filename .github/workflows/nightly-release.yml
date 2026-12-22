@@ -4,6 +4,8 @@ name: Nightly release
 # since the last release tag; at most 1 release per Dallas day. This schedule
 # is allowed by that order. Dallas is UTC-6 in winter and UTC-5 in summer, so
 # 2 crons run; scripts/release/nightly.js skips the one that lands on 23:00.
+# GitHub may start a cron hours late; the late run still releases that day.
+# Each release adds 1 to the patch number: v0.1.17, v0.1.18 (#306).
 on:
   schedule:
     - cron: '0 5 * * *'

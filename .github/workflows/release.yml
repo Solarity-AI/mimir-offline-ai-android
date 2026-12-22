@@ -2,15 +2,16 @@ name: Release APK
 
 # Builds a signed arm64 release APK and publishes it as a GitHub release.
 # Started by hand from the Actions tab or with
-# `gh workflow run release.yml -f tag=v0.1.0-mvp.1`,
+# `gh workflow run release.yml -f tag=v0.1.18`,
 # or by nightly-release.yml at 00:00 Dallas time when main changed (#291).
 # A release is a real release marked Latest; add `-f prerelease=true` only
 # for a test build that phones should not pick up as the newest (#304).
+# Tag v<major>.<minor>.<patch>, title "<tag> · <Dallas date>" (#306).
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to create, e.g. v0.1.0-mvp.1
+        description: Release tag to create, e.g. v0.1.18
         required: true
       prerelease:
         description: Mark as a pre-release (test build, not Latest)
@@ -104,7 +105,7 @@ jobs:
             node scripts/release/nightly.js notes "$PREV" "$GITHUB_SHA" "$NOTES" "$TAG"
             echo "Generated $NOTES from pull requests merged since $PREV."
           fi
-          # versionCode 160 + N for v0.1.0-mvp.N, so every tag installs over the last.
+          # versionCode 160 + N for v0.1.N, so every tag installs over the last.
           node scripts/release/nightly.js version "$TAG" > "$RUNNER_TEMP/version.txt"
           echo "MIMIR_VERSION_CODE=$(sed -n 's/^code=//p' "$RUNNER_TEMP/version.txt")" >> "$GITHUB_ENV"
           echo "MIMIR_VERSION_NAME=$(sed -n 's/^name=//p' "$RUNNER_TEMP/version.txt")" >> "$GITHUB_ENV"
@@ -113,7 +114,7 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::tag must look like v1.2.3 or v1.2.3-mvp.1"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must look like v1.2.3"; exit 1; }
           # An existing tag must point at the commit being built, so the tag
           # and the APK always name the same source.
           git fetch --quiet --tags origin
@@ -204,4 +205,4 @@ jobs:
           # asked for, and never Latest (#304).
           FLAG="--latest"
           [ "$PRERELEASE" = "true" ] && FLAG="--prerelease --latest=false"
-          gh release create "$TAG" "$OUT" "$OUT.sha256" --target "$GITHUB_SHA" --title "Mimir · Offline AI $TAG" $FLAG --notes-file docs/release-notes/"$TAG".md
+          gh release create "$TAG" "$OUT" "$OUT.sha256" --target "$GITHUB_SHA" --title "$TAG · $(TZ=America/Chicago date +%F)" $FLAG --notes-file docs/release-notes/"$TAG".md
