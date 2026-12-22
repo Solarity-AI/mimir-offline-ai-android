@@ -121,7 +121,7 @@ function buildNotes(tag, prs) {
   if (!prs.length)
     lines.push('Maintenance build with no merged pull requests.', '');
   lines.push(
-    'Install this update over your current preview to keep your chats and downloads.',
+    'Install this update over your current version to keep your chats and downloads.',
     '',
   );
   return lines.join('\n');
