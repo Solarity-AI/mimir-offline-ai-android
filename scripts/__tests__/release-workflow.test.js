@@ -40,6 +40,29 @@ describe('release workflow', () => {
     expect(callers).toEqual(['nightly-release.yml']);
   });
 
+  // #309: a workflow called with `uses:` gets no secrets, not even those of the
+  // environment its own job names, unless the calling job inherits them.
+  it('inherits secrets wherever a called workflow reads them', () => {
+    const calls = workflowFiles().flatMap(name =>
+      read(name)
+        .split(/\n(?= {2}[\w-]+:\n)/)
+        .map(job => ({
+          job,
+          called: /uses: \.\/\.github\/workflows\/(\S+)/.exec(job),
+        }))
+        .filter(({called}) => called)
+        .filter(({called}) => /secrets\.(?!GITHUB_TOKEN)/.test(read(called[1])))
+        .map(({job, called}) => ({
+          name,
+          called: called[1],
+          inherits: /^ {4}secrets: inherit$/m.test(job),
+        })),
+    );
+    expect(calls).toEqual([
+      {name: 'nightly-release.yml', called: 'release.yml', inherits: true},
+    ]);
+  });
+
   it('runs lint, typecheck and unit tests before the key is written', () => {
     const checks = release.indexOf('yarn lint && yarn typecheck && yarn test');
     expect(checks).toBeGreaterThan(-1);

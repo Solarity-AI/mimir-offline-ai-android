@@ -21,7 +21,7 @@ This public repository runs pull-request CI only on self-hosted runners; the sig
 
 - Workflows default to `contents: read`; only the release job may write.
 
-- The release job runs only from `main`, by hand or from `nightly-release.yml` (owner order in #291: 00:00 Dallas time, only when `main` changed since the last release, at most 1 per day), in the `release` environment, on a GitHub-hosted runner (a fresh single-use VM per job); it runs lint, typecheck and unit tests before the key exists, writes the key under `umask 077`, builds with fresh Gradle and yarn caches and deletes the key and caches afterwards.
+- The release job runs only from `main`, by hand or from `nightly-release.yml` (owner order in #291: 00:00 Dallas time, only when `main` changed since the last release, at most 1 per day), in the `release` environment (`nightly-release.yml` calls it with `secrets: inherit`, without which a called job sees no environment secret), on a GitHub-hosted runner (a fresh single-use VM per job); it runs lint, typecheck and unit tests before the key exists, writes the key under `umask 077`, builds with fresh Gradle and yarn caches and deletes the key and caches afterwards.
 
 - No other workflow names the release runner, the `release` environment or the release secrets.
 

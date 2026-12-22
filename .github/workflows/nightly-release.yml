@@ -57,6 +57,9 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml
+    # Without this line the called job sees no secret at all, not even those of
+    # its own `release` environment, so the signing key is empty (#309).
+    secrets: inherit
     with:
       tag: ${{ needs.decide.outputs.tag }}
       # A real release marked Latest, so phones see it as the newest (#304).
