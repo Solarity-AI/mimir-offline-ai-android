@@ -2,13 +2,14 @@ const {
   dallasParts,
   nextTag,
   versionFor,
+  newestRelease,
   decide,
   buildNotes,
 } = require('../release/nightly');
 
 describe('nightly release rule', () => {
   const base = {
-    lastTag: 'v0.1.0-mvp.15',
+    lastTag: 'v0.1.17',
     commitsSinceLast: 2,
     releaseTimes: [],
   };
@@ -34,7 +35,7 @@ describe('nightly release rule', () => {
 
   it('releases at 00:00 Dallas when main changed since the last tag', () => {
     const r = decide({...base, now: new Date('2026-12-21T06:00:00Z')});
-    expect(r).toMatchObject({release: true, tag: 'v0.1.0-mvp.16'});
+    expect(r).toMatchObject({release: true, tag: 'v0.1.18'});
   });
 
   it('does not release when main has no commits since the last tag', () => {
@@ -44,7 +45,7 @@ describe('nightly release rule', () => {
       now: new Date('2026-12-21T06:00:00Z'),
     });
     expect(r.release).toBe(false);
-    expect(r.reason).toMatch(/no commits since v0\.1\.0-mvp\.15/);
+    expect(r.reason).toMatch(/no commits since v0\.1\.17/);
   });
 
   it('releases at most once per Dallas day', () => {
@@ -68,6 +69,16 @@ describe('nightly release rule', () => {
     expect(r.release).toBe(true);
   });
 
+  it('still releases when GitHub starts the cron hours late', () => {
+    // The 2026-12-21 cron started at 08:46 Dallas and skipped the day.
+    const late = new Date('2026-12-21T14:46:49Z');
+    expect(decide({...base, now: late}).release).toBe(true);
+    expect(
+      decide({...base, now: late, releaseTimes: ['2026-12-21T06:31:00Z']})
+        .release,
+    ).toBe(false);
+  });
+
   it('lets a manual run skip the hour gate but not the 1-per-day rule', () => {
     const now = new Date('2026-12-21T18:00:00Z');
     expect(decide({...base, now, manual: true}).release).toBe(true);
@@ -83,20 +94,34 @@ describe('nightly release rule', () => {
 });
 
 describe('nightly versions and notes', () => {
-  it('bumps the mvp number and the versionCode', () => {
-    expect(nextTag('v0.1.0-mvp.15')).toBe('v0.1.0-mvp.16');
-    expect(versionFor('v0.1.0-mvp.14')).toEqual({
-      code: 174,
-      name: '0.1.0-mvp.14',
-    });
-    expect(versionFor('v0.1.0-mvp.16').code).toBeGreaterThan(
-      versionFor('v0.1.0-mvp.15').code,
+  it('bumps the patch number and goes on from the old mvp tags', () => {
+    expect(nextTag('v0.1.0-mvp.16')).toBe('v0.1.17');
+    expect(nextTag('v0.1.17')).toBe('v0.1.18');
+    expect(() => nextTag('v0.1.0-preview.2')).toThrow();
+  });
+
+  it('keeps the versionCode going up', () => {
+    // v0.1.0-mvp.16 shipped with 176.
+    expect(versionFor('v0.1.17')).toEqual({code: 177, name: '0.1.17'});
+    expect(versionFor('v0.2.0').code).toBeGreaterThan(
+      versionFor('v0.1.999').code,
     );
-    expect(() => nextTag('v1.0.0')).toThrow();
+    expect(versionFor('v1.0.0').code).toBeGreaterThan(
+      versionFor('v0.99.0').code,
+    );
+  });
+
+  it('refuses a new release with a label in its tag', () => {
+    expect(() => versionFor('v0.1.0-mvp.17')).toThrow();
+  });
+
+  it('finds the newest release in an unordered list', () => {
+    const list = ['v0.1.0-mvp.8', 'v0.1.17', 'v0.1.0-mvp.16', 'v0.1.9'];
+    expect(newestRelease(list.map(tag => ({tag}))).tag).toBe('v0.1.17');
   });
 
   it('groups merged pull requests as New, Fixed and Changed in plain words', () => {
-    const notes = buildNotes('v0.1.0-mvp.16', [
+    const notes = buildNotes('v0.1.17', [
       {
         number: 290,
         title: 'feat: collapse model categories until they are opened (#289)',
