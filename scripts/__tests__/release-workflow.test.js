@@ -103,6 +103,26 @@ describe('release workflow', () => {
     expect(check).toBeLessThan(release.indexOf('base64 --decode'));
   });
 
+  // #304: every release had been a pre-release, so the repo had no Latest
+  // release. A release from main is real and Latest unless asked otherwise.
+  it('publishes a real Latest release by default, a pre-release only when asked', () => {
+    const inputs = release.slice(
+      release.indexOf('\non:'),
+      release.indexOf('\npermissions:'),
+    );
+    const defaults = [
+      ...inputs.matchAll(/prerelease:\n(?:\s+\w+:.*\n)*?\s+default: (\w+)/g),
+    ].map(m => m[1]);
+    expect(defaults).toEqual(['false', 'false']);
+    const nightly = read('nightly-release.yml');
+    expect(nightly).not.toMatch(/prerelease: true/);
+    const publish = release.slice(
+      release.indexOf('- name: Publish the release'),
+    );
+    expect(publish).toMatch(/--latest\b/);
+    expect(publish).toMatch(/--prerelease --latest=false/);
+  });
+
   it('is the only workflow that uses the release runner or release secrets', () => {
     for (const name of workflowFiles().filter(n => n !== 'release.yml')) {
       const text = read(name);

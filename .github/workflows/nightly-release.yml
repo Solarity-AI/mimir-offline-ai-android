@@ -57,7 +57,8 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.decide.outputs.tag }}
-      prerelease: true
+      # A real release marked Latest, so phones see it as the newest (#304).
+      prerelease: false
 
   alert:
     name: Alert on a failed release

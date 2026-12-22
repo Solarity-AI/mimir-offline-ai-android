@@ -2,8 +2,10 @@ name: Release APK
 
 # Builds a signed arm64 release APK and publishes it as a GitHub release.
 # Started by hand from the Actions tab or with
-# `gh workflow run release.yml -f tag=v0.1.0-mvp.1 -f prerelease=true`,
+# `gh workflow run release.yml -f tag=v0.1.0-mvp.1`,
 # or by nightly-release.yml at 00:00 Dallas time when main changed (#291).
+# A release is a real release marked Latest; add `-f prerelease=true` only
+# for a test build that phones should not pick up as the newest (#304).
 on:
   workflow_dispatch:
     inputs:
@@ -11,9 +13,9 @@ on:
         description: Release tag to create, e.g. v0.1.0-mvp.1
         required: true
       prerelease:
-        description: Mark as a pre-release
+        description: Mark as a pre-release (test build, not Latest)
         type: boolean
-        default: true
+        default: false
       dry_run:
         description: Build and sign but do not publish
         type: boolean
@@ -25,7 +27,7 @@ on:
         required: true
       prerelease:
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -198,6 +200,8 @@ jobs:
           OUT="mimir-${TAG}-arm64.apk"
           cp "$APK_DIR/app-prod-release.apk" "$OUT"
           shasum -a 256 "$OUT" > "$OUT.sha256"
-          FLAG=""
-          [ "$PRERELEASE" = "true" ] && FLAG="--prerelease"
+          # Real release marked Latest by default; a pre-release only when
+          # asked for, and never Latest (#304).
+          FLAG="--latest"
+          [ "$PRERELEASE" = "true" ] && FLAG="--prerelease --latest=false"
           gh release create "$TAG" "$OUT" "$OUT.sha256" --target "$GITHUB_SHA" --title "Mimir · Offline AI $TAG" $FLAG --notes-file docs/release-notes/"$TAG".md
