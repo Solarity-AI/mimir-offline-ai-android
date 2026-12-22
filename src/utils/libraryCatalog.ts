@@ -19,6 +19,23 @@ export function sizeTier(bytes: number): RecommendedModelTier {
   return bytes <= MAX_FILE_BYTES.medium ? 'medium' : 'large';
 }
 
+/**
+ * Catalog entries that miss the 6 cards on the Models page (2 categories x 3
+ * sizes): no known category, no file size, or a size group that does not match
+ * the file size. Must stay empty for LIBRARY_CATALOG.
+ */
+export function entriesOutsideCards(
+  entries: readonly Partial<LibraryEntry>[],
+): readonly Partial<LibraryEntry>[] {
+  return entries.filter(
+    ({category, tier, sizeBytes}) =>
+      (category !== 'uncensored' && category !== 'censored') ||
+      !sizeBytes ||
+      sizeBytes < 0 ||
+      tier !== sizeTier(sizeBytes),
+  );
+}
+
 const standard = [
   {
     scale: '1.5',

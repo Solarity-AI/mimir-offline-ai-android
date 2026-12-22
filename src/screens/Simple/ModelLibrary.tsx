@@ -472,12 +472,63 @@ const Details = observer(
   },
 );
 
-const rememberedCategories = new Set<'uncensored' | 'censored'>();
+// Holds 'uncensored' for a category card and 'uncensored-small' for a size card.
+const openCards = new Set<string>();
 
 /** Cleared only when this module loads again, which is a new app start. */
 export function resetOpenCategories() {
-  rememberedCategories.clear();
+  openCards.clear();
 }
+
+const CardHeader = ({
+  title,
+  lines,
+  open,
+  small,
+  testID,
+  onPress,
+}: {
+  title: string;
+  lines: string[];
+  open: boolean;
+  small?: boolean;
+  testID: string;
+  onPress: () => void;
+}) => {
+  const c = useSimpleColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[title, ...lines].join(', ')}
+      accessibilityState={{expanded: open}}
+      testID={testID}
+      onPress={onPress}
+      style={({pressed}) => [sheet.cardHeader, pressed && styles.pressed]}>
+      <View style={styles.row}>
+        <Text
+          accessibilityRole="header"
+          style={[
+            small ? sheet.title : styles.heading,
+            styles.grow,
+            {color: c.text},
+          ]}>
+          {title}
+        </Text>
+        <Icon
+          name={open ? 'chevron-up' : 'chevron-down'}
+          size={22}
+          color={c.muted}
+          accessible={false}
+        />
+      </View>
+      {lines.map(line => (
+        <Text key={line} style={[styles.meta, {color: c.muted}]}>
+          {line}
+        </Text>
+      ))}
+    </Pressable>
+  );
+};
 
 export const ModelLibrary = observer(
   ({memory, children}: React.PropsWithChildren<{memory?: DownloadMemory}>) => {
@@ -561,6 +612,19 @@ export const ModelLibrary = observer(
         ].some(value => value?.toLowerCase().includes(term)),
       );
     const groups = orderedSections(filtered);
+    // A search opens only the cards that hold a match and never changes what
+    // was opened by hand.
+    const isOpen = (id: string, items: Row[]) =>
+      term ? items.length > 0 : openCards.has(id);
+    const toggle = (id: string) => {
+      if (term) return;
+      if (!openCards.delete(id)) openCards.add(id);
+      setGeneration(generation + 1);
+    };
+    const counts = (items: Row[]) => [
+      t(items.length === 1 ? copy.model : copy.models, {count: items.length}),
+      t(copy.downloaded, {count: items.filter(row => row.model).length}),
+    ];
     return (
       <Page title="Models">
         <ModelSearch
@@ -575,14 +639,7 @@ export const ModelLibrary = observer(
         )}
         {groups.map(({category, sections}) => {
           const members = sections.flatMap(section => section.rows);
-          const downloaded = members.filter(row => row.model).length;
-          const open = term
-            ? members.length > 0
-            : rememberedCategories.has(category);
-          const total = t(members.length === 1 ? copy.model : copy.models, {
-            count: members.length,
-          });
-          const saved = t(copy.downloaded, {count: downloaded});
+          const open = isOpen(category, members);
           return (
             <View
               key={category}
@@ -590,68 +647,42 @@ export const ModelLibrary = observer(
                 sheet.category,
                 {backgroundColor: c.raised, borderColor: c.border},
               ]}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  copy[category] + ', ' + total + ', ' + saved
-                }
-                accessibilityState={{expanded: open}}
+              <CardHeader
+                title={copy[category]}
+                lines={counts(members)}
+                open={open}
                 testID={'category-card-' + category}
-                onPress={() => {
-                  if (term) return;
-                  if (rememberedCategories.has(category))
-                    rememberedCategories.delete(category);
-                  else rememberedCategories.add(category);
-                  setGeneration(generation + 1);
-                }}
-                style={({pressed}) => [
-                  sheet.categorySummary,
-                  pressed && styles.pressed,
-                ]}>
-                <View style={styles.row}>
-                  <Text
-                    accessibilityRole="header"
-                    style={[styles.heading, styles.grow, {color: c.text}]}>
-                    {copy[category]}
-                  </Text>
-                  <Icon
-                    name={open ? 'chevron-up' : 'chevron-down'}
-                    size={22}
-                    color={c.muted}
-                    accessible={false}
-                  />
-                </View>
-                <Text style={[styles.meta, {color: c.muted}]}>{total}</Text>
-                <Text style={[styles.meta, {color: c.muted}]}>{saved}</Text>
-              </Pressable>
+                onPress={() => toggle(category)}
+              />
               {open &&
                 sections.map(({tier, rows: items}) => {
-                  const count = items.length;
-                  const amount = t(count === 1 ? copy.model : copy.models, {
-                    count,
-                  });
+                  const id = category + '-' + tier;
+                  const sizeOpen = isOpen(id, items);
                   return (
                     <View
                       key={tier}
-                      testID={category + '-' + tier}
-                      style={sheet.group}>
-                      <Text
-                        accessibilityRole="header"
-                        style={[sheet.title, {color: c.muted}]}>
-                        {t(copy.group, {
-                          tier: labels[tier],
-                          amount,
-                          ram: ram[tier],
-                        })}
-                      </Text>
-                      {items.map(row => (
-                        <ModelCard
-                          key={row.id}
-                          row={row}
-                          free={free}
-                          firstDownload={!repo && !installed.length}
-                        />
-                      ))}
+                      testID={id}
+                      style={[sheet.size, {backgroundColor: c.canvas}]}>
+                      <CardHeader
+                        small
+                        title={labels[tier]}
+                        lines={[
+                          t(copy.memoryBand, {ram: ram[tier]}),
+                          counts(items).join(' · '),
+                        ]}
+                        open={sizeOpen}
+                        testID={'size-card-' + id}
+                        onPress={() => toggle(id)}
+                      />
+                      {sizeOpen &&
+                        items.map(row => (
+                          <ModelCard
+                            key={row.id}
+                            row={row}
+                            free={free}
+                            firstDownload={!repo && !installed.length}
+                          />
+                        ))}
                     </View>
                   );
                 })}
@@ -671,13 +702,13 @@ const sheet = StyleSheet.create({
     padding: 8,
     gap: 12,
   },
-  categorySummary: {
+  cardHeader: {
     minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  group: {gap: 12},
+  size: {borderRadius: 12, padding: 8, gap: 12},
   title: {fontSize: 15, fontWeight: '600', lineHeight: 22},
   card: {
     borderRadius: 12,
