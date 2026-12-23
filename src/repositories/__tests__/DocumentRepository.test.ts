@@ -163,6 +163,23 @@ describe('DocumentRepository', () => {
     expect(await documentRepository.readChunks([])).toEqual([]);
   });
 
+  it('reads all chunks of 1 document in their order', async () => {
+    const texts = Array.from({length: 12}, (_, i) => `text ${i}`);
+    for (const id of ['doc-a', 'doc-b']) {
+      await create(id);
+      await documentRepository.saveIndex(id, index(texts));
+    }
+
+    const chunks = await documentRepository.readAllChunks('doc-a');
+    expect(chunks.map(({text}) => text)).toEqual(texts);
+    expect(chunks[11]).toEqual({
+      docId: 'doc-a',
+      chunkIndex: 11,
+      ...chunk(12, 'text 11'),
+    });
+    expect(await documentRepository.readAllChunks('other')).toEqual([]);
+  });
+
   it('deletes a document with all of its chunks and nothing else', async () => {
     await create('doc-a');
     await create('doc-b');

@@ -2516,19 +2516,22 @@ class ModelStore {
    * Reactive list of in-flight downloads, 1 per model: a catalog model and its
    * projector are 1 entry. Each entry carries the Model object
    * plus the latest formatted progress strings so observers can render a
-   * banner / sheet / list row without re-deriving anything per frame.
+   * banner / sheet / list row without re-deriving anything per frame. A file
+   * that is not in the model list, like the search model, is not in here.
    */
   get activeDownloads(): ActiveDownload[] {
     return joinPairDownloads(
-      downloadManager.activeJobs.map(job => ({
-        modelId: job.model.id,
-        model: job.model,
-        progress: job.state.progress?.progress ?? 0,
-        bytesDownloaded: job.state.progress?.bytesDownloaded ?? 0,
-        bytesTotal: job.state.progress?.bytesTotal ?? 0,
-        speedLabel: job.state.progress?.speed ?? '',
-        etaLabel: job.state.progress?.eta ?? '',
-      })),
+      downloadManager.activeJobs
+        .filter(job => this.models.some(({id}) => id === job.model.id))
+        .map(job => ({
+          modelId: job.model.id,
+          model: job.model,
+          progress: job.state.progress?.progress ?? 0,
+          bytesDownloaded: job.state.progress?.bytesDownloaded ?? 0,
+          bytesTotal: job.state.progress?.bytesTotal ?? 0,
+          speedLabel: job.state.progress?.speed ?? '',
+          etaLabel: job.state.progress?.eta ?? '',
+        })),
       this.models,
     );
   }

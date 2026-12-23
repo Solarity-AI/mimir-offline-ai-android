@@ -53,6 +53,15 @@ const toStored = (row: Document): StoredDocument => ({
   createdAt: row.createdAt,
 });
 
+const toStoredChunk = (row: DocChunk): StoredChunk => ({
+  docId: row.documentId,
+  chunkIndex: row.chunkIndex,
+  page: row.page,
+  charStart: row.charStart,
+  charEnd: row.charEnd,
+  text: row.text,
+});
+
 /** The imported documents and their text chunks. The vectors are in files. */
 class DocumentRepository {
   /** Newest first. */
@@ -162,14 +171,13 @@ class DocumentRepository {
           .fetch(),
       ),
     );
-    return rows.flat().map(row => ({
-      docId: row.documentId,
-      chunkIndex: row.chunkIndex,
-      page: row.page,
-      charStart: row.charStart,
-      charEnd: row.charEnd,
-      text: row.text,
-    }));
+    return rows.flat().map(toStoredChunk);
+  }
+
+  /** All chunks of a document in their order. */
+  async readAllChunks(id: string): Promise<StoredChunk[]> {
+    const rows = await this.chunksOf(id);
+    return rows.map(toStoredChunk).sort((a, b) => a.chunkIndex - b.chunkIndex);
   }
 
   private documents() {

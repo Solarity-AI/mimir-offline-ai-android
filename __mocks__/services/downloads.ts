@@ -11,5 +11,6 @@ export const downloadManager = {
   startDownload: jest.fn().mockResolvedValue(undefined),
   cancelDownload: jest.fn(),
   setCallbacks: jest.fn(),
+  setCallbacksFor: jest.fn(),
   syncWithActiveDownloads: jest.fn(),
 };
