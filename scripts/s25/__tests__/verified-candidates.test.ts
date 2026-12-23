@@ -84,6 +84,18 @@ describe('verified model candidates', () => {
     expect(models.filter(m => kindFieldProblems(m).length)).toEqual([]);
   });
 
+  it('states thinking, tools, sampler and revision of every listed model', () => {
+    const listed = models.filter(m => m.star && !m.excluded);
+    expect(listed.length).toBeGreaterThanOrEqual(33);
+    // The test above checks the values, but it skips a field that is absent.
+    const missing = listed.flatMap(m =>
+      ['thinking', 'tools', 'sampler', 'revision']
+        .filter(field => !(field in m))
+        .map(field => `${m.id} ${field}`),
+    );
+    expect(missing).toEqual([]);
+  });
+
   it('keeps the 7 restricted listed models link-only', () => {
     const links = models.filter(
       m => m.star && m.redistribution === 'link-only',
