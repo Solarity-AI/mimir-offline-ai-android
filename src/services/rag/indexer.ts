@@ -271,11 +271,15 @@ export class DocumentIndexer {
         }
         // The error does not say which document it is about, so ask for each.
         for (const id of [...usable]) {
+          if (signal?.aborted) {
+            return [];
+          }
           await vectorIndex.search([id], queryVector, 1).catch(async reason => {
             if (!isBrokenIndex(reason)) {
               throw reason;
             }
-            await repository.setStatus(id, 'failed');
+            // Not `failed`: the question can be stopped before its turn.
+            await repository.setStatus(id, 'indexing');
             await prepare(id);
           });
         }

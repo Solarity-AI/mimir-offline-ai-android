@@ -2,6 +2,7 @@ import type {StoredDocument} from '../../repositories/DocumentRepository';
 import {DocumentTextError} from '../../services/rag/documentText';
 import {EmbeddingMemoryError} from '../../services/rag/embed';
 import {EmptyDocumentError} from '../../services/rag/indexer';
+import {foldText} from '../../utils/foldText';
 
 /** `open`: a question can't find its text yet. */
 export type DocumentFilter = 'all' | 'ready' | 'open';
@@ -43,11 +44,11 @@ export function findDocuments(
   documents: readonly StoredDocument[],
   {find, filter, byName, isPreparing}: DocumentQuery,
 ): StoredDocument[] {
-  const term = find.trim().toLocaleLowerCase();
+  const term = foldText(find.trim());
   const found = documents.filter(({id, filename, status}) => {
     const isReady = status === 'ready' && !isPreparing(id);
     return (
-      filename.toLocaleLowerCase().includes(term) &&
+      foldText(filename).includes(term) &&
       (filter === 'all' || isReady === (filter === 'ready'))
     );
   });
@@ -56,6 +57,16 @@ export function findDocuments(
         a.title.localeCompare(b.title, undefined, {numeric: true}),
       )
     : found;
+}
+
+/**
+ * The picked file itself could not be read: it is only in the cloud and the
+ * phone is offline, or the permission to read it ended. A full phone has the
+ * same 2 codes.
+ */
+export function isUnreadable(error: unknown): boolean {
+  const {code, message} = (error ?? {}) as {code?: string; message?: string};
+  return (code === 'ENOENT' || code === 'RNFS') && !message?.includes('ENOSPC');
 }
 
 /** What went wrong, in words for the user. */
