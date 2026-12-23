@@ -1567,6 +1567,13 @@ export const useChatSession = (
         );
       }
 
+      // The user can have another chat open by now.
+      const addNotice = (text: string) =>
+        chatSessionStore.addMessageToSession(
+          messageInfo.sessionId,
+          systemRow(text),
+        );
+
       if (turnAbsorbedError) {
         // Footer already surfaces interrupted / truncationLikely; nothing
         // more to add to chat.
@@ -1590,19 +1597,16 @@ export const useChatSession = (
           error.serverMessage,
           l10n,
         );
-        await chatSessionStore.addMessageToSession(
-          messageInfo.sessionId,
-          systemRow(text),
-        );
+        await addNotice(text);
         AccessibilityInfo.announceForAccessibility(text);
       } else if (errorMessage.includes('network')) {
-        await addSystemMessage(l10n.common.networkError);
+        await addNotice(l10n.common.networkError);
       } else if (isToolArgsParseError) {
         // No turn content to attach the hint to — fall back to a
         // friendly system message instead of the raw native error dump.
-        await addSystemMessage(l10n.chat.toolCallTruncated);
+        await addNotice(l10n.chat.toolCallTruncated);
       } else if (isSpeculativeInitError) {
-        await addSystemMessage(l10n.chat.speculativeInitFailed);
+        await addNotice(l10n.chat.speculativeInitFailed);
       } else if (isContextFullError) {
         // No turn to attach to; surface the banner via a store snapshot
         // rather than dumping the raw "Context is full" native error.
@@ -1612,7 +1616,7 @@ export const useChatSession = (
           isRemote: modelStore.activeModel?.origin === ModelOrigin.REMOTE,
         });
       } else {
-        await addSystemMessage(`${l10n.chat.completionFailed}${errorMessage}`);
+        await addNotice(`${l10n.chat.completionFailed}${errorMessage}`);
       }
     }
     return undone;
