@@ -221,6 +221,34 @@ describe('ModelFileCard', () => {
     expect(checked.size).toBe(24 * GB);
   });
 
+  it('keeps a memory warning while only the last split part has a size (#295)', () => {
+    const GB = 1024 ** 3;
+    const splitFile = (firstPartSize?: number) => ({
+      rfilename: 'Model-Q4_K_M-00001-of-00003.gguf',
+      oid: 'split-last-only-oid',
+      canFitInStorage: true,
+      splitParts: [
+        {rfilename: 'Model-Q4_K_M-00001-of-00003.gguf', size: firstPartSize},
+        {rfilename: 'Model-Q4_K_M-00002-of-00003.gguf'},
+        {rfilename: 'Model-Q4_K_M-00003-of-00003.gguf', size: 4 * GB},
+      ],
+    });
+
+    // The memory check itself finds nothing: it only sees the known 4 GB.
+    const {getByText, rerender} = render(
+      <ModelFileCard modelFile={splitFile()} hfModel={mockHFModel1} />,
+    );
+    // Storage (the size is not complete) and memory.
+    fireEvent.press(getByText('2 Warnings'));
+    expect(getByText(/exceeds your device's total memory/)).toBeTruthy();
+
+    // With a full part's size there is an estimate, and the check decides.
+    rerender(
+      <ModelFileCard modelFile={splitFile(10 * GB)} hfModel={mockHFModel1} />,
+    );
+    expect(getByText('Low Storage')).toBeTruthy();
+  });
+
   it('blocks 1-tap download and displays Will not fit when a split model exceeds phone memory', async () => {
     const hugeSplitFile = {
       rfilename: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf',

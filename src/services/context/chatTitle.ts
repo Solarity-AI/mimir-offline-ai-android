@@ -31,23 +31,16 @@ export function cleanTitle(reply?: string) {
     return;
   }
   const words = title.split(/\s+/u);
-  // Chinese, Japanese, Thai and similar scripts write a phrase without
-  // spaces, so a good title is 1 "word": judge it by its letters instead.
-  if (UNSPACED_SCRIPT.test(title)) {
-    const letters = Array.from(title.replace(/[^\p{L}\p{N}]/gu, '')).length;
-    return letters >= MIN_UNSPACED_LETTERS &&
-      words.every(word => /[\p{L}\p{N}]/u.test(word))
-      ? words.join(' ')
-      : undefined;
-  }
-  if (
-    words.length < 3 ||
-    words.length > 6 ||
-    words.some(word => !/[\p{L}\p{N}]/u.test(word))
-  ) {
+  if (words.length > 6 || words.some(word => !/[\p{L}\p{N}]/u.test(word))) {
     return;
   }
-  return words.join(' ');
+  // Chinese, Japanese, Thai and similar scripts write a phrase without
+  // spaces, so a good title can be 1 "word": count its letters instead.
+  const longEnough = UNSPACED_SCRIPT.test(title)
+    ? Array.from(title.replace(/[^\p{L}\p{N}]/gu, '')).length >=
+      MIN_UNSPACED_LETTERS
+    : words.length >= 3;
+  return longEnough ? words.join(' ') : undefined;
 }
 
 type Pending = {

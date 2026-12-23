@@ -49,6 +49,10 @@ it.each(['潮汐', '。。。。', '月 。'])(
     expect(cleanTitle(value)).toBeUndefined();
   },
 );
+it('keeps the 6-word limit for a title that mixes scripts (#295)', () => {
+  expect(cleanTitle('How do I say 水 in Thai or Lao')).toBeUndefined();
+  expect(cleanTitle('Saying 水 in Thai')).toBe('Saying 水 in Thai');
+});
 it('keeps 40 Unicode characters without trailing dots or broken emoji', () => {
   expect(provisionalTitle('🍎'.repeat(45))).toBe('🍎'.repeat(40));
 });

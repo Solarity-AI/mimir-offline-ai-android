@@ -5,9 +5,12 @@ import {chatSessionRepository} from '../ChatSessionRepository';
 // jest/setup.ts replaces the repository with a stub; test the real one.
 jest.unmock('../ChatSessionRepository');
 
-// An in-memory database: rows per collection, a `key` filter for queries and a
-// write that only keeps its rows when the callback succeeds.
+// An in-memory database that saves like WatermelonDB: `write` is only a lock
+// and rolls nothing back, each `create` commits on its own, and `batch` saves
+// all of its prepared rows or none.
 const mockTables: Record<string, any[]> = {};
+// How many more rows fit: the commit that needs more fails, like a full disk.
+let mockFreeRows = Infinity;
 
 // The shared watermelondb mock's `Q.where` returns {}: keep the filter value.
 jest.mock('@nozbe/watermelondb', () => ({
@@ -16,11 +19,30 @@ jest.mock('@nozbe/watermelondb', () => ({
 }));
 
 jest.mock('../../database', () => {
+  const tableOf = new WeakMap<object, string>();
+  let nextId = 0;
+  const prepare = (name: string, build: (record: any) => void) => {
+    const record = {id: `${name}-${nextId++}`};
+    tableOf.set(record, name);
+    build(record);
+    return record;
+  };
+  const commit = async (records: object[]) => {
+    if (records.length > mockFreeRows) {
+      throw new Error('database or disk is full');
+    }
+    mockFreeRows -= records.length;
+    for (const record of records) {
+      (mockTables[tableOf.get(record)!] ??= []).push(record);
+    }
+  };
   const collection = (name: string) => ({
+    prepareCreate: jest.fn((build: (record: any) => void) =>
+      prepare(name, build),
+    ),
     create: jest.fn(async (build: (record: any) => void) => {
-      const record: any = {id: `${name}-${(mockTables[name] ?? []).length}`};
-      build(record);
-      (mockTables[name] ??= []).push(record);
+      const record = prepare(name, build);
+      await commit([record]);
       return record;
     }),
     query: jest.fn((clause?: any) => ({
@@ -33,19 +55,8 @@ jest.mock('../../database', () => {
   });
   return {
     database: {
-      write: jest.fn(async (callback: () => Promise<void>) => {
-        const before = JSON.stringify(mockTables);
-        try {
-          await callback();
-        } catch (error) {
-          const saved = JSON.parse(before);
-          for (const key of Object.keys(mockTables)) {
-            delete mockTables[key];
-          }
-          Object.assign(mockTables, saved);
-          throw error;
-        }
-      }),
+      write: jest.fn((callback: () => Promise<void>) => callback()),
+      batch: jest.fn((records: object[]) => commit(records)),
       collections: {get: jest.fn((name: string) => collection(name))},
     },
   };
@@ -85,6 +96,7 @@ describe('JSON chat migration', () => {
     for (const key of Object.keys(mockTables)) {
       delete mockTables[key];
     }
+    mockFreeRows = Infinity;
     files = {'/docs/session-metadata.json': JSON.stringify(oldChats)};
     (RNFS.exists as jest.Mock).mockImplementation(
       async (path: string) => path in files,
@@ -132,5 +144,57 @@ describe('JSON chat migration', () => {
     expect(mockTables.messages).toHaveLength(1);
     // The flag file is restored, so later launches skip the database check.
     expect(files['/docs/db-migration-complete.flag']).toBe('true');
+  });
+
+  it('saves nothing when the migration stops half way, then imports each chat once (#295)', async () => {
+    // Room for the first chat only: the save of the second one fails.
+    mockFreeRows = 3;
+    await expect(chatSessionRepository.checkAndMigrateFromJSON()).resolves.toBe(
+      false,
+    );
+    expect(mockTables).toEqual({});
+    expect(files['/docs/db-migration-complete.flag']).toBeUndefined();
+
+    // Next launch, with enough space.
+    mockFreeRows = Infinity;
+    await expect(chatSessionRepository.checkAndMigrateFromJSON()).resolves.toBe(
+      true,
+    );
+    expect(mockTables.chat_sessions.map(row => row.title)).toEqual([
+      'First chat',
+      'Second chat',
+    ]);
+    expect(mockTables.messages).toEqual([
+      expect.objectContaining({
+        sessionId: mockTables.chat_sessions[0].id,
+        text: 'hi',
+        position: 1,
+        createdAt: 1,
+      }),
+    ]);
+    expect(mockTables.completion_settings.map(row => row.sessionId)).toEqual(
+      mockTables.chat_sessions.map(row => row.id),
+    );
+  });
+
+  it('imports the chats when the old settings file is broken (#295)', async () => {
+    files['/docs/global-completion-settings.json'] = '{"temperature": 0.';
+    await expect(chatSessionRepository.checkAndMigrateFromJSON()).resolves.toBe(
+      true,
+    );
+    expect(mockTables.chat_sessions).toHaveLength(2);
+    // Only the marker: no half-read settings.
+    expect(mockTables.global_settings.map(row => row.key)).toEqual([
+      'jsonMigrationComplete',
+    ]);
+  });
+
+  it('imports the old settings for new chats (#295)', async () => {
+    files['/docs/global-completion-settings.json'] = '{"temperature": 0.25}';
+    await chatSessionRepository.checkAndMigrateFromJSON();
+    const saved = mockTables.global_settings.find(
+      row => row.key === 'newChatCompletionSettings',
+    );
+    expect(JSON.parse(saved.value)).toMatchObject({temperature: 0.25});
   });
 });

@@ -179,17 +179,27 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
 
     // A split with a part of unknown size: `convertedModel.size` is only the
     // known parts, which would hide a low-memory warning. Check an estimate.
-    const memoryCheckModel = useMemo(() => {
-      const size = estimateModelFileSize(modelFile) ?? convertedModel.size;
-      return size === convertedModel.size
-        ? convertedModel
-        : {...convertedModel, size};
-    }, [convertedModel, modelFile]);
+    const estimatedSize = estimateModelFileSize(modelFile);
+    const memoryCheckModel = useMemo(
+      () =>
+        estimatedSize === undefined || estimatedSize === convertedModel.size
+          ? convertedModel
+          : {...convertedModel, size: estimatedSize},
+      [convertedModel, estimatedSize],
+    );
 
-    const {shortMemoryWarning, multimodalWarning} = useMemoryCheck(
+    const memoryCheck = useMemoryCheck(
       memoryCheckModel,
       projectionModelForCheck,
     );
+    const {multimodalWarning} = memoryCheck;
+    // No safe estimate (only the small last part has a size): the check above
+    // saw too few bytes to clear the model, so keep the warning.
+    const shortMemoryWarning =
+      memoryCheck.shortMemoryWarning ||
+      (isModelInfoReady && estimatedSize === undefined
+        ? l10n.memory.shortWarning
+        : '');
 
     const warnings = [
       willNotFit && {
