@@ -1,17 +1,22 @@
+import {createHash} from 'crypto';
+import {readFileSync} from 'fs';
+import {join} from 'path';
+
 import {initLlama} from 'llama.rn';
 import rules from '../../../e2e/fixtures/catalog-check.json';
 import {models} from '../../../e2e/fixtures/verified-candidates.json';
 import {type CatalogCheckConfig, runHeadless} from '../catalogCheck';
 
-// The 2nd entry takes images too, so it comes with a projector.
+// Entries 2 to 5 take more than text, so they come with a projector. The 5th
+// takes everything and names it in another order than the report.
 jest.mock('../../../e2e/fixtures/verified-candidates.json', () => {
   const real = jest.requireActual(
     '../../../e2e/fixtures/verified-candidates.json',
   );
-  const [text, image, ...rest] = real.models;
-  const seeing = {
-    ...image,
-    kindsIn: ['text', 'image'],
+  const [text, image, audio, video, omni, ...rest] = real.models;
+  const withProjector = (entry: object, kindsIn: string[]) => ({
+    ...entry,
+    kindsIn,
     projector: {
       hfRepo: 'maker/model-GGUF',
       hfFilename: 'mmproj-model.gguf',
@@ -19,12 +24,26 @@ jest.mock('../../../e2e/fixtures/verified-candidates.json', () => {
       sha256: 'c'.repeat(64),
       revision: 'd'.repeat(40),
     },
+  });
+  return {
+    ...real,
+    models: [
+      text,
+      withProjector(image, ['text', 'image']),
+      withProjector(audio, ['text', 'audio']),
+      withProjector(video, ['text', 'video']),
+      {
+        ...withProjector(omni, ['video', 'audio', 'text', 'image']),
+        thinking: 'none',
+      },
+      ...rest,
+    ],
   };
-  return {...real, models: [text, seeing, ...rest]};
 });
 // A file on the fake disk is its SHA-256. The server sends what was asked for,
 // unless a test names another file.
 const mockFiles = new Map<string, string>();
+const mockResized = new Map<string, number>();
 const mockServer = {
   asked: [] as string[],
   sends: {} as Record<string, string>,
@@ -44,7 +63,7 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   writeFile: async (path, value) => mockFiles.set(path, value),
   mkdir: async () => {},
   stat: async path => ({
-    size: mockSize(mockFiles.get(path)!),
+    size: mockResized.get(path) ?? mockSize(mockFiles.get(path)!),
     isFile: () => true,
   }),
   hash: async path => mockFiles.get(path),
@@ -52,12 +71,14 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   readDir: async () => mockStaged(),
   unlink: async path => mockFiles.delete(path),
 }));
-const [text, image] = models;
+const [text, image, audio, video, omni] = models;
 const mockProjector = image.projector as unknown as NonNullable<
   CatalogCheckConfig['models'][number]['projector']
 >;
 const mockSize = (sha256: string) =>
-  [text, image, mockProjector].find(f => f.sha256 === sha256)?.size;
+  [...models, mockProjector, ...Object.values(rules.media)].find(
+    f => f.sha256 === sha256,
+  )?.size;
 const mockStaged = () =>
   [...mockFiles.keys()].filter(p => p.startsWith('external/long-answer/'));
 
@@ -81,14 +102,36 @@ const configFor = ({
 type Config = ReturnType<typeof configFor>;
 const push = (config: object) =>
   mockFiles.set('external/bench-config.json', JSON.stringify(config));
+
+type MediaKind = keyof typeof rules.media;
+const MEDIA: MediaKind[] = ['image', 'audio', 'video'];
+const mediaPath = {
+  image: 'external/bench-source-test-image.png',
+  audio: 'external/bench-source-test-audio.wav',
+  video: 'external/bench-source-test-video.mp4',
+};
+const pushMedia = (...kinds: MediaKind[]) =>
+  kinds.forEach(kind =>
+    mockFiles.set(mediaPath[kind], rules.media[kind].sha256),
+  );
+const mediaLeft = () =>
+  [...mockFiles.keys()].filter(p => p.startsWith('external/bench-source-'));
 const report = () =>
   JSON.parse(mockFiles.get('external/benchmark-report-test.json')!);
 
 const answer = 'The sky is blue. '.repeat(30).trim();
 const thought = 'private thought';
+type Part = {type: string};
+type Turn = {messages: {content: string | Part[]}[]};
+const mediaIn = ([{content}]: Turn['messages']) =>
+  Array.isArray(content) ? content.filter(p => p.type !== 'text') : [];
+let says: Record<string, string>;
 const ctx = {
   getFormattedChat: jest.fn(),
-  tokenize: async (value: string) => ({tokens: value.split(' ')}),
+  initMultimodal: jest.fn(),
+  tokenize: jest.fn(async (value: string, _?: object) => ({
+    tokens: value.split(' '),
+  })),
   completion: jest.fn(),
   stopCompletion: jest.fn(),
   release: jest.fn(),
@@ -96,14 +139,26 @@ const ctx = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockFiles.clear();
+  mockResized.clear();
   mockServer.asked = [];
   mockServer.sends = {};
-  ctx.getFormattedChat.mockResolvedValue({prompt: 'user turn'});
-  ctx.completion.mockResolvedValue({
-    content: answer,
+  says = {
+    image_url: 'HOUSE',
+    input_audio: 'Banana.',
+    video_url: 'The word is "Train".',
+  };
+  // Like the engine: 1 path per picture, sound or clip in the message.
+  ctx.getFormattedChat.mockImplementation(async messages => ({
+    prompt: 'user turn',
+    media_paths: mediaIn(messages).map(part => part.type),
+  }));
+  ctx.completion.mockImplementation(async ({messages}: Turn) => ({
+    content: says[mediaIn(messages)[0]?.type] ?? answer,
     stopped_eos: true,
     timings: {predicted_per_second: 7.5},
-  });
+  }));
+  ctx.initMultimodal.mockResolvedValue(true);
+  ctx.release.mockResolvedValue(undefined);
   (initLlama as jest.Mock).mockResolvedValue(ctx);
 });
 
@@ -129,6 +184,8 @@ it('writes the load time and 1 text reply as counts, then removes the file', asy
   const written = JSON.stringify(report());
   expect(written).not.toContain('sky');
   expect(written).not.toContain(rules.text.prompt);
+  expect(report().replies[0]).not.toHaveProperty('hit');
+  expect(ctx.initMultimodal).not.toHaveBeenCalled();
   expect(mockStaged()).toEqual([]);
   expect(ctx.release).toHaveBeenCalledTimes(1);
 });
@@ -177,6 +234,7 @@ it('brings the chat file and its projector, and removes both', async () => {
     return ctx;
   });
   push(configFor(image));
+  pushMedia('image');
   await runHeadless('test');
   expect(report()).toMatchObject({outcome: 'complete', cleanup: true});
   expect(mockServer.asked).toEqual([
@@ -196,6 +254,7 @@ it('brings the chat file and its projector, and removes both', async () => {
 it('stops before the load when the server sends another projector', async () => {
   mockServer.sends = {[mockProjector.sha256]: 'e'.repeat(64)};
   push(configFor(image));
+  pushMedia('image');
   await runHeadless('test');
   expect(report()).toMatchObject({outcome: 'error:download', cleanup: true});
   expect(initLlama).not.toHaveBeenCalled();
@@ -235,4 +294,205 @@ it('keeps the counts of a reply that broke off, and fails the run', async () => 
     replies: [{kind: 'text', chars: 0, stop: 'error'}],
   });
   expect(mockStaged()).toEqual([]);
+});
+
+it.each<[MediaKind, (typeof models)[number], object]>([
+  ['image', image, {type: 'image_url', image_url: {url: mediaPath.image}}],
+  [
+    'audio',
+    audio,
+    {type: 'input_audio', input_audio: {format: 'wav', url: mediaPath.audio}},
+  ],
+  ['video', video, {type: 'video_url', video_url: {url: mediaPath.video}}],
+])(
+  'loads the projector and sends 1 request with 1 %s',
+  async (kind, entry, part) => {
+    push(configFor(entry));
+    pushMedia(kind);
+    await runHeadless('test');
+    expect(ctx.initMultimodal.mock.calls).toEqual([
+      [
+        {
+          path: `external/long-answer/${mockProjector.sha256}.gguf`,
+          use_gpu: false,
+          image_max_tokens: 512,
+        },
+      ],
+    ]);
+    expect(ctx.completion).toHaveBeenCalledTimes(2);
+    const [text1, media] = ctx.completion.mock.calls.map(([turn]) => turn);
+    expect(mediaIn(text1.messages)).toEqual([]);
+    const {prompt, maxTokens} = rules.media[kind];
+    expect(media).toMatchObject({
+      messages: [{role: 'user', content: [{type: 'text', text: prompt}, part]}],
+      n_predict: maxTokens,
+    });
+    // The tokens of the file count as prompt tokens.
+    expect(ctx.tokenize).toHaveBeenLastCalledWith('user turn', {
+      media_paths: [(part as Part).type],
+    });
+    expect(report()).toMatchObject({
+      outcome: 'complete',
+      cleanup: true,
+      replies: [{kind: 'text'}, {kind, hit: true, stop: 'model_end'}],
+    });
+    expect(mediaLeft()).toEqual([]);
+  },
+);
+
+it('asks for text, image, audio and video in this order, and writes no word of it', async () => {
+  push(configFor(omni));
+  pushMedia(...MEDIA);
+  await runHeadless('test');
+  const {replies} = report();
+  expect(replies.map(({kind}: {kind: string}) => kind)).toEqual([
+    'text',
+    ...MEDIA,
+  ]);
+  expect(JSON.stringify(replies)).not.toMatch(/house|banana|train|external/i);
+});
+
+it.each<[string, () => unknown]>([
+  ['another hash', () => mockFiles.set(mediaPath.audio, 'f'.repeat(64))],
+  ['another size', () => mockResized.set(mediaPath.audio, 1)],
+  ['no file', () => mockFiles.delete(mediaPath.audio)],
+])('stops before the download on a media file with %s', async (_, spoil) => {
+  push(configFor(omni));
+  pushMedia(...MEDIA);
+  spoil();
+  await runHeadless('test');
+  expect(report()).toMatchObject({
+    outcome: 'error:media',
+    cleanup: true,
+    replies: [],
+  });
+  expect(mockServer.asked).toEqual([]);
+  expect(initLlama).not.toHaveBeenCalled();
+  expect(mediaLeft()).toEqual([]);
+});
+
+it.each([
+  ['house', true],
+  ['The word is **"HOUSE"**.', true],
+  ['warehouse', false],
+  ['houses', false],
+  ['Train', false],
+  ['', false],
+  ['<think>It says house.</think>I cannot read it.', false],
+])('answers %j to the picture: hit is %s', async (content, hit) => {
+  says.image_url = content;
+  push(configFor(image));
+  pushMedia('image');
+  await runHeadless('test');
+  expect(report().replies[1]).toMatchObject({kind: 'image', hit});
+});
+
+// The host fails such an entry. Without these counts it could not.
+it('counts the thinking of an entry that must not think, in every reply', async () => {
+  expect(omni.thinking).toBe('none');
+  ctx.completion.mockImplementation(async (_, send) => {
+    send({token: 'a', reasoning_content: 'a house', content: 'It is empty.'});
+    return {content: 'It is empty.', stopped_eos: true};
+  });
+  push(configFor(omni));
+  pushMedia(...MEDIA);
+  await runHeadless('test');
+  expect(report().replies).toEqual([
+    expect.objectContaining({kind: 'text', thinkingTokens: 2}),
+    ...MEDIA.map(kind =>
+      expect.objectContaining({kind, thinkingTokens: 2, hit: false}),
+    ),
+  ]);
+});
+
+it.each<[string, string, () => unknown]>([
+  [
+    'the config is refused',
+    'error:config',
+    () => push({...configFor(omni), mode: 'long_answer'}),
+  ],
+  [
+    'the server sends another model',
+    'error:download',
+    () => (mockServer.sends = {[omni.sha256]: 'e'.repeat(64)}),
+  ],
+  [
+    'the model does not load',
+    'error:load',
+    () => (initLlama as jest.Mock).mockRejectedValue(new Error('load')),
+  ],
+  [
+    'the projector does not load',
+    'error:load',
+    () => ctx.initMultimodal.mockResolvedValue(false),
+  ],
+  [
+    'the engine drops the file from the message',
+    'error:answer',
+    () =>
+      ctx.getFormattedChat.mockResolvedValue({prompt: 'a', media_paths: []}),
+  ],
+  [
+    'a reply breaks off',
+    'error:answer',
+    () => ctx.completion.mockResolvedValue({content: '', interrupted: true}),
+  ],
+  [
+    'the model does not unload',
+    'error:cleanup',
+    () => ctx.release.mockRejectedValue(new Error('release')),
+  ],
+])('removes the media files when %s', async (_, outcome, spoil) => {
+  push(configFor(omni));
+  pushMedia(...MEDIA);
+  spoil();
+  await runHeadless('test');
+  expect(report().outcome).toBe(outcome);
+  expect(mediaLeft()).toEqual([]);
+});
+
+it('gives a slow phone minutes to read a picture, and still ends a stuck one', async () => {
+  jest.useFakeTimers();
+  try {
+    let end = (_: object) => {};
+    ctx.completion.mockImplementation(({messages}: Turn) =>
+      mediaIn(messages).length
+        ? new Promise(resolve => (end = resolve))
+        : Promise.resolve({content: answer, stopped_eos: true}),
+    );
+    ctx.stopCompletion.mockImplementation(async () =>
+      end({content: '', interrupted: true}),
+    );
+    push(configFor(image));
+    pushMedia('image');
+    const run = runHeadless('test');
+    await jest.advanceTimersByTimeAsync(9 * 60 * 1000);
+    expect(ctx.completion).toHaveBeenCalledTimes(2);
+    expect(ctx.stopCompletion).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(2 * 60 * 1000);
+    await run;
+    expect(report()).toMatchObject({
+      outcome: 'error:answer',
+      replies: [{kind: 'text'}, {kind: 'image', stop: 'stalled', hit: false}],
+    });
+  } finally {
+    ctx.stopCompletion.mockReset();
+    jest.useRealTimers();
+  }
+});
+
+it('pins the media files of the repository, each with its own word', () => {
+  for (const {file, size, sha256, prompt, expect: word} of Object.values(
+    rules.media,
+  )) {
+    const data = readFileSync(
+      join(__dirname, '../../../e2e/fixtures/catalog-media', file),
+    );
+    expect(data.length).toBe(size);
+    expect(createHash('sha256').update(data).digest('hex')).toBe(sha256);
+    expect(size).toBeLessThan(1_000_000);
+    expect(prompt.toLowerCase()).not.toContain(word);
+  }
+  const words = Object.values(rules.media).map(media => media.expect);
+  expect(new Set(words).size).toBe(MEDIA.length);
 });
