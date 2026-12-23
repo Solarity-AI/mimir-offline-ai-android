@@ -117,6 +117,23 @@ it('stops after 120 s without a token', async () => {
   expect(report().outcome).toBe('error:answer');
 });
 
+it("asks all 3 questions with the values the model's maker recommends", async () => {
+  ctx.completion.mockResolvedValue({content: answer, stopped_eos: true});
+  const run = runHeadless('test');
+  await jest.advanceTimersByTimeAsync(120001);
+  await run;
+  const {temperature, top_k, repeat_penalty} = mockPin.sampler!;
+  const recommended = expect.objectContaining({
+    ...{temperature, top_k},
+    penalty_repeat: repeat_penalty,
+  });
+  expect(ctx.completion.mock.calls.map(([turn]) => turn)).toEqual([
+    recommended,
+    recommended,
+    recommended,
+  ]);
+});
+
 it('finishes all 3 turns at the native token cap', async () => {
   ctx.completion.mockResolvedValue({
     content: answer.slice(0, 5391),
