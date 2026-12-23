@@ -46,8 +46,14 @@ export type IndexProgress = (done: number) => void;
 
 export interface DocumentMatches {
   chunks: RetrievedChunk[];
-  /** The documents that could not be searched, for example without their file. */
-  skipped: string[];
+  /** The documents that could not be searched. */
+  skipped: SkippedDocument[];
+}
+
+export interface SkippedDocument {
+  id: string;
+  /** Why it could not be prepared. Undefined when it was deleted. */
+  error?: unknown;
 }
 
 export interface DocumentIndexerDeps {
@@ -222,6 +228,7 @@ export class DocumentIndexer {
     return this.withModel(tight, async () => {
       const {repository, vectorIndex, embedder} = this.deps;
       const usable = new Set<string>();
+      const errors = new Map<string, unknown>();
       const prepare = async (id: string) => {
         const document = await repository.getDocument(id);
         const ready =
@@ -230,6 +237,7 @@ export class DocumentIndexer {
             (await this.indexDocument(id, tight, onProgress, signal).catch(
               error => {
                 console.warn(`Document ${id} can't be searched:`, error);
+                errors.set(id, error);
                 return false;
               },
             )));
@@ -273,7 +281,12 @@ export class DocumentIndexer {
         }
         return search();
       });
-      return {chunks, skipped: docIds.filter(id => !usable.has(id))};
+      return {
+        chunks,
+        skipped: docIds
+          .filter(id => !usable.has(id))
+          .map(id => ({id, error: errors.get(id)})),
+      };
     });
   }
 

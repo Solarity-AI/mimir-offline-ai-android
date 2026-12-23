@@ -9,7 +9,11 @@ import {
   downloadManager,
 } from '../../services/downloads';
 import type {DownloadEventCallbacks} from '../../services/downloads';
-import {documentIndexer, type PickedDocument} from '../../services/rag';
+import {
+  documentIndexer,
+  type PickedDocument,
+  type SkippedDocument,
+} from '../../services/rag';
 import {getSearchModel, searchModelFile} from '../../services/rag/searchModel';
 import {DocumentStore, type PromptRoom} from '../DocumentStore';
 
@@ -406,7 +410,7 @@ describe('DocumentStore', () => {
         signal,
       });
       expect(store.isSearching).toBe(true);
-      search.resolve({chunks: [chunk], skipped: ['b']});
+      search.resolve({chunks: [chunk], skipped: [{id: 'b'}]});
       const {text, sources, skipped} = await asked;
       expect(store.isSearching).toBe(false);
       expect(indexer.findChunks).toHaveBeenCalledWith(
@@ -431,6 +435,26 @@ describe('DocumentStore', () => {
         },
       ]);
       expect(skipped).toBe(1);
+    });
+
+    it('keep why a document could not be used, until it can be used again', async () => {
+      const ask = (skipped: SkippedDocument[], signal?: AbortSignal) => {
+        indexer.findChunks.mockResolvedValue({chunks: [chunk], skipped});
+        return store.prepareQuestion('How heavy?', [row('a'), row('b')], {
+          ...room,
+          signal,
+        });
+      };
+      const error = new Error('This file is damaged');
+      await ask([{id: 'b', error}]);
+      expect([...store.errors]).toEqual([['b', error]]);
+      // A stopped question tells nothing about its documents.
+      const stop = new AbortController();
+      stop.abort();
+      await ask([], stop.signal);
+      expect([...store.errors]).toEqual([['b', error]]);
+      await ask([]);
+      expect(store.errors.size).toBe(0);
     });
 
     it.each([
