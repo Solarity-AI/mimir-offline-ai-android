@@ -21,6 +21,7 @@ action and keep the input above the keyboard.
 | Drawer | Search and newest chats first | Switch, rename or delete |
 | Models | Search and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
 | Documents | Search model with its size, then the documents, newest first | Download the search model, then add documents |
+| Document text | 1 page of text: page 1, or the part that an answer used, marked | Read, turn the page or go back to where it was opened |
 | Settings | Light or dark, folder, version, problem report | Choose 1 item |
 
 ### Taste

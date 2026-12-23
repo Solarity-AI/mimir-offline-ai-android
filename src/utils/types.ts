@@ -674,6 +674,15 @@ export type RootDrawerParamList = {
   Chat: undefined;
   Models: undefined;
   Documents: undefined;
+  /** The reader. The place `[charStart, charEnd)` is in the text of the page. */
+  Document: {
+    id: string;
+    page?: number;
+    charStart?: number;
+    charEnd?: number;
+    /** The page to go back to, if it is not the chat. */
+    from?: 'Documents';
+  };
   Settings: undefined;
 };
 

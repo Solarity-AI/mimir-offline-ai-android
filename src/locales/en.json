@@ -1891,6 +1891,21 @@
       "deleteFailed": "Could not delete the search model. Try again."
     }
   },
+  "documentReader": {
+    "title": "Document",
+    "back": "Back to chat",
+    "backToDocuments": "Back to documents",
+    "opening": "Opening the document…",
+    "page": "Page {{page}} of {{total}}",
+    "previous": "Previous page",
+    "next": "Next page",
+    "noText": "This page has no text.",
+    "removed": "This document was removed from Mimir.",
+    "noFile": "The file of this document is not on this phone. To read all of it, add the file again in Documents.",
+    "citedPart": "This is the part that the answer used:",
+    "failed": "Could not open this document. Try again.",
+    "tryAgain": "Try again"
+  },
   "documentText": {
     "noText": "No text found; OCR comes later",
     "empty": "This file has no text.",

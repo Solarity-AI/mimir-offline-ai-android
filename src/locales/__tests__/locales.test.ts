@@ -43,6 +43,7 @@ const EXPECTED_SECTIONS = [
   'plus',
   'documentText',
   'documents',
+  'documentReader',
 ];
 
 const ALL_LANGUAGES: AvailableLanguage[] = [

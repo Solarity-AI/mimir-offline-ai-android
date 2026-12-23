@@ -1,5 +1,5 @@
 import React from 'react';
-import {Alert, BackHandler} from 'react-native';
+import {Alert, BackHandler, StyleSheet} from 'react-native';
 import {runInAction} from 'mobx';
 import DeviceInfo from 'react-native-device-info';
 import {createDrawerNavigator} from '@react-navigation/drawer';
@@ -45,6 +45,12 @@ const docs = (count: number) =>
 
 const Drawer = createDrawerNavigator();
 let address: Record<string, unknown> | undefined;
+/** The document that the reader got, and where it leads back to. */
+let opened: unknown;
+const Reader = ({route}: {route: {params?: object}}) => {
+  opened = route.params;
+  return null;
+};
 
 async function openPage(initialParams?: Record<string, string>) {
   const Page = ({route}: {route: {params?: object}}) => {
@@ -58,6 +64,7 @@ async function openPage(initialParams?: Record<string, string>) {
         component={Page}
         initialParams={initialParams}
       />
+      <Drawer.Screen name="Document" component={Reader} />
     </Drawer.Navigator>,
     {withSafeArea: true, withNavigation: true},
   );
@@ -79,6 +86,7 @@ const confirm = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  opened = undefined;
   jest.mocked(DeviceInfo.getFreeDiskStorage).mockResolvedValue(12e9);
   store.open.mockResolvedValue(undefined);
   store.deleteDocuments.mockResolvedValue(undefined);
@@ -355,6 +363,59 @@ describe('a document', () => {
         'Could not delete everything. Try again.',
       ),
     );
+  });
+});
+
+describe('a tap on a document', () => {
+  it('opens it to read, also without the search model', async () => {
+    runInAction(() => {
+      store.searchModelState = 'missing';
+      store.documents = [doc('1'), doc('2')];
+    });
+    const view = await openPage();
+    fireEvent.press(view.getByText('Report 2'));
+    expect(opened).toEqual({id: '2', from: 'Documents'});
+  });
+
+  it('has a place of 48 or more that leaves the bin alone', async () => {
+    runInAction(() => {
+      store.documents = [doc('1')];
+    });
+    const view = await openPage();
+    const place = view.getByTestId('open-document-1');
+    expect(StyleSheet.flatten(place.props.style).minHeight).toBe(48);
+    tap(view, 'document-delete-1');
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(opened).toBeUndefined();
+  });
+
+  it.each([
+    ['is being prepared', 'indexing', 0.25],
+    ['is prepared again', 'ready', 0],
+    ['waits for the search model', 'indexing', undefined],
+    ['failed', 'failed', undefined],
+  ] as const)('does nothing while it %s', async (_, status, done) => {
+    runInAction(() => {
+      store.documents = [doc('1', {status})];
+      if (done !== undefined) {
+        store.progress.set('1', done);
+      }
+    });
+    const view = await openPage();
+    fireEvent.press(view.getByText('Report 1'));
+    expect(view.queryByTestId('open-document-1')).toBeNull();
+    expect(opened).toBeUndefined();
+  });
+
+  it('chooses it while the user is choosing', async () => {
+    runInAction(() => {
+      store.documents = docs(6);
+    });
+    const view = await openPage();
+    tap(view, 'documents-choose');
+    fireEvent.press(view.getByText('Report 3'));
+    expect(view.getByText('Delete (1)')).toBeTruthy();
+    expect(opened).toBeUndefined();
   });
 });
 
