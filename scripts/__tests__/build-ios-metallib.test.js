@@ -158,7 +158,7 @@ describe('the parse itself', () => {
   });
 
   it("finds upstream's tensor API kernels, which the script builds", () => {
-    expect(tensorKernels).toEqual(['mul_mm', 'fa_tensor']);
+    expect(tensorKernels).toEqual(['mul_mm_tensor', 'fa_tensor']);
   });
 });
 
@@ -339,7 +339,7 @@ describe('failures', () => {
 
   it.each([
     ['mul_mm.air', 'mul_mm.metal produced no '],
-    ['tensor/mul_mm.air', 'mul_mm.metal produced no '],
+    ['tensor/mul_mm_tensor.air', 'mul_mm_tensor.metal produced no '],
   ])(
     'fails naming the kernel when a compile exits 0 without %s',
     (air, message) => {
@@ -365,7 +365,7 @@ describe('failures', () => {
     expect(fs.readdirSync(app)).toEqual([]);
   });
 
-  it.each(['mul_mm.air', 'tensor/mul_mm.air'])(
+  it.each(['mul_mm.air', 'tensor/mul_mm_tensor.air'])(
     'does not count a %s left over from an earlier build',
     air => {
       const stale = path.join(derived, 'rnllama-metal', air);
