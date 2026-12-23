@@ -245,6 +245,88 @@ const sources: Record<
     displayName: 'Qwen3.5 2B',
     cardUrl: 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF',
   },
+  ec2d5801640099e97d8d7e8003ad4d81f336e757811f03a26173dddf386602fd: {
+    key: 'c-medium-02',
+    displayName: 'OpenBMB MiniCPM5 2B',
+    cardUrl: 'https://huggingface.co/openbmb/MiniCPM5-2B-GGUF',
+  },
+  '02a8b7e17487d326e46d68ce0ba24211e1b80a14c4cd0597fa73c1cd697f52ed': {
+    key: 'c-medium-03',
+    displayName: 'LFM2.5 2.6B',
+    cardUrl: 'https://huggingface.co/LiquidAI/LFM2.5-2.6B-GGUF',
+  },
+  '8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e': {
+    key: 'c-medium-04',
+    displayName: 'SmolLM3 3B',
+    cardUrl: 'https://huggingface.co/ggml-org/SmolLM3-3B-GGUF',
+  },
+  '6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff': {
+    key: 'c-medium-05',
+    displayName: 'Llama 3.2 3B Instruct',
+    cardUrl: 'https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF',
+  },
+  '662b0626cd58f443baea23559b469df6576a81d349649c59413b36a9fb32eb29': {
+    key: 'c-medium-06',
+    displayName: 'Granite 4.1 3B',
+    cardUrl: 'https://huggingface.co/ibm-granite/granite-4.1-3b-GGUF',
+  },
+  ce8becd58f350d8ae0ec3bbb201ab36f750ffab17ab6238f39292d12ab68ea06: {
+    key: 'c-medium-07',
+    displayName: 'Phi-4 Mini Reasoning',
+    cardUrl:
+      'https://huggingface.co/bartowski/microsoft_Phi-4-mini-reasoning-GGUF',
+  },
+  ddd52e18200baab281c5c46f70d544ce4d4fe4846eab1608f2fff48a64554212: {
+    key: 'c-medium-08',
+    displayName: 'Qwen3 4B Thinking',
+    cardUrl: 'https://huggingface.co/unsloth/Qwen3-4B-Thinking-2507-GGUF',
+  },
+  '2436cf4bbac9a16e5dfc7799a140e583c2bc15958f4b24a391f8a8b10ecb8884': {
+    key: 'c-medium-09',
+    displayName: 'LFM2.5-VL 3B',
+    cardUrl: 'https://huggingface.co/LiquidAI/LFM2.5-VL-3B-GGUF',
+  },
+  '9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8': {
+    key: 'c-medium-10',
+    displayName: 'Ministral 3 3B',
+    cardUrl:
+      'https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF',
+  },
+  '882e8d2db44dc554fb0ea5077cb7e4bc49e7342a1f0da57901c0802ea21a0863': {
+    key: 'c-medium-11',
+    displayName: 'Gemma 3 4B',
+    cardUrl: 'https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF',
+  },
+  '66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a': {
+    key: 'c-medium-12',
+    displayName: 'Qwen3-VL 4B Instruct',
+    cardUrl: 'https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF',
+  },
+  '217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14': {
+    key: 'c-medium-13',
+    displayName: 'Qwen3.5 4B',
+    cardUrl: 'https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF',
+  },
+  '4705be8ec22ca23d12632f4b4a3691faa95917d90a06d3cf3c3ec0e91958f1a8': {
+    key: 'c-medium-14',
+    displayName: 'Voxtral Mini 3B',
+    cardUrl: 'https://huggingface.co/ggml-org/Voxtral-Mini-3B-2507-GGUF',
+  },
+  fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634: {
+    key: 'c-medium-15',
+    displayName: 'Gemma 4 E2B',
+    cardUrl: 'https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf',
+  },
+  '79dde517866cfbb5c00230b530de17910fc7fc78f8827554d0e14281ce5faf03': {
+    key: 'c-medium-16',
+    displayName: 'Gemma 4 E4B Mobile',
+    cardUrl: 'https://huggingface.co/unsloth/gemma-4-E4B-it-qat-mobile-GGUF',
+  },
+  '59118f661eaacb93d204723d76355b53347f0940b508c11412f6290fd49158d4': {
+    key: 'c-medium-17',
+    displayName: 'LFM3 Omni 2B',
+    cardUrl: 'https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF',
+  },
 };
 
 // The key is the entry's id in the catalog file. Censored ids start with "c-".

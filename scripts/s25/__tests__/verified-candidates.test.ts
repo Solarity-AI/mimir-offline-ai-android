@@ -140,7 +140,10 @@ describe('censored candidates', () => {
 
   // Per card: the rank of the model that is listed today, then the number of
   // candidates for text, image, audio, and image with audio.
-  it.each([['small', 5, [4, 5, 0, 0]]] as const)(
+  it.each([
+    ['small', 5, [4, 5, 0, 0]],
+    ['medium', 17, [7, 5, 1, 3]],
+  ] as const)(
     'ranks the %s candidates in the approved order',
     (tier, listedRank, perKind) => {
       const pool = candidates.filter(m => m.sizeClass === tier);
