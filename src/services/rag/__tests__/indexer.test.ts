@@ -124,6 +124,7 @@ describe('DocumentIndexer', () => {
   /** The pages of each file, by its path. */
   let files: Record<string, string[]>;
   let readText: jest.Mock;
+  let stopReading: jest.Mock;
   let vectorIndex: ReturnType<typeof makeVectorIndex>;
   let engine: ReturnType<typeof makeEngine>['engine'];
   let indexer: DocumentIndexer;
@@ -185,6 +186,7 @@ describe('DocumentIndexer', () => {
         ? {pages}
         : {pages, notice: 'This file has no text.'};
     });
+    stopReading = jest.fn();
     vectorIndex = makeVectorIndex();
     const made = makeEngine();
     engine = made.engine;
@@ -193,6 +195,7 @@ describe('DocumentIndexer', () => {
       vectorIndex,
       embedder: made.embedder,
       readText,
+      stopReading,
     });
     jest.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -332,8 +335,25 @@ describe('DocumentIndexer', () => {
         },
       }),
       readText,
+      stopReading,
     });
     await expect(importFile('a.pdf', ['battery'])).rejects.toThrow('No memory');
+    await expectNothingLeft();
+  });
+
+  it('stops the reading of a scan when the document is deleted (#44)', async () => {
+    let stopped: (reason: Error) => void = () => {};
+    stopReading.mockImplementation(() => stopped(new Error('Stopped')));
+    readText.mockImplementation(async () => {
+      const reading = new Promise<never>((_, reject) => {
+        stopped = reject;
+      });
+      const [{id}] = await documentRepository.getDocuments();
+      await indexer.deleteDocument(id);
+      return reading;
+    });
+    expect(await importFile('scan.pdf', ['battery'])).toBeNull();
+    expect(stopReading).toHaveBeenCalledWith(readText.mock.calls[0][0]);
     await expectNothingLeft();
   });
 

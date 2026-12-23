@@ -60,6 +60,8 @@ export interface DocumentIndexerDeps {
     path: string,
     mimeType: string,
   ): Promise<{pages: DocPage[]; notice?: string}>;
+  /** Ends `readText` early for a file that is deleted. */
+  stopReading(path: string): void;
 }
 
 /** There is nothing to search in a document. The message is for the user. */
@@ -197,6 +199,7 @@ export class DocumentIndexer {
     // without a document are never read. A running index sees that it is gone.
     const document = await this.deps.repository.deleteDocument(id);
     if (document) {
+      this.deps.stopReading(documentPath(document));
       await this.deleteFiles(document);
     }
   }

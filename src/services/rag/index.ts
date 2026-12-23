@@ -1,6 +1,6 @@
 import {documentRepository} from '../../repositories/DocumentRepository';
 import NativeVectorIndex from '../../specs/NativeVectorIndex';
-import {readDocumentText} from './documentText';
+import {readDocumentText, stopReadingDocument} from './documentText';
 import {LocalEmbedder} from './embed';
 import {DocumentIndexer} from './indexer';
 
@@ -10,6 +10,7 @@ export const documentIndexer = new DocumentIndexer({
   vectorIndex: NativeVectorIndex,
   embedder: new LocalEmbedder(),
   readText: readDocumentText,
+  stopReading: stopReadingDocument,
 });
 
 export {EmptyDocumentError, documentPath} from './indexer';

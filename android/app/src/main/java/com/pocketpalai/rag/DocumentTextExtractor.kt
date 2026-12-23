@@ -1,5 +1,6 @@
 package com.pocketpal.rag
 
+import android.os.CancellationSignal
 import com.tom_roush.pdfbox.contentstream.operator.Operator
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.io.IOUtils
@@ -32,6 +33,7 @@ enum class DocumentTextError(val code: String) {
     UNSAFE_ARCHIVE("E_DOCUMENT_UNSAFE_ARCHIVE"),
     TOO_SLOW("E_DOCUMENT_TOO_SLOW"),
     NO_MEMORY("E_DOCUMENT_NO_MEMORY"),
+    STOPPED("E_DOCUMENT_STOPPED"),
 }
 
 class DocumentTextException(val error: DocumentTextError, message: String, cause: Throwable? = null) :
@@ -49,6 +51,8 @@ object DocumentTextExtractor {
     data class Limits(
         val maxFileBytes: Long = 100 * MB,
         val maxPages: Int = 3_000,
+        /** Pages without text take seconds each, because their picture is read. */
+        val maxScannedPages: Int = 300,
         /** For a PDF page; a DOCX without page breaks is 1 long page. */
         val maxCharsPerPage: Int = 200_000,
         val maxCharsTotal: Int = 5_000_000,
@@ -61,12 +65,17 @@ object DocumentTextExtractor {
         val minFreeHeapBytes: Long = 24 * MB,
     )
 
-    /** The text of each page; a page without text is an empty string, so the numbers stay right. */
+    /**
+     * The text of each page; a page without text is an empty string, so the numbers stay right.
+     * With [ocr] the picture of such a PDF page is read before. [signal] stops everything.
+     */
     fun extractPages(
         file: File,
         mimeType: String,
         limits: Limits = Limits(),
         tempDir: File? = null,
+        ocr: PdfOcrExtractor? = null,
+        signal: CancellationSignal = CancellationSignal(),
     ): List<String> {
         if (mimeType != MIME_PDF && mimeType != MIME_DOCX) {
             throw DocumentTextException(DocumentTextError.UNSUPPORTED, "No reader for this type")
@@ -76,8 +85,13 @@ object DocumentTextExtractor {
             throw DocumentTextException(DocumentTextError.TOO_LARGE, "The file has ${file.length()} bytes")
         }
         return try {
-            val guard = Guard(limits)
-            if (mimeType == MIME_PDF) readPdf(file, limits, guard, tempDir) else readDocx(file, limits, guard)
+            val guard = Guard(limits, signal)
+            if (mimeType == MIME_PDF) {
+                val pages = readPdf(file, limits, guard, tempDir)
+                ocr?.fill(file, pages, limits, signal) ?: pages
+            } else {
+                readDocx(file, limits, guard)
+            }
         } catch (e: DocumentTextException) {
             throw e
         } catch (e: InvalidPasswordException) {
@@ -176,6 +190,10 @@ object DocumentTextExtractor {
 
     private fun describe(e: Throwable): String = "${e.javaClass.simpleName}: ${e.message}"
 
+    internal fun checkStopped(signal: CancellationSignal) {
+        if (signal.isCanceled) throw DocumentTextException(DocumentTextError.STOPPED, "Stopped by the user")
+    }
+
     internal fun tooManyPages(limits: Limits) =
         DocumentTextException(DocumentTextError.TOO_MANY_PAGES, "More than ${limits.maxPages} pages")
 
@@ -222,7 +240,10 @@ object DocumentTextExtractor {
 }
 
 /** Stops a hostile file before it takes all the time or memory of the app. */
-internal class Guard(private val limits: DocumentTextExtractor.Limits) {
+internal class Guard(
+    private val limits: DocumentTextExtractor.Limits,
+    private val signal: CancellationSignal,
+) {
     private val start = System.nanoTime()
     private var work = 0
 
@@ -235,6 +256,7 @@ internal class Guard(private val limits: DocumentTextExtractor.Limits) {
     }
 
     fun check() {
+        DocumentTextExtractor.checkStopped(signal)
         if ((System.nanoTime() - start) / 1_000_000 > limits.maxMillis) {
             throw DocumentTextException(DocumentTextError.TOO_SLOW, "Stopped after ${limits.maxMillis} ms")
         }

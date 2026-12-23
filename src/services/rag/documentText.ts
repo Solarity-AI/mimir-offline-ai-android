@@ -48,6 +48,8 @@ export const REASON_BY_NATIVE_CODE: Record<string, DocumentTextReason> = {
   E_DOCUMENT_UNSAFE_ARCHIVE: 'tooComplex',
   E_DOCUMENT_TOO_SLOW: 'tooComplex',
   E_DOCUMENT_NO_MEMORY: 'tooComplex',
+  // Only a document that the user deletes is stopped, so nobody sees this text.
+  E_DOCUMENT_STOPPED: 'missing',
 };
 
 /** The message is ready to show to the user. */
@@ -118,6 +120,11 @@ async function readNative(path: string, type: string): Promise<DocPage[]> {
     const code = (e as {code?: string} | null)?.code ?? '';
     throw new DocumentTextError(REASON_BY_NATIVE_CODE[code] ?? 'damaged');
   }
+}
+
+/** Stops `readDocumentText` for this file: a long scan takes minutes to read. */
+export function stopReadingDocument(pathOrUri: string): void {
+  NativeDocumentText?.stopReading(toPath(pathOrUri));
 }
 
 /**
