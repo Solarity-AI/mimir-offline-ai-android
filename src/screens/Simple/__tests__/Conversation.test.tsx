@@ -208,6 +208,47 @@ it('mounts both rows without a virtual spacer when opening a short stream', () =
   expect(list.props.data[0].id).toBe(prompt.id);
 });
 
+it('sizes a compact list to its messages and holds the 1st line while a reply streams', () => {
+  const list = (view: ReturnType<typeof render>) =>
+    view.UNSAFE_getByType(FlatList).props;
+  const plain = render(<Conversation messages={[prompt]} generating />);
+  expect(StyleSheet.flatten(list(plain).style)?.flexGrow).toBeUndefined();
+  expect(
+    StyleSheet.flatten(list(plain).contentContainerStyle).paddingTop,
+  ).toBeUndefined();
+  plain.unmount();
+
+  const view = render(
+    <Conversation messages={[prompt]} generating compactHeight />,
+  );
+  const native = view.UNSAFE_getByType(ScrollView)
+    .instance as React.ComponentRef<typeof ScrollView>;
+  const scrollTo = jest.spyOn(native, 'scrollTo');
+  const scrollToEnd = jest.spyOn(native, 'scrollToEnd');
+  // A list that shrinks still scrolls once the messages fill the screen.
+  expect(StyleSheet.flatten(list(view).style)).toMatchObject({
+    flexGrow: 0,
+    flexShrink: 1,
+  });
+  const top = StyleSheet.flatten(list(view).contentContainerStyle).paddingTop;
+  expect(top).toBeGreaterThan(12);
+  for (let chunk = 1; chunk <= 51; chunk++) {
+    const stream = {
+      ...turn,
+      steps: [{content: 'Answer line. '.repeat(chunk), partial: true}],
+    };
+    view.rerender(
+      <Conversation messages={[stream, prompt]} generating compactHeight />,
+    );
+    act(() => list(view).onContentSizeChange?.(760, 100 + 26 * chunk));
+    expect(
+      StyleSheet.flatten(list(view).contentContainerStyle).paddingTop,
+    ).toBe(top);
+  }
+  expect(scrollTo).not.toHaveBeenCalled();
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
 describe('Report this answer', () => {
   const press = (button: string) => {
     const buttons = (Alert.alert as jest.Mock).mock.calls.at(-1)[2];
