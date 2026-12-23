@@ -45,6 +45,8 @@ import {
   sizeTier,
   type LibraryEntry,
 } from '../../utils/libraryCatalog';
+import {badgesFor, kindsOf, type ModelKind} from '../../utils/modelKinds';
+import {KindBadges} from './KindBadges';
 import {useSimpleColors} from './theme';
 
 type Entry = LibraryEntry;
@@ -61,6 +63,16 @@ type Row = {
   entry?: Entry;
   remote?: {hfModel: HuggingFaceModel; modelFile: ModelFile};
 };
+
+/**
+ * The catalog names the kinds of its files. Any other file takes text, plus
+ * images once its projector is on the phone: a search downloads without it.
+ */
+function kindsOfRow({entry, model}: Row): ModelKind[] {
+  if (entry) return kindsOf(entry);
+  const projector = model && modelStore.getProjectionModelStatus(model).state;
+  return projector === 'downloaded' ? ['text', 'image'] : ['text'];
+}
 
 const ram = {small: 6, medium: 8, large: 12};
 const verified = (entry?: Entry) =>
@@ -241,6 +253,11 @@ const ModelCard = observer(
       : model && modelStore.loadingModel?.id === model.id
         ? copy.loading
         : '';
+    const badges = badgesFor({
+      kindsIn: kindsOfRow(row),
+      thinking: entry?.thinking,
+      tools: entry?.tools,
+    });
     const suffix = row.id;
     const testID = model
       ? 'local-card-' + model.id
@@ -267,7 +284,13 @@ const ModelCard = observer(
           <Pressable
             accessibilityRole="button"
             accessibilityState={{expanded: open, selected: loaded}}
-            accessibilityLabel={[name, size, verdict, badge]
+            accessibilityLabel={[
+              name,
+              size,
+              verdict,
+              badge,
+              ...badges.map(kind => lang.models.kinds[kind]),
+            ]
               .filter(Boolean)
               .join(', ')}
             onPress={() => setOpen(value => !value)}
@@ -292,10 +315,13 @@ const ModelCard = observer(
                 accessible={false}
               />
             </View>
-            <Text style={[styles.meta, {color: c.muted}]}>
-              {size} · {verdict}
-              {badge ? ' · ' + badge : ''}
-            </Text>
+            <View style={sheet.facts}>
+              <Text style={[styles.meta, {color: c.muted}]}>
+                {size} · {verdict}
+                {badge ? ' · ' + badge : ''}
+              </Text>
+              <KindBadges badges={badges} />
+            </View>
           </Pressable>
           {model ? (
             loaded ? (
@@ -718,6 +744,13 @@ const sheet = StyleSheet.create({
   },
   dim: {opacity: 0.82},
   summary: {minHeight: 48, justifyContent: 'center'},
+  facts: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 8,
+    rowGap: 4,
+  },
   details: {gap: 8, paddingTop: 12, paddingRight: 8},
   link: {minHeight: 48, justifyContent: 'center'},
 });

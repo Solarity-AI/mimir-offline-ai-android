@@ -509,6 +509,14 @@
       "title": "Not verified with Mimir",
       "body": "It may not load or may stop early on this phone."
     },
+    "kinds": {
+      "text": "Text",
+      "image": "Image",
+      "audio": "Audio",
+      "video": "Video",
+      "thinking": "Thinking",
+      "tools": "Tools"
+    },
     "download": {
       "size": "Download {{size}} · {{free}} free",
       "noSpace": "Not enough storage: needs {{need}}, {{free}} free",
