@@ -9,11 +9,14 @@ import {
   modelsList,
 } from '../../../jest/fixtures/models';
 import {LocalCompletionEngine} from '../../api/completionEngines';
+import {chatSessionRepository} from '../../repositories/ChatSessionRepository';
 import {chatSessionStore, modelStore, palStore, ttsStore} from '../../store';
+import {chatSessionStore as realChatStore} from '../../store/ChatSessionStore';
 import {defaultCompletionParams} from '../../utils/completionSettingsVersions';
-import {assistant, user} from '../../utils/chat';
+import {assistant, derivedText, user} from '../../utils/chat';
+import {l10n} from '../../locales';
 import {LIBRARY_CATALOG} from '../../utils/libraryCatalog';
-import {ModelOrigin} from '../../utils/types';
+import {ModelOrigin, type MessageType} from '../../utils/types';
 import {
   useChatSession,
   type PreparedPrompt,
@@ -438,4 +441,279 @@ describe('a question about documents', () => {
       );
     },
   );
+});
+
+describe('a question that got no answer', () => {
+  const stores = jest.requireMock('../../store');
+  const mockChatStore = stores.chatSessionStore;
+  const question = 'How long does the battery last?';
+  type Ask = {
+    preparePrompt?: SendOptions['preparePrompt'];
+    during?: () => unknown;
+  };
+  const search: Ask = {preparePrompt: () => new Promise(() => {})};
+  /** The rows in the database: they are all that is left when Android ends the app. */
+  let saved: MessageType.Any[];
+
+  // The real chat store, so that the ids of the rows and the messages of the
+  // chat are those of the app. Only the database is a list.
+  beforeEach(() => {
+    let last = 0;
+    saved = [];
+    const save = (message: MessageType.Any) => {
+      saved.push({...message, id: `row-${++last}`});
+      return saved[saved.length - 1];
+    };
+    const settings = {getSettings: () => defaultCompletionParams};
+    const database = chatSessionRepository as any;
+    jest
+      .spyOn(database, 'createSession')
+      .mockImplementation(async (title: any, messages: any) => {
+        messages.forEach(save);
+        return {id: 'new-chat', title, date: new Date().toISOString()};
+      });
+    jest.spyOn(database, 'getSessionById').mockImplementation(async () => ({
+      messages: saved.map(row => ({toMessageObject: () => ({...row})})),
+      completionSettings: settings,
+    }));
+    jest
+      .spyOn(database, 'addMessageToSession')
+      .mockImplementation(async (_: any, message: any) => save(message));
+    jest
+      .spyOn(database, 'deleteMessage')
+      .mockImplementation(async (id: any) => {
+        saved = saved.filter(row => row.id !== id);
+      });
+    realChatStore.sessions = [
+      {
+        ...sessionFixtures[0],
+        id: 'local-chat',
+        title: 'Batteries',
+        settingsSource: 'pal',
+        completionSettings: defaultCompletionParams,
+        messages: [],
+      },
+    ] as any;
+    realChatStore.activeSessionId = 'local-chat';
+    realChatStore.sessionDrafts.clear();
+    stores.chatSessionStore = realChatStore;
+    answerWith({content: 'All day.', text: 'All day.'});
+  });
+
+  afterEach(() => {
+    stores.chatSessionStore = mockChatStore;
+  });
+
+  const answerWith = (result: object) =>
+    (context.completion as jest.Mock).mockImplementation(
+      async (_params, onData) => {
+        onData?.(result);
+        return result;
+      },
+    );
+
+  /** The model gives these words, then goes on until it is stopped. */
+  const answerUntilStopped = (words: object, error?: Error): Ask => {
+    let end = () => {};
+    (context.completion as jest.Mock).mockImplementationOnce(
+      (_params, onData) =>
+        new Promise((resolve, reject) => {
+          onData?.(words);
+          end = () =>
+            error
+              ? reject(error)
+              : resolve({text: '', content: '', ...words, interrupted: true});
+        }),
+    );
+    (context.stopCompletion as jest.Mock).mockImplementation(async () => end());
+    return {};
+  };
+
+  /** 1 open chat page, for all the questions of a test. */
+  const openChat = () => {
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, user, assistant),
+    );
+    const home = () => modelStore.abortActiveGeneration();
+    const stop = () => result.current.handleStopPress();
+    const ask = async (text: string, {preparePrompt, during}: Ask = {}) => {
+      let sent!: Promise<unknown>;
+      await act(async () => {
+        sent = result.current.handleSendPress(
+          {type: 'text', text},
+          {localChatOnly: true, preparePrompt},
+        );
+        await new Promise(resolve => setTimeout(resolve, 20));
+      });
+      await act(async () => {
+        await during?.();
+        await sent;
+      });
+    };
+    /** Sends what stands in the field, as the send button does. */
+    const askAgain = async (more = '') => {
+      const text = field() + more;
+      realChatStore.clearDraft(realChatStore.activeSessionId!);
+      await ask(text);
+    };
+    return {ask, askAgain, home, stop};
+  };
+
+  const field = () => realChatStore.getDraft(realChatStore.activeSessionId!);
+  const shown = () =>
+    realChatStore.currentSessionMessages
+      .map(row => derivedText(row) || 'no answer')
+      .reverse();
+
+  const ids = () =>
+    realChatStore.currentSessionMessages.map(row => row.id).reverse();
+  /** The chat as the engine got it, without the system prompt. */
+  const readByModel = () =>
+    (context.completion as jest.Mock).mock.lastCall[0].messages
+      .filter((row: any) => row.role !== 'system')
+      .map((row: any) => row.content);
+
+  const places: Array<[string, string | null]> = [
+    ['an open chat', 'local-chat'],
+    ['a new chat', null],
+  ];
+  const phases: Array<[string, () => Ask]> = [
+    ['while it searches the documents', () => search],
+    ['before the 1st word', () => answerUntilStopped({})],
+    [
+      'while the model thinks',
+      () => answerUntilStopped({reasoning_content: 'The battery'}),
+    ],
+    [
+      'while the model reads the text of the documents',
+      () => ({
+        ...answerUntilStopped({}),
+        preparePrompt: async () => ({text: 'Excerpts', metadata: {}}),
+      }),
+    ],
+    [
+      'when the model ends with an error',
+      () => answerUntilStopped({}, new Error('context released')),
+    ],
+  ];
+
+  describe.each(places)('in %s', (_place, sessionId) => {
+    beforeEach(() => {
+      realChatStore.activeSessionId = sessionId;
+    });
+
+    it.each(phases)(
+      'comes back after Home %s, and a new send shows it 1 time',
+      async (_phase, begin) => {
+        const {ask, askAgain, home} = openChat();
+        await ask(question, {...begin(), during: home});
+        expect(shown()).toEqual([question]);
+        // Android can end the app now: the field is empty then.
+        expect(saved.map(derivedText)).toEqual([question]);
+        expect(field()).toBe(question);
+
+        await askAgain();
+        expect(shown()).toEqual([question, 'All day.']);
+        expect(readByModel()).toEqual([question]);
+        expect(field()).toBe('');
+      },
+    );
+
+    it('comes back with a notice under it, and a new send takes the place of both', async () => {
+      const {ask, askAgain} = openChat();
+      await ask(question, {
+        preparePrompt: async () => ({notice: 'No text was found'}),
+      });
+      expect(shown()).toEqual([question, 'No text was found']);
+      expect(field()).toBe(question);
+      // Without the ids of the database, no row could be deleted.
+      const old = saved.map(row => row.id);
+      expect(ids()).toEqual(old);
+
+      await askAgain();
+      expect(shown()).toEqual([question, 'All day.']);
+      expect(saved.filter(row => old.includes(row.id))).toEqual([]);
+      expect(readByModel()).toEqual([question]);
+    });
+
+    it.each<[string, () => unknown]>([
+      [
+        'before the run starts',
+        () =>
+          (modelStore.acquireGeneration as jest.Mock).mockResolvedValueOnce(
+            null,
+          ),
+      ],
+      ['and its context is gone', () => (modelStore.context = undefined)],
+    ])('comes back when the model is freed %s', async (_when, free) => {
+      const {ask} = openChat();
+      free();
+      await ask(question);
+      expect(shown()).toEqual([l10n.en.chat.modelNotLoaded]);
+      expect(field()).toBe(question);
+    });
+
+    it.each(phases.slice(0, 4))(
+      'stays in the chat after Stop %s, and the field stays empty',
+      async (_phase, begin) => {
+        const {ask, stop} = openChat();
+        await ask(question, {...begin(), during: stop});
+        const stopped = shown();
+        expect(stopped[0]).toBe(question);
+        expect(field()).toBe('');
+
+        await ask(question);
+        expect(shown()).toEqual([...stopped, question, 'All day.']);
+      },
+    );
+  });
+
+  it('keeps the words that the model gave before Home', async () => {
+    const {ask, home} = openChat();
+    answerUntilStopped({content: 'All'});
+    await ask(question, {during: home});
+    expect(shown()).toEqual([question, 'All']);
+    expect(field()).toBe('');
+  });
+
+  it('comes back in the chat that asked when another one is opened during the notice', async () => {
+    const {ask} = openChat();
+    (modelStore.acquireGeneration as jest.Mock).mockResolvedValueOnce(null);
+    jest
+      .spyOn(chatSessionRepository as any, 'addMessageToSession')
+      .mockImplementationOnce(async () => {
+        realChatStore.activeSessionId = 'other';
+        return {id: 'row-1'};
+      });
+    await ask(question);
+    expect(realChatStore.getDraft('local-chat')).toBe(question);
+  });
+
+  it('stays in the chat when another question is sent', async () => {
+    const {ask, home} = openChat();
+    await ask(question, {...search, during: home});
+    await ask('Which colours are there?');
+    expect(shown()).toEqual([question, 'Which colours are there?', 'All day.']);
+  });
+
+  it('goes 1 time to the model, after an older question and its answer', async () => {
+    const {ask, askAgain, home} = openChat();
+    await ask('Which colours are there?');
+    await ask(question, {...search, during: home});
+    await askAgain();
+    expect(readByModel()).toEqual([
+      'Which colours are there?',
+      'All day.',
+      question,
+    ]);
+  });
+
+  it('goes 1 time to the model when more is written behind it', async () => {
+    const {ask, askAgain, home} = openChat();
+    await ask(question, {...search, during: home});
+    await askAgain(' And in winter?');
+    const longer = question + ' And in winter?';
+    expect(shown()).toEqual([longer, 'All day.']);
+    expect(readByModel()).toEqual([longer]);
+  });
 });

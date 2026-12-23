@@ -1,4 +1,6 @@
 import React from 'react';
+import {StyleSheet} from 'react-native';
+
 import {runInAction} from 'mobx';
 
 import {LlamaContext} from 'llama.rn';
@@ -8,6 +10,7 @@ import {
   act,
   waitFor,
   within,
+  screen,
 } from '../../../../jest/test-utils';
 import {ChatScreen} from '../ChatScreen';
 
@@ -28,6 +31,16 @@ const render = (ui: React.ReactElement, options: any = {}) =>
 // token ('low'); map the token through the same table the component uses.
 const effortLabels = l10n.en.components.modelSettingsSheet.effortLevels;
 const effortLabel = (token: keyof typeof effortLabels) => effortLabels[token];
+
+// Until the settings are read the button is on, and a tap turns it off. It says
+// "Think" then and when it is off, so only its color tells the 2 apart.
+const waitUntilOff = () =>
+  waitFor(() =>
+    expect(
+      StyleSheet.flatten(screen.getByTestId('thinking-toggle').props.style)
+        .backgroundColor,
+    ).toBeUndefined(),
+  );
 
 describe('ChatScreen', () => {
   let llamaRN;
@@ -564,7 +577,8 @@ describe('ChatScreen reasoning override reaches the pill (live, no remount)', ()
 
     // The pill starts binary and settled OFF (no effort label, no graded cycle
     // available yet).
-    await waitFor(() => expect(pill().getByText(thinkText)).toBeTruthy());
+    await waitUntilOff();
+    expect(pill().getByText(thinkText)).toBeTruthy();
 
     // User saves a graded-effort override on the model card. This is the exact
     // writer the ModelSettingsSheet calls.
@@ -639,7 +653,8 @@ describe('ChatScreen reasoning override reaches the pill (live, no remount)', ()
     const pill = () => within(getByTestId('thinking-toggle'));
     const thinkText = l10n.en.components.chatInput.thinkingToggle.thinkText;
 
-    await waitFor(() => expect(pill().getByText(thinkText)).toBeTruthy());
+    await waitUntilOff();
+    expect(pill().getByText(thinkText)).toBeTruthy();
 
     for (const expected of ['low', 'medium', 'high'] as const) {
       await act(async () => {
@@ -744,7 +759,8 @@ describe('ChatScreen graded effort pill cycle', () => {
     const pill = () => within(getByTestId('thinking-toggle'));
 
     // The init effect resolves enable_thinking:false → pill settles to OFF.
-    await waitFor(() => expect(pill().getByText(thinkText)).toBeTruthy());
+    await waitUntilOff();
+    expect(pill().getByText(thinkText)).toBeTruthy();
 
     for (const expected of ['low', 'medium', 'high'] as const) {
       await act(async () => {
