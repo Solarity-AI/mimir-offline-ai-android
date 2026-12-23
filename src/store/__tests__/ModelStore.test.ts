@@ -53,6 +53,10 @@ import iosBundledRules from '../bundledDeviceRules/rules.ios.json';
 import hfGemma3VisionRepos from '../../../jest/fixtures/hfGemma3VisionRepos.json';
 import {hfAsModel} from '../../utils';
 import {processHFSearchResults} from '../../utils/hf';
+import {
+  RECOMMENDED_DEFAULT_MODELS,
+  toRecommendedDownloadPair,
+} from '../../utils/recommendedModels';
 import type {HuggingFaceModel, ModelFile} from '../../utils/types';
 import {l10n, t} from '../../locales';
 import {NetworkError} from '../../utils/errors';
@@ -3955,6 +3959,65 @@ describe('ModelStore', () => {
 
         expect(snapshot(modelStore.models)).toEqual(before);
         expect(modelStore.models.find(m => m.id === preset.id)).toBe(preset);
+      });
+
+      describe('with a catalog file', () => {
+        const catalog = toRecommendedDownloadPair({
+          ...RECOMMENDED_DEFAULT_MODELS[0],
+          revision: '0123456789abcdef0123456789abcdef01234567',
+        });
+        const searchFile: ModelFile = {
+          rfilename: catalog.modelFile.rfilename,
+          size: 1,
+          url: 'https://huggingface.co/owner/repo/resolve/main/older.gguf',
+        };
+
+        it('gives a record that is not downloaded the pinned file', async () => {
+          const record = seedRecord(hfAsModel(catalog.hfModel, searchFile));
+
+          await modelStore.addHFModel(catalog.hfModel, catalog.modelFile);
+
+          expect(record.hfModelFile?.pinned).toBe(true);
+          expect(record.hfModelFile?.lfs?.oid).toBe(
+            RECOMMENDED_DEFAULT_MODELS[0].sha256,
+          );
+          expect(record.downloadUrl).toBe(catalog.modelFile.url);
+          expect(record.size).toBe(catalog.modelFile.size);
+        });
+
+        it('drops the pin when a search result of the same file is picked', async () => {
+          const record = seedRecord(
+            hfAsModel(catalog.hfModel, catalog.modelFile),
+          );
+
+          await modelStore.addHFModel(catalog.hfModel, searchFile);
+
+          expect(record.hfModelFile?.pinned).toBeUndefined();
+          expect(record.downloadUrl).toBe(searchFile.url);
+        });
+
+        it('leaves a downloaded record on its own file', async () => {
+          const record = seedRecord(
+            {...hfAsModel(catalog.hfModel, searchFile), isDownloaded: true},
+            true,
+          );
+          const before = snapshot(record);
+
+          await modelStore.addHFModel(catalog.hfModel, catalog.modelFile);
+
+          expect(snapshot(record)).toEqual(before);
+        });
+
+        it('leaves a running download on its own file', async () => {
+          const record = seedRecord(hfAsModel(catalog.hfModel, searchFile));
+          const before = snapshot(record);
+          (downloadManager.isDownloading as jest.Mock).mockReturnValue(true);
+
+          await modelStore.addHFModel(catalog.hfModel, catalog.modelFile);
+          (downloadManager.isDownloading as jest.Mock).mockReturnValue(false);
+
+          expect(snapshot(record)).toEqual(before);
+        });
       });
 
       it('leaves an onboarding entry (no siblings) text-only', async () => {

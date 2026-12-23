@@ -697,6 +697,7 @@ export class DownloadManager {
         progressInterval: 1000,
         ...(authToken ? {authToken} : {}),
         ...(sha256 ? {sha256} : {}),
+        ...(sha256 && model.hfModelFile?.pinned ? {pinned: true} : {}),
       };
       await ensureNotificationPermission();
       this.throwIfCancelledBeforeStart(model.id);
