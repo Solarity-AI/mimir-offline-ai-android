@@ -46,8 +46,10 @@ Use system type at 16–18 sp for messages, 14–15 sp for supporting text and
 22–26 sp for the welcome line. Keep touch areas at least 48 dp. Use a 4 dp
 spacing unit, 16 dp side margins and 12 dp between related rows. Use 12 dp
 corners for message surfaces and 24 dp for the composer. Limit the reading
-column to 760 dp. Keep history beside it on large displays. Respect safe areas, larger type and the keyboard. Let
-long names wrap in rows and shorten them only in the header. Native drawer
+column to 760 dp. From 1200 dp, Welcome may use 1040 dp and Models 1120 dp
+with its 2 category cards side by side, each at its own height. Keep
+history beside it on large displays. Respect safe areas, larger type and the
+keyboard. Let long names wrap in rows and shorten them only in the header. Native drawer
 motion is sufficient. Keep interaction feedback immediate and support
 reduced motion without custom transitions.
 

@@ -21,6 +21,9 @@ import {
 import {IconAction} from './Controls';
 import {useSimpleColors} from './theme';
 
+// From this width the Welcome and Models screens use more than the reading column.
+export const LARGE_DISPLAY_WIDTH = 1200;
+
 export function Page({
   title,
   children,
