@@ -1853,6 +1853,7 @@
     "errors": {
       "notPrepared": "Could not prepare this document.",
       "notAdded": "Could not add this file. Check the free storage on your phone, then add it again.",
+      "notRead": "Could not read this file. If it is in a cloud drive, download it to your phone first, then add it again.",
       "noMemory": "Not enough free memory. Close other apps or load a smaller chat model, then try again."
     },
     "notAddedOne": "1 file was not added",
@@ -1879,11 +1880,13 @@
     "deleteChosen": "Delete ({{count}})",
     "deleteMany": "Delete {{count}} documents?",
     "deleteText": "Mimir deletes its copy and the text it prepared. The file you picked stays where it is.",
+    "deleteTextMany": "Mimir deletes its copies and the text it prepared. The files you picked stay where they are.",
     "deleteFailed": "Could not delete everything. Try again.",
     "searchModel": {
       "why": "To search your documents, Mimir needs a small search model. It runs on this phone.",
       "download": "Download search model",
       "downloading": "Downloading search model",
+      "waiting": "Without a connection it waits, then goes on by itself. You can leave this page.",
       "downloadFailed": "The download stopped. Check your connection and try again.",
       "size": "Search model · {{size}}",
       "delete": "Delete search model",

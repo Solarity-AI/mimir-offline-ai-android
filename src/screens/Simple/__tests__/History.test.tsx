@@ -80,6 +80,9 @@ it('lists newest chats first and filters titles without losing the full history'
   fireEvent.changeText(view.getByLabelText('Search chats'), ' TIDE ');
   expect(view.getByText('Coastal tides')).toBeTruthy();
   expect(view.queryByText('Rain garden')).toBeNull();
+  // The capital İ of a Turkish keyboard is an i too.
+  fireEvent.changeText(view.getByLabelText('Search chats'), 'TİDE');
+  expect(view.getByText('Coastal tides')).toBeTruthy();
   fireEvent.changeText(view.getByLabelText('Search chats'), 'missing');
   expect(view.getByText('No chats found')).toBeTruthy();
   fireEvent.changeText(view.getByLabelText('Search chats'), '');

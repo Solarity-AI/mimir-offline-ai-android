@@ -44,6 +44,7 @@ import {
   documentErrorText,
   documentKind,
   findDocuments,
+  isUnreadable,
   type DocumentFilter,
 } from './documentList';
 import {Action, Page, Progress, styles} from './Layout';
@@ -77,6 +78,7 @@ const SearchModel = observer(() => {
           label={copy.downloading}
           value={documentStore.downloadProgress}
         />
+        <Text style={[styles.meta, {color: c.muted}]}>{copy.waiting}</Text>
         <Action
           label={cancel}
           testID="search-model-cancel"
@@ -152,7 +154,11 @@ const FailedImports = observer(() => {
         failed.slice(0, SHOWN_FAILURES).map(({name, error}, i) => (
           <Text key={i} style={[styles.meta, {color: c.text}]}>
             {name}:{' '}
-            {documentErrorText(error, copy.errors, copy.errors.notAdded)}
+            {documentErrorText(
+              error,
+              copy.errors,
+              isUnreadable(error) ? copy.errors.notRead : copy.errors.notAdded,
+            )}
           </Text>
         ))}
       {isOpen && failed.length > SHOWN_FAILURES && (
@@ -568,7 +574,7 @@ export const SimpleDocuments = observer(() => {
       documents.length === 1
         ? t(copy.deleteTitle, {name: documents[0].title})
         : t(copy.deleteMany, {count: documents.length}),
-      copy.deleteText,
+      documents.length === 1 ? copy.deleteText : copy.deleteTextMany,
       [
         {text: common.cancel, style: 'cancel'},
         {
