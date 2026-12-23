@@ -33,6 +33,26 @@ it('lists every selected file of the catalog file in its category without invent
   }
 });
 
+it('shows the same 33 models in the same order while candidates wait for their device test', () => {
+  const waiting = models.filter(m => m.category === 'censored' && !m.star);
+  expect(waiting.length).toBeGreaterThan(0);
+  const numbers = Array.from({length: 10}, (_, i) =>
+    String(i + 1).padStart(2, '0'),
+  );
+  expect(
+    LIBRARY_CATALOG.map(
+      entry => models.find(m => m.sha256 === entry.sha256)?.id,
+    ),
+  ).toEqual([
+    ...['small', 'medium', 'large'].flatMap(tier =>
+      numbers.map(n => `${tier}-${n}`),
+    ),
+    'c-small-01',
+    'c-medium-01',
+    'c-large-01',
+  ]);
+});
+
 it('keeps the 3 censored models that were written in code before', () => {
   const censored = LIBRARY_CATALOG.filter(m => m.category === 'censored');
   expect(censored.map(m => [m.summary, m.sizeBytes, m.sha256])).toEqual([

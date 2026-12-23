@@ -163,3 +163,18 @@ it('does not exit benchmark mode or run cleanup when enterBenchmarkMode rejects'
     exitSpy.mockRestore();
   }
 });
+
+it('removes both files a stopped run left behind', async () => {
+  const left = ['a', 'b'].map(c => c.repeat(64));
+  mockFiles.set('internal/long-answer-owner', left.join('\n'));
+  for (const hash of left) {
+    mockFiles.set(`external/long-answer/${hash}.gguf`, 'gguf');
+  }
+  ctx.completion.mockRejectedValue(new Error('failed'));
+  await runHeadless('test');
+  expect(report()).toMatchObject({outcome: 'error:answer', cleanup: true});
+  expect([...mockFiles.keys()].sort()).toEqual([
+    'external/bench-config.json',
+    'external/benchmark-report-test.json',
+  ]);
+});

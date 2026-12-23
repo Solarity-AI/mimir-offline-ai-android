@@ -52,7 +52,8 @@ export const SimpleHistory = observer(
 
     const navigate = (route: string) => {
       Keyboard.dismiss();
-      navigation.navigate(route);
+      // merge keeps the page's own parameters, such as the Models kind filter.
+      navigation.navigate(route, undefined, {merge: true});
       navigation.closeDrawer();
     };
     const open = async (session: SessionMetaData) => {

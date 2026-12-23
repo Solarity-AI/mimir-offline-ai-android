@@ -69,6 +69,36 @@ describe('recommendedModels (Small, Medium, Large uncensored defaults)', () => {
     }
   });
 
+  it('adds the projector of an entry as its own pinned file', () => {
+    const [entry] = RECOMMENDED_DEFAULT_MODELS;
+    const projector = {
+      hfRepo: 'owner/sample-projector-GGUF',
+      hfFilename: 'mmproj-F16.gguf',
+      size: 900_000_000,
+      sha256: 'b'.repeat(64),
+      revision: '0123456789abcdef0123456789abcdef01234567',
+    };
+
+    const {hfModel, modelFile} = toRecommendedDownloadPair({
+      ...entry,
+      projector,
+    });
+
+    expect(hfModel.siblings).toEqual([
+      modelFile,
+      expect.objectContaining({
+        rfilename: projector.hfFilename,
+        size: projector.size,
+        url: `https://huggingface.co/${projector.hfRepo}/resolve/${projector.revision}/${projector.hfFilename}`,
+        lfs: expect.objectContaining({oid: projector.sha256}),
+        pinned: true,
+        ggufRole: 'projector',
+      }),
+    ]);
+    expect(modelFile.size).toBe(entry.sizeBytes);
+    expect(toRecommendedDownloadPair(entry).hfModel.siblings).toHaveLength(1);
+  });
+
   it('pins a catalog file and downloads the revision of its entry', () => {
     const [entry] = RECOMMENDED_DEFAULT_MODELS;
     const revision = '0123456789abcdef0123456789abcdef01234567';

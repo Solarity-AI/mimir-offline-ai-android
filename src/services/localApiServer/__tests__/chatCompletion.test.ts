@@ -10,6 +10,8 @@ import type {
   CompletionResult,
   CompletionStreamData,
 } from '../../../utils/completionTypes';
+import {LIBRARY_CATALOG} from '../../../utils/libraryCatalog';
+import {ModelOrigin} from '../../../utils/types';
 import {
   ResponseChannel,
   serveChatCompletion,
@@ -286,6 +288,53 @@ describe('serveChatCompletion', () => {
       chatSessionStore.newChatCompletionSettings = saved.settings;
     }
   });
+
+  it.each([
+    [
+      0.1,
+      {temperature: 0.1, penalty_repeat: 1.1},
+      {temperature: 0.7},
+      {temperature: 0.7, penalty_repeat: 1.1},
+    ],
+    // Many apps send 0, which is also this app's own value.
+    [
+      1,
+      {temperature: 1, penalty_present: 1.5},
+      {presence_penalty: 0},
+      {temperature: 1, penalty_present: 0},
+    ],
+  ])(
+    "lets the request's own values win over the maker's of a catalog model with temperature %s",
+    async (temperature, maker, asked, served) => {
+      const fake = withLocalModel();
+      const loaded = mockStore.models.find(
+        m => m.id === mockStore.activeModelId,
+      )!;
+      const saved = {...loaded};
+      const entry = LIBRARY_CATALOG.find(
+        m => m.sampler?.temperature === temperature,
+      )!;
+      Object.assign(loaded, {origin: ModelOrigin.HF, hash: entry.sha256});
+      try {
+        for (const own of [{}, asked]) {
+          const serving = serveChatCompletion(
+            {...body(), ...own},
+            makeChannel().channel,
+          );
+          await flush();
+          fake.settle({});
+          await serving;
+        }
+        const [first, second] = fake.context.completion.mock.calls.map(
+          call => call[0],
+        );
+        expect(first).toMatchObject(maker);
+        expect(second).toMatchObject(served);
+      } finally {
+        Object.assign(loaded, {origin: saved.origin, hash: saved.hash});
+      }
+    },
+  );
 
   it('answers 503 without a completion when the lease is aborted at the grant', async () => {
     const fake = withLocalModel();

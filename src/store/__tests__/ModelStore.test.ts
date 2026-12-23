@@ -51,9 +51,11 @@ import {readDeviceSignals} from '../../services/deviceRules/signals';
 import androidBundledRules from '../bundledDeviceRules/rules.android.json';
 import iosBundledRules from '../bundledDeviceRules/rules.ios.json';
 import hfGemma3VisionRepos from '../../../jest/fixtures/hfGemma3VisionRepos.json';
+import {fitFor} from '../../screens/Simple/library';
 import {hfAsModel} from '../../utils';
 import {processHFSearchResults} from '../../utils/hf';
 import {
+  isPairComplete,
   RECOMMENDED_DEFAULT_MODELS,
   toRecommendedDownloadPair,
 } from '../../utils/recommendedModels';
@@ -3495,6 +3497,372 @@ describe('ModelStore', () => {
     });
   });
 
+  describe('a catalog model and its projector as 1 download', () => {
+    const revision = '0123456789abcdef0123456789abcdef01234567';
+    const {hfModel, modelFile} = toRecommendedDownloadPair({
+      ...RECOMMENDED_DEFAULT_MODELS[0],
+      revision,
+      projector: {
+        hfRepo: 'owner/projector-GGUF',
+        hfFilename: 'mmproj-F16.gguf',
+        size: 1_000_000_000,
+        sha256: 'b'.repeat(64),
+        revision,
+      },
+    });
+    const projectorFile = hfModel.siblings[1];
+    const chat: Model = {
+      ...hfAsModel(hfModel, modelFile),
+      visionEnabled: true,
+    };
+    const projector = hfAsModel(hfModel, projectorFile);
+    // Another file of the same repository that uses the same projector.
+    const sibling: Model = {
+      ...chat,
+      id: `${hfModel.id}/other-Q8_0.gguf`,
+      filename: 'other-Q8_0.gguf',
+    };
+
+    type Bytes = [Model, number][];
+    const manager = downloadManager as unknown as {
+      isDownloading: jest.Mock;
+      cancelDownload: jest.Mock;
+      startDownload: jest.Mock;
+      activeJobs?: unknown[];
+    };
+    const exists = RNFS.exists as jest.Mock;
+    const unlink = RNFS.unlink as jest.Mock;
+    const mocks = [
+      manager.isDownloading,
+      manager.cancelDownload,
+      manager.startDownload,
+      exists,
+      unlink,
+    ];
+    let previous: any[] = [];
+
+    // The complete files by name, and the bytes of each running download by id.
+    const disk = new Set<string>();
+    const running = new Map<string, number>();
+    const nameOf = (path: string) => path.split('/').pop()!;
+
+    beforeEach(() => {
+      disk.clear();
+      running.clear();
+      previous = mocks.map(mock => mock.getMockImplementation());
+      manager.isDownloading.mockImplementation(id => running.has(id));
+      manager.cancelDownload.mockImplementation(async id => {
+        running.delete(id);
+      });
+      manager.startDownload.mockImplementation(async (model: Model) => {
+        running.set(model.id, 0);
+      });
+      exists.mockImplementation(async path => disk.has(nameOf(path)));
+      unlink.mockImplementation(async path => {
+        disk.delete(nameOf(path));
+      });
+      Object.defineProperty(manager, 'activeJobs', {
+        configurable: true,
+        get: () =>
+          [...running].map(([id, bytesDownloaded]) => {
+            const model = modelStore.models.find(m => m.id === id)!;
+            return {
+              model,
+              state: {
+                progress: {
+                  bytesDownloaded,
+                  bytesTotal: model.size,
+                  progress: 12,
+                  speed: `speed of ${model.filename}`,
+                  eta: `eta of ${model.filename}`,
+                },
+              },
+            };
+          }),
+      });
+    });
+
+    afterEach(() => {
+      mocks.forEach((mock, i) => mock.mockImplementation(previous[i]));
+      delete manager.activeJobs;
+      runInAction(() => {
+        modelStore.models = [];
+      });
+    });
+
+    const seed = (
+      complete: Model[],
+      inFlight: Bytes = [],
+      others: Model[] = [],
+    ) => {
+      complete.forEach(m => disk.add(m.filename!));
+      inFlight.forEach(([m, bytes]) => running.set(m.id, bytes));
+      runInAction(() => {
+        modelStore.models = [chat, projector, ...others].map(m => ({
+          ...m,
+          isDownloaded: disk.has(m.filename!),
+        }));
+      });
+      return modelStore.models[0];
+    };
+    const ready = () => isPairComplete(modelStore.models[0], modelStore.models);
+    const started = () =>
+      manager.startDownload.mock.calls.map(([model]) => model.id);
+    const settled = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    it.each<[string, Model[], number, number]>([
+      ['the 2 files are on their way', [], 200, 300],
+      ['the chat file is done', [chat], chat.size, 500_000_000],
+      ['the projector is done first', [projector], 400, projector.size],
+    ])('shows 1 progress value by bytes while %s', (_, complete, a, b) => {
+      const files: Bytes = [
+        [chat, a],
+        [projector, b],
+      ];
+      seed(
+        complete,
+        files.filter(([file]) => !complete.includes(file)),
+      );
+
+      const bytesTotal = chat.size + projector.size;
+      expect(modelStore.activeDownloads).toEqual([
+        expect.objectContaining({
+          modelId: chat.id,
+          bytesDownloaded: a + b,
+          bytesTotal,
+          progress: (100 * (a + b)) / bytesTotal,
+        }),
+      ]);
+      expect(ready()).toBe(false);
+    });
+
+    it.each([
+      ['chat file', chat, projector],
+      ['projector', projector, chat],
+    ])('is not ready with only the %s', (_, first, second) => {
+      seed([]);
+
+      registeredDownloadCallbacks.onComplete(first.id);
+      expect(ready()).toBe(false);
+      registeredDownloadCallbacks.onComplete(second.id);
+      expect(ready()).toBe(true);
+    });
+
+    it('still waits for the projector after the app starts again', async () => {
+      seed([chat], [[projector, 10]]);
+
+      await modelStore.refreshDownloadStatuses();
+
+      expect(modelStore.models.map(m => m.isDownloaded)).toEqual([true, false]);
+      expect(ready()).toBe(false);
+      expect(modelStore.activeDownloads.map(d => d.modelId)).toEqual([chat.id]);
+    });
+
+    it('stops the 2 downloads on cancel', async () => {
+      seed(
+        [],
+        [
+          [chat, 1],
+          [projector, 1],
+        ],
+      );
+
+      await modelStore.cancelDownload(chat.id);
+
+      expect(manager.cancelDownload.mock.calls).toEqual([
+        [chat.id],
+        [projector.id],
+      ]);
+      expect(modelStore.activeDownloads).toEqual([]);
+    });
+
+    it('keeps the finished chat file on cancel and stops the projector', async () => {
+      seed([chat], [[projector, 1]]);
+
+      await modelStore.cancelDownload(chat.id);
+      await modelStore.refreshDownloadStatuses();
+
+      expect(manager.cancelDownload.mock.calls).toEqual([[projector.id]]);
+      expect([...disk]).toEqual([chat.filename]);
+      expect(modelStore.activeDownloads).toEqual([]);
+      expect(modelStore.models.map(m => m.isDownloaded)).toEqual([true, false]);
+    });
+
+    it('leaves no projector behind on cancel when the chat file is not done', async () => {
+      seed([projector], [[chat, 1]]);
+
+      await modelStore.cancelDownload(chat.id);
+
+      expect([...disk]).toEqual([]);
+      expect([...running]).toEqual([]);
+    });
+
+    it('keeps the 2 files when they are done before the cancel', async () => {
+      seed([chat, projector]);
+
+      await modelStore.cancelDownload(chat.id);
+      await modelStore.refreshDownloadStatuses();
+
+      expect([...disk]).toEqual([chat.filename, projector.filename]);
+      expect(ready()).toBe(true);
+    });
+
+    it.each<[string, Model[], Bytes]>([
+      ['done', [projector], []],
+      ['still on its way', [], [[projector, 1]]],
+    ])(
+      'removes the projector with the model when it is %s',
+      async (_, complete, inFlight) => {
+        const model = seed([chat, ...complete], inFlight);
+
+        await modelStore.deleteModel(model);
+
+        expect([...disk]).toEqual([]);
+        expect([...running]).toEqual([]);
+      },
+    );
+
+    it.each<[string, Model[], Bytes]>([
+      ['is on the phone', [sibling], []],
+      ['is on its way', [], [[sibling, 1]]],
+    ])(
+      'keeps the projector when another model that uses it %s',
+      async (_, complete, inFlight) => {
+        const model = seed([chat, projector, ...complete], inFlight, [sibling]);
+
+        await modelStore.deleteModel(model);
+
+        expect(disk.has(chat.filename!)).toBe(false);
+        expect(disk.has(projector.filename!)).toBe(true);
+      },
+    );
+
+    it.each([
+      ['projector', chat, projector],
+      ['chat file', projector, chat],
+    ])('fetches only the %s when that download failed', async (_, a, b) => {
+      seed([a]);
+      expect(ready()).toBe(false);
+
+      await modelStore.downloadHFModel(hfModel, modelFile, {
+        enableVision: true,
+      });
+      await settled();
+
+      expect(started()).toEqual([b.id]);
+    });
+
+    it('replaces the old link of a projector from an earlier search', async () => {
+      const old = 'https://huggingface.co/owner/repo/resolve/main/old.gguf';
+      const search = {
+        ...hfModel,
+        siblings: [
+          {rfilename: chat.filename!, size: 1, url: old},
+          {rfilename: 'mmproj-BF16.gguf', size: 1, url: old},
+          {rfilename: projector.filename!, size: 1, url: old},
+        ],
+      };
+      runInAction(() => {
+        modelStore.models = [
+          {
+            ...hfAsModel(search, search.siblings[0]),
+            defaultProjectionModel: `${hfModel.id}/mmproj-BF16.gguf`,
+          },
+          hfAsModel(search, search.siblings[2]),
+        ];
+      });
+
+      await modelStore.downloadHFModel(hfModel, modelFile, {
+        enableVision: true,
+      });
+      await settled();
+
+      expect(modelStore.models[1]).toMatchObject({
+        downloadUrl: projectorFile.url,
+        size: projectorFile.size,
+        hfModelFile: {pinned: true},
+      });
+      expect(started()).toEqual([chat.id, projector.id]);
+    });
+
+    it('leaves a text model as 1 file', async () => {
+      const text = hfAsModel({...hfModel, siblings: [modelFile]}, modelFile);
+      running.set(text.id, 5);
+      runInAction(() => {
+        modelStore.models = [text, projector];
+      });
+
+      expect(modelStore.activeDownloads).toEqual([
+        {
+          modelId: text.id,
+          model: modelStore.models[0],
+          progress: 12,
+          bytesDownloaded: 5,
+          bytesTotal: text.size,
+          speedLabel: `speed of ${text.filename}`,
+          etaLabel: `eta of ${text.filename}`,
+        },
+      ]);
+
+      await modelStore.cancelDownload(text.id);
+      expect(manager.cancelDownload.mock.calls).toEqual([[text.id]]);
+
+      registeredDownloadCallbacks.onComplete(text.id);
+      expect(ready()).toBe(true);
+    });
+
+    describe('when it loads', () => {
+      const totalMemory = DeviceInfo.getTotalMemory as jest.Mock;
+      const deviceTotal = totalMemory.getMockImplementation();
+      beforeEach(() => {
+        totalMemory.mockReturnValue(16 * 1e9);
+      });
+      afterEach(() => {
+        totalMemory.mockImplementation(deviceTotal);
+        runInAction(() => {
+          modelStore.context = undefined;
+          modelStore.engine = undefined;
+          modelStore.activeModelId = undefined;
+          modelStore.activeProjectionModelId = undefined;
+          modelStore.isMultimodalActive = false;
+        });
+      });
+
+      it('starts the engine with the projector', async () => {
+        const model = seed([chat, projector]);
+        runInAction(() => {
+          modelStore.context = undefined;
+          modelStore.activeModelId = undefined;
+          modelStore.isContextLoading = false;
+          modelStore.modelLoadError = null;
+        });
+        // The test device is not a high-end one: the app asks, the user goes on.
+        const question = jest
+          .spyOn(Alert, 'alert')
+          .mockImplementation((_title, _message, buttons) =>
+            buttons?.[1].onPress?.(),
+          );
+        const initMultimodal = jest.fn().mockResolvedValue(true);
+        (initializeLlama as jest.Mock).mockReset();
+        (initializeLlama as jest.Mock).mockResolvedValue({
+          release: jest.fn(),
+          initMultimodal,
+          isMultimodalEnabled: jest.fn().mockResolvedValue(true),
+        });
+
+        await modelStore.initContext(model);
+        question.mockRestore();
+
+        expect(initMultimodal).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: expect.stringMatching(/\/mmproj-F16\.gguf$/),
+          }),
+        );
+        expect(modelStore.activeProjectionModelId).toBe(projector.id);
+      });
+    });
+  });
+
   describe('computed properties', () => {
     it('should return correct active model', () => {
       const model = presetModelFixture;
@@ -3983,6 +4351,28 @@ describe('ModelStore', () => {
           );
           expect(record.downloadUrl).toBe(catalog.modelFile.url);
           expect(record.size).toBe(catalog.modelFile.size);
+        });
+
+        it('counts 1 file for a text model that a search found next to a projector', async () => {
+          // The search reads the role of each file from its header.
+          const searched: HuggingFaceModel = {
+            ...catalog.hfModel,
+            siblings: [
+              searchFile,
+              {
+                rfilename: 'mmproj-F16.gguf',
+                size: 1_000_000_000,
+                ggufRole: 'projector',
+              },
+            ],
+          };
+          const record = seedRecord(hfAsModel(searched, searchFile));
+
+          await modelStore.addHFModel(catalog.hfModel, catalog.modelFile);
+
+          expect(fitFor(record).totalDownloadBytes).toBe(
+            catalog.modelFile.size,
+          );
         });
 
         it('drops the pin when a search result of the same file is picked', async () => {

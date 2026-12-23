@@ -11,6 +11,7 @@ import type {
   CompletionParams,
   CompletionStreamData,
 } from '../../utils/completionTypes';
+import {withMakerSampling} from '../../utils/makerSampling';
 import {stopQuietly} from '../../utils/stopQuietly';
 
 import {
@@ -61,12 +62,18 @@ const internalError = (error: unknown): WireError => ({
   code: 'internal_error',
 });
 
-/** The global user layer of the chat settings, without tools. */
+/**
+ * The global user layer of the chat settings, without tools, on top of what
+ * the maker of the loaded model recommends. The request's own values win.
+ */
 export function serverBaseParams(): CompletionParams {
-  const base: CompletionParams = {
-    ...defaultCompletionSettings,
-    ...toJS(chatSessionStore.newChatCompletionSettings),
-  };
+  const base = withMakerSampling(
+    {
+      ...defaultCompletionSettings,
+      ...toJS(chatSessionStore.newChatCompletionSettings),
+    },
+    modelStore.activeModel,
+  );
   delete base.tools;
   delete base.tool_choice;
   return base;
