@@ -17,3 +17,5 @@ export {
   tokenizeWithSpans,
 } from './chunk';
 export type {ChunkOptions, DocChunk, DocPage} from './chunk';
+export {DocumentTextError, readDocumentText} from './documentText';
+export type {DocumentText, DocumentTextReason} from './documentText';
