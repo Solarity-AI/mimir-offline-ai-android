@@ -76,6 +76,22 @@ export class EmbeddingMemoryError extends Error {
   }
 }
 
+function requireMemory(
+  {id}: EmbeddingModelCandidate,
+  check: MemoryCheck,
+  allowTight = false,
+) {
+  if (
+    check.kind === 'checked' &&
+    (check.status === 'wont_fit' || (check.status === 'tight' && !allowTight))
+  ) {
+    throw new EmbeddingMemoryError(
+      `Embedding model ${id} exceeds available memory budget (${check.status})`,
+      check,
+    );
+  }
+}
+
 /** The start and the end token, for example `[CLS]` and `[SEP]`. */
 const SPECIAL_TOKENS = 2;
 
@@ -162,7 +178,12 @@ export class LocalEmbedder {
       this.loadedPath === options.modelPath &&
       this.candidate?.id === candidate.id
     ) {
-      return this.checkMemory(0);
+      const check = await this.checkMemory(0);
+      if (!options.allowTight) {
+        // A question loaded it in tight memory: an import would keep it there.
+        requireMemory(candidate, check);
+      }
+      return check;
     }
     if (this.context) {
       await this.release();
@@ -174,16 +195,7 @@ export class LocalEmbedder {
     if (epoch !== this.loadEpoch) {
       return memCheck;
     }
-    if (
-      memCheck.kind === 'checked' &&
-      (memCheck.status === 'wont_fit' ||
-        (memCheck.status === 'tight' && !options.allowTight))
-    ) {
-      throw new EmbeddingMemoryError(
-        `Embedding model ${candidate.id} exceeds available memory budget (${memCheck.status})`,
-        memCheck,
-      );
-    }
+    requireMemory(candidate, memCheck, options.allowTight);
 
     const maxTokens = options.nCtx ?? candidate.maxTokens;
     const ctx = await this.initContext({

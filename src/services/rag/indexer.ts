@@ -169,18 +169,23 @@ export class DocumentIndexer {
 
   /**
    * Prepares the text of an imported document for the search with this model,
-   * if that is still to do. False when the document was deleted.
+   * if that is still to do. False when the document was deleted, or when
+   * `signal` stopped it: then it still says `indexing`, like one cut short.
    */
   indexDocument(
     id: string,
     model: SearchModel,
     onProgress?: IndexProgress,
+    signal?: AbortSignal,
   ): Promise<boolean> {
     const turn = this.lastIndex.then(
       async () =>
+        !signal?.aborted &&
         // A job before this one can have done it.
-        isReady(await this.deps.repository.getDocument(id), model) ||
-        this.withModel(model, () => this.buildIndex(id, model, onProgress)),
+        (isReady(await this.deps.repository.getDocument(id), model) ||
+          this.withModel(model, () =>
+            this.buildIndex(id, model, onProgress, signal),
+          )),
     );
     this.lastIndex = turn.catch(() => {});
     return turn;
@@ -196,14 +201,20 @@ export class DocumentIndexer {
     }
   }
 
-  /** The parts of these documents that answer a question, best first. */
+  /**
+   * The parts of these documents that answer a question, best first. Finds
+   * nothing once `signal` stops it.
+   */
   findChunks(
     question: string,
     docIds: readonly string[],
     model: SearchModel,
     onProgress?: IndexProgress,
+    signal?: AbortSignal,
   ): Promise<DocumentMatches> {
-    return this.withModel(model, async () => {
+    // Someone waits for the answer, next to a loaded chat model: tight will do.
+    const tight = {...model, allowTight: true};
+    return this.withModel(tight, async () => {
       const {repository, vectorIndex, embedder} = this.deps;
       const usable = new Set<string>();
       const prepare = async (id: string) => {
@@ -211,14 +222,21 @@ export class DocumentIndexer {
         const ready =
           document &&
           (isReady(document, model) ||
-            (await this.indexDocument(id, model, onProgress).catch(error => {
-              console.warn(`Document ${id} can't be searched:`, error);
-              return false;
-            })));
+            (await this.indexDocument(id, tight, onProgress, signal).catch(
+              error => {
+                console.warn(`Document ${id} can't be searched:`, error);
+                return false;
+              },
+            )));
         return ready ? usable.add(id) : usable.delete(id);
       };
       for (const id of docIds) {
-        await prepare(id);
+        if (!signal?.aborted) {
+          await prepare(id);
+        }
+      }
+      if (signal?.aborted) {
+        return {chunks: [], skipped: []};
       }
 
       let queryVector: number[] = [];
@@ -275,6 +293,7 @@ export class DocumentIndexer {
     id: string,
     model: SearchModel,
     onProgress?: IndexProgress,
+    signal?: AbortSignal,
   ): Promise<boolean> {
     const {repository, vectorIndex, embedder} = this.deps;
     const document = await repository.getDocument(id);
@@ -296,7 +315,7 @@ export class DocumentIndexer {
           const vector = await this.callModel(model, () =>
             embedder.embedPassage(chunk.text),
           );
-          if (!(await repository.getDocument(id))) {
+          if (signal?.aborted || !(await repository.getDocument(id))) {
             return false;
           }
           if (vector) {
@@ -335,8 +354,8 @@ export class DocumentIndexer {
   }
 
   /**
-   * The pages of a document. Without its file, for example after a restored
-   * backup, the text that was saved from them.
+   * The pages of a document. When its file is lost, the text that was saved
+   * from them.
    */
   private async readParts(
     document: StoredDocument,

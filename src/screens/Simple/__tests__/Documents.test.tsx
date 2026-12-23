@@ -45,6 +45,8 @@ const docs = (count: number) =>
 
 const Drawer = createDrawerNavigator();
 let address: Record<string, unknown> | undefined;
+/** Leads to another page of the app, or back to this one. */
+let go: (page: string) => void;
 /** The document that the reader got, and where it leads back to. */
 let opened: unknown;
 const Reader = ({route}: {route: {params?: object}}) => {
@@ -55,8 +57,15 @@ const Reader = ({route}: {route: {params?: object}}) => {
 const Chat = () => <Text>Conversation</Text>;
 
 async function openPage(initialParams?: Record<string, string>) {
-  const Page = ({route}: {route: {params?: object}}) => {
+  const Page = ({
+    route,
+    navigation,
+  }: {
+    route: {params?: object};
+    navigation: {navigate: typeof go};
+  }) => {
     address = route.params as typeof address;
+    go = navigation.navigate;
     return <SimpleDocuments />;
   };
   const view = render(
@@ -137,6 +146,24 @@ describe('opening', () => {
     expect(
       view.queryByText('Could not read your documents. Try again.'),
     ).toBeNull();
+  });
+
+  it('shows a document that failed for a question since the last visit', async () => {
+    runInAction(() => {
+      store.documents = [doc('1')];
+    });
+    const view = await openPage();
+    expect(view.getByLabelText('Ready')).toBeTruthy();
+    await act(async () => go('Chat'));
+    store.open.mockImplementation(async () =>
+      runInAction(() => {
+        store.documents = [doc('1', {status: 'failed'})];
+      }),
+    );
+    await act(async () => go('Documents'));
+    expect(view.getByText(/^Could not prepare this/)).toBeTruthy();
+    expect(view.queryByLabelText('Ready')).toBeNull();
+    expect(store.open).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -568,6 +595,20 @@ describe('a long list', () => {
       expect(listen.mock.calls[before][1]({} as never)).toBe(true);
     });
     expect(view.getByTestId('documents-choose')).toBeTruthy();
+  });
+
+  it('stops choosing when the user leaves the page', async () => {
+    runInAction(() => {
+      store.documents = docs(6);
+    });
+    const view = await openPage();
+    tap(view, 'documents-choose');
+    tap(view, 'document-3');
+    expect(view.getByText('Delete (1)')).toBeTruthy();
+    await act(async () => go('Chat'));
+    await act(async () => go('Documents'));
+    expect(view.getByTestId('documents-choose')).toBeTruthy();
+    expect(view.queryByText('Delete (1)')).toBeNull();
   });
 
   it('gives the other buttons back when nothing is chosen any more', async () => {

@@ -1,5 +1,6 @@
 import {assistant, removeThinkingParts} from '../../utils/chat';
 import type {ChatMessage, MessageType} from '../../utils/types';
+import {withoutCitations} from '../rag/cite';
 import type {
   CompactHistoryResult,
   HistoryEntry,
@@ -25,10 +26,11 @@ function messageFor(row: Row): ChatMessage | undefined {
     return;
   }
   if (row.type === 'assistant_turn') {
-    const content = row.steps
+    const text = row.steps
       .map(step => removeThinkingParts(step.content ?? '').trim())
       .filter(Boolean)
       .join('\n');
+    const content = row.metadata?.sources ? withoutCitations(text) : text;
     return content ? {role: 'assistant', content} : undefined;
   }
   if (row.type === 'text' && row.text?.trim()) {

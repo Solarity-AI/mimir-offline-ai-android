@@ -1,4 +1,4 @@
-import React, {useCallback, useContext, useEffect, useState} from 'react';
+import React, {useCallback, useContext, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -531,11 +531,14 @@ export const SimpleDocuments = observer(() => {
     .filter(({id}) => picked.some(document => document.id === id))
     .map(({id}) => id);
 
-  const open = () => {
+  const open = useCallback(() => {
     setHasFailed(false);
     documentStore.open().catch(() => setHasFailed(true));
-  };
-  useEffect(open, []);
+  }, []);
+  // On each visit: a question can prepare a document again, and that can fail.
+  useFocusEffect(open);
+  // Choosing ends when the user leaves the page.
+  useFocusEffect(useCallback(() => () => setMarked(null), []));
 
   const add = async () => {
     setIsPicking(true);

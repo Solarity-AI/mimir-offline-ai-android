@@ -889,6 +889,7 @@ export type SendOptions = {
   preparePrompt?: (room: {
     maxTokens: number;
     countTokens: (text: string) => Promise<number>;
+    signal: AbortSignal;
   }) => Promise<PreparedPrompt>;
 };
 
@@ -929,6 +930,8 @@ export const useChatSession = (
     return counter;
   };
   const leaseRef = useRef<GenerationLease | null>(null);
+  /** The run that the user stopped. The app stops one too, in the background. */
+  const stoppedLeaseRef = useRef<GenerationLease | null>(null);
   const stopsBeforeLease = useRef(0);
 
   const addMessage = async (message: MessageType.Any) => {
@@ -973,6 +976,7 @@ export const useChatSession = (
     const stopsWhileWaiting = stopsBeforeLease.current - stopsAtSend;
     vtrace('lease.grant', {spoken: !!opts.spoken, stopsWhileWaiting});
     if (stopsWhileWaiting !== 0) {
+      stoppedLeaseRef.current = lease;
       lease.abort();
     }
 
@@ -1107,6 +1111,7 @@ export const useChatSession = (
           // The other half is for the system prompt, the chat and the answer.
           maxTokens: Math.floor(localWindow() / 2),
           countTokens: tokenCounterFor(modelStore.context).countText,
+          signal: lease.signal,
         }),
         lease.signal,
       );
@@ -1116,6 +1121,9 @@ export const useChatSession = (
         lease.signal.aborted ||
         !chatSessionStore.sessions.some(s => s.id === sessionId)
       ) {
+        if (stoppedLeaseRef.current !== lease) {
+          chatSessionStore.restoreUnsentText(sessionId, message.text);
+        }
         return;
       }
       if ('notice' in prepared) {
@@ -1124,6 +1132,7 @@ export const useChatSession = (
           systemRow(prepared.notice),
         );
         AccessibilityInfo.announceForAccessibility(prepared.notice);
+        chatSessionStore.restoreUnsentText(sessionId, message.text);
         return;
       }
       modelMessage = {...message, text: prepared.text};
@@ -1633,6 +1642,7 @@ export const useChatSession = (
       stopsBeforeLease: stopsBeforeLease.current,
     });
     if (leaseRef.current) {
+      stoppedLeaseRef.current = leaseRef.current;
       leaseRef.current.abort();
     } else {
       stopsBeforeLease.current += 1;

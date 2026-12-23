@@ -1,7 +1,7 @@
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import {documentRepository} from '../../../repositories/DocumentRepository';
-import {LocalEmbedder} from '../embed';
+import {EmbeddingMemoryError, LocalEmbedder} from '../embed';
 import {
   DocumentIndexer,
   EmptyDocumentError,
@@ -38,6 +38,8 @@ const nextTick = () => new Promise(resolve => setImmediate(resolve));
 /** Counts the topics in a text, and refuses a 2nd call like the real engine. */
 function makeEngine() {
   const engine = {
+    /** What the memory check says about loading the model. */
+    memory: 'fits',
     busy: false,
     embedded: [] as string[],
     /** Called with each text before its vector is made. */
@@ -58,7 +60,7 @@ function makeEngine() {
     }
   };
   const embedder = new LocalEmbedder({
-    checkMemory: async () => ({kind: 'unknown'}) as any,
+    checkMemory: async () => ({kind: 'checked', status: engine.memory}) as any,
     initContext: async () => {
       engine.loads += 1;
       return {
@@ -402,7 +404,14 @@ describe('DocumentIndexer', () => {
     expect(readText).toHaveBeenCalledTimes(1);
   });
 
-  it('uses the saved text without the file, like after a restored backup', async () => {
+  it('gives the chat model the best parts also when none fits the question', async () => {
+    const {id} = await importReady('a.pdf', ['battery', 'screen']);
+    const {chunks, skipped} = await indexer.findChunks('weather', [id], E5);
+    expect(chunks).toHaveLength(2);
+    expect(skipped).toEqual([]);
+  });
+
+  it('uses the saved text when the file is lost', async () => {
     const page = Array.from({length: 900}, (_, i) => `word${i}`).join(' ');
     const document = await importReady('lost.pdf', [
       'Intro.',
@@ -523,6 +532,71 @@ describe('DocumentIndexer', () => {
     expect((await documentRepository.getDocument(id))?.status).toBe('failed');
 
     expect(await indexer.indexDocument(id, E5)).toBe(true);
+    expect((await documentRepository.getDocument(id))?.status).toBe('ready');
+  });
+
+  it('loads the model in tight memory for a question only', async () => {
+    const {id} = await importReady('a.pdf', ['battery', 'screen']);
+    engine.memory = 'tight';
+    const {chunks} = await indexer.findChunks('battery', [id], E5);
+    expect(chunks[0].text).toBe('battery');
+    await expect(importFile('b.pdf', ['price'])).rejects.toThrow(
+      EmbeddingMemoryError,
+    );
+    engine.memory = 'wont_fit';
+    await expect(indexer.findChunks('battery', [id], E5)).rejects.toThrow(
+      EmbeddingMemoryError,
+    );
+  });
+
+  it('refuses an import in tight memory while a question uses the model', async () => {
+    const {id} = await importReady('a.pdf', ['battery', 'screen']);
+    engine.memory = 'tight';
+    let imported: Promise<unknown> | undefined;
+    engine.onEmbed = async () => {
+      imported ??= importFile('b.pdf', ['price']).catch(error => error);
+    };
+    const {chunks} = await indexer.findChunks('battery', [id], E5);
+    expect(chunks[0].text).toBe('battery');
+    expect(await imported).toBeInstanceOf(EmbeddingMemoryError);
+    expect(engine.releases).toBe(engine.loads);
+  });
+
+  it('prepares a document again for a question in tight memory', async () => {
+    const {id} = await importReady('a.pdf', ['battery', 'screen'], BGE);
+    engine.memory = 'tight';
+    const {chunks} = await indexer.findChunks('battery', [id], E5);
+    expect(chunks[0].text).toBe('battery');
+  });
+
+  it('stops preparing a document when the question is stopped, and does it for the next one', async () => {
+    const {id} = await importReady('a.pdf', ['battery', 'screen'], BGE);
+    engine.embedded = [];
+    const stop = new AbortController();
+    engine.onEmbed = async () => stop.abort();
+    const ask = (signal?: AbortSignal) =>
+      indexer.findChunks('battery', [id], E5, undefined, signal);
+
+    expect(await ask(stop.signal)).toEqual({chunks: [], skipped: []});
+    expect(engine.embedded).toEqual(['passage: battery']);
+    // Not `failed`: that would show an error that the user did not cause.
+    expect((await documentRepository.getDocument(id))?.status).toBe('indexing');
+    expect(engine.releases).toBe(engine.loads);
+
+    engine.onEmbed = async () => {};
+    expect((await ask()).chunks[0].text).toBe('battery');
+  });
+
+  it('does not start on a document after the question is stopped', async () => {
+    const {id} = await importReady('a.pdf', ['battery'], BGE);
+    const stop = new AbortController();
+    stop.abort();
+    expect(await indexer.indexDocument(id, E5, undefined, stop.signal)).toBe(
+      false,
+    );
+    expect(
+      await indexer.findChunks('battery', [id], E5, undefined, stop.signal),
+    ).toEqual({chunks: [], skipped: []});
     expect((await documentRepository.getDocument(id))?.status).toBe('ready');
   });
 

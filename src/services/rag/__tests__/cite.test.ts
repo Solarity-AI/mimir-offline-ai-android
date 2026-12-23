@@ -1,4 +1,4 @@
-import {buildDocumentPrompt, citationsIn} from '../cite';
+import {buildDocumentPrompt, citationsIn, withoutCitations} from '../cite';
 import type {Citation} from '../cite';
 import type {StoredChunk} from '../retrieve';
 
@@ -128,5 +128,19 @@ describe('citationsIn', () => {
     expect(cited('```\nlist[2]\n```\nThen [3].')).toEqual([3]);
     // The answer still runs: the code block is not closed yet.
     expect(cited('[1]\n```\nlist[2]')).toEqual([1]);
+  });
+});
+
+describe('withoutCitations', () => {
+  it('takes out the markers with the blank before them', () => {
+    expect(withoutCitations('Every 500 hours [2]. Use oil [1, 3][4].')).toBe(
+      'Every 500 hours. Use oil.',
+    );
+  });
+
+  it('leaves links, code and other brackets as they are', () => {
+    const text =
+      'See [1](https://example.com), `list[2]`, [x]\n```\na [3]\n```';
+    expect(withoutCitations(text)).toBe(text);
   });
 });

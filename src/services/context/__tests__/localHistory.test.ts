@@ -196,3 +196,33 @@ describe('idle model work', () => {
     next?.end();
   });
 });
+
+it('leaves the source numbers of earlier answers out, only where they are sources', async () => {
+  const turn = (
+    id: string,
+    metadata?: Record<string, unknown>,
+  ): MessageType.Any[] => [
+    {
+      id: 'a' + id,
+      author: assistant,
+      type: 'assistant_turn',
+      steps: [{content: 'It costs $40 [1].'}],
+      metadata,
+    },
+    {id: 'u' + id, author: user, type: 'text', text: 'What is [1]?'},
+  ];
+  const {entries} = await localHistory({
+    rows: [...turn('2', {sources: [{index: 1}]}), ...turn('1')],
+    nCtx,
+    counter,
+    fixedTokens: 0,
+  });
+  expect(
+    entries.flatMap(({messages}) => messages.map(({content}) => content)),
+  ).toEqual([
+    'What is [1]?',
+    'It costs $40 [1].',
+    'What is [1]?',
+    'It costs $40.',
+  ]);
+});

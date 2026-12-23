@@ -399,11 +399,12 @@ describe('DocumentStore', () => {
     it('get the parts of the documents, and sources without their text', async () => {
       const search = hold<any>();
       indexer.findChunks.mockReturnValue(search.promise);
-      const asked = store.prepareQuestion(
-        'How heavy?',
-        [row('a'), row('b')],
-        room,
-      );
+      const {signal} = new AbortController();
+      const documents = [{...row('a'), pageCount: 12}, row('b')];
+      const asked = store.prepareQuestion('How heavy?', documents, {
+        ...room,
+        signal,
+      });
       expect(store.isSearching).toBe(true);
       search.resolve({chunks: [chunk], skipped: ['b']});
       const {text, sources, skipped} = await asked;
@@ -412,12 +413,22 @@ describe('DocumentStore', () => {
         'How heavy?',
         ['a', 'b'],
         getSearchModel(),
+        undefined,
+        signal,
       );
       expect(text).toContain('[1] a, page 3\nThe bike may weigh 230 kg.');
       expect(text).toContain('Question: How heavy?');
       // The chats are in the cloud backup, the text of documents must not be.
       expect(sources).toEqual([
-        {index: 1, docId: 'a', title: 'a', page: 3, charStart: 10, charEnd: 40},
+        {
+          index: 1,
+          docId: 'a',
+          title: 'a',
+          page: 3,
+          pageCount: 12,
+          charStart: 10,
+          charEnd: 40,
+        },
       ]);
       expect(skipped).toBe(1);
     });
