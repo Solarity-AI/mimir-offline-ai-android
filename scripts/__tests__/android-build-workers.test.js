@@ -8,13 +8,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
-const BASH =
-  process.platform === 'win32'
-    ? fs.existsSync(GIT_BASH)
-      ? GIT_BASH
-      : 'bash'
-    : 'bash';
+const {resolveBash} = require('../lib/bash');
+
+const BASH = resolveBash();
 
 const CONTAINER_ENV_KEYS = [
   'RELEASE_CONTAINER_DEFAULT_CPUS',

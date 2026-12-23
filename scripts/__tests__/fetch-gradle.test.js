@@ -8,14 +8,13 @@ const {spawnSync} = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const {resolveBash} = require('../lib/bash');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'fetch-gradle.sh');
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
 const CALL = 'run: bash scripts/ci/fetch-gradle.sh';
-const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
-const BASH =
-  process.platform === 'win32' && fs.existsSync(GIT_BASH) ? GIT_BASH : 'bash';
+const BASH = resolveBash();
 
 // Runs the script against a stand-in gradlew that fails the first `failures`
 // calls the way the wrapper did in the failed release.
