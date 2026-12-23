@@ -1,3 +1,25 @@
+import {documentRepository} from '../../repositories/DocumentRepository';
+import NativeVectorIndex from '../../specs/NativeVectorIndex';
+import {readDocumentText} from './documentText';
+import {LocalEmbedder} from './embed';
+import {DocumentIndexer} from './indexer';
+
+/** The only one in the app: it takes care that 1 search model is loaded. */
+export const documentIndexer = new DocumentIndexer({
+  repository: documentRepository,
+  vectorIndex: NativeVectorIndex,
+  embedder: new LocalEmbedder(),
+  readText: readDocumentText,
+});
+
+export {EmptyDocumentError, documentPath} from './indexer';
+export type {
+  DocumentIndexer,
+  DocumentMatches,
+  IndexProgress,
+  PickedDocument,
+  SearchModel,
+} from './indexer';
 export {buildDocumentPrompt, citationsIn} from './cite';
 export type {Citation, DocumentPrompt, DocumentPromptInput} from './cite';
 export {DEFAULT_TOP_K, rerankForDiversity, retrieveChunks} from './retrieve';
