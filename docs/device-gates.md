@@ -147,6 +147,24 @@ A gate without full evidence never passes. When there is no baseline yet, the be
 
 3. The report is in the run summary and in the `s25-gate-report` artifact.
 
+### Catalog check in GitHub Actions
+
+The same workflow runs the [catalog check](#catalog-check) when `suite` is
+`catalog`. It needs a self-hosted runner with the label `test-devices` that
+reaches the 3 test devices with adb. Without that runner the run waits, and the
+issue gets the note "device gate not run".
+
+1. In the runner's own environment set 1 variable per device to its adb serial: `ANDROID_SERIAL_PIXEL_10`, `ANDROID_SERIAL_GALAXY_A15` and `ANDROID_SERIAL_GALAXY_TAB_SM_X940`. Never write a serial or an address into the workflow or an input: the log is public.
+
+2. Start the workflow from the Actions tab. Pick `catalog`, the device, the category, the card and the APK source. `models` tests only the ids you name, for example `small-01,small-02`.
+
+3. The results are in the run summary, the records in the artifact `catalog-check-<device>`. Download the artifacts of the 3 devices into 1 folder, then run `catalog-evidence` on it.
+
+Each device runs 1 check at a time and 1 more can wait. A 3rd run for the same
+device replaces the waiting one, so put all cards of a device into 1 run. A new
+run starts without the records of the run before: name the models that are
+still missing.
+
 ### Long answers on an unattended device
 
 Build the arm64 test variant with the same engine as the release. Install it
