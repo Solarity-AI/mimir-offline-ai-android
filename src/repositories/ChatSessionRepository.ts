@@ -61,19 +61,6 @@ class ChatSessionRepository {
         return false;
       }
 
-      // The flag file is written after the commit and can fail (disk full).
-      // The marker committed together with the chats is the real record:
-      // seeing it means the chats are already in the database.
-      const marker = await database.collections
-        .get('global_settings')
-        .query(Q.where('key', JSON_MIGRATION_MARKER_KEY))
-        .fetch();
-      if (marker.length > 0) {
-        await RNFS.writeFile(migrationFlagPath, 'true');
-        console.log('Database migration already completed (marker)');
-        return false;
-      }
-
       // Check if old JSON data exists
       const oldDataPath = `${RNFS.DocumentDirectoryPath}/session-metadata.json`;
       const oldDataExists = await RNFS.exists(oldDataPath);
@@ -106,7 +93,18 @@ class ChatSessionRepository {
       // its own, so an app killed half way would keep some chats without the
       // marker and import them again at the next launch. Prepare every row and
       // commit them with the marker in 1 batch, which saves all of them or none.
-      await database.write(async () => {
+      const imported = await database.write(async () => {
+        // The marker is the real record, because the flag file is written after
+        // the commit and can fail (disk full). Look for it behind the lock: a
+        // 2nd call may have waited here while the 1st one imported the chats.
+        const marker = await database.collections
+          .get('global_settings')
+          .query(Q.where('key', JSON_MIGRATION_MARKER_KEY))
+          .fetch();
+        if (marker.length > 0) {
+          return false;
+        }
+
         const rows: Model[] = [];
         const prepare = (table: string, build: (record: any) => void) => {
           const row = database.collections.get(table).prepareCreate(build);
@@ -199,13 +197,18 @@ class ChatSessionRepository {
         });
 
         await database.batch(rows);
+        return true;
       });
 
       // Mark migration as complete
       await RNFS.writeFile(migrationFlagPath, 'true');
-      console.log('Migration from JSON to WatermelonDB completed successfully');
+      console.log(
+        imported
+          ? 'Migration from JSON to WatermelonDB completed successfully'
+          : 'Database migration already completed (marker)',
+      );
 
-      return true;
+      return imported;
     } catch (error) {
       console.error('Error during migration:', error);
       return false;

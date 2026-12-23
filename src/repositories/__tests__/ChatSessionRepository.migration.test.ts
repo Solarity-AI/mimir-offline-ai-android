@@ -21,6 +21,7 @@ jest.mock('@nozbe/watermelondb', () => ({
 jest.mock('../../database', () => {
   const tableOf = new WeakMap<object, string>();
   let nextId = 0;
+  let lock: Promise<unknown> = Promise.resolve();
   const prepare = (name: string, build: (record: any) => void) => {
     const record = {id: `${name}-${nextId++}`};
     tableOf.set(record, name);
@@ -55,7 +56,12 @@ jest.mock('../../database', () => {
   });
   return {
     database: {
-      write: jest.fn((callback: () => Promise<void>) => callback()),
+      // 1 writer at a time: the next one waits for the last one.
+      write: jest.fn(<T>(callback: () => Promise<T>) => {
+        const result = lock.then(callback);
+        lock = result.catch(() => {});
+        return result;
+      }),
       batch: jest.fn((records: object[]) => commit(records)),
       collections: {get: jest.fn((name: string) => collection(name))},
     },
@@ -144,6 +150,15 @@ describe('JSON chat migration', () => {
     expect(mockTables.messages).toHaveLength(1);
     // The flag file is restored, so later launches skip the database check.
     expect(files['/docs/db-migration-complete.flag']).toBe('true');
+  });
+
+  it('imports each chat once when 2 calls run at the same time (#295)', async () => {
+    const results = await Promise.all([
+      chatSessionRepository.checkAndMigrateFromJSON(),
+      chatSessionRepository.checkAndMigrateFromJSON(),
+    ]);
+    expect(results).toEqual([true, false]);
+    expect(mockTables.chat_sessions).toHaveLength(2);
   });
 
   it('saves nothing when the migration stops half way, then imports each chat once (#295)', async () => {

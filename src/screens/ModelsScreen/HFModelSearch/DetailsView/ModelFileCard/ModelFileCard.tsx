@@ -24,7 +24,7 @@ import {
   isVisionRepo,
   evaluatePreDownloadFit,
   getModelFileTotalSize,
-  estimateModelFileSize,
+  isModelFileSizeComplete,
   PreDownloadFitAssessment,
 } from '../../../../../utils';
 import {
@@ -177,29 +177,15 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
       [convertedModel, modelStore.models],
     );
 
-    // A split with a part of unknown size: `convertedModel.size` is only the
-    // known parts, which would hide a low-memory warning. Check an estimate.
-    const estimatedSize = estimateModelFileSize(modelFile);
-    const memoryCheckModel = useMemo(
-      () =>
-        estimatedSize === undefined || estimatedSize === convertedModel.size
-          ? convertedModel
-          : {...convertedModel, size: estimatedSize},
-      [convertedModel, estimatedSize],
-    );
-
-    const memoryCheck = useMemoryCheck(
-      memoryCheckModel,
+    const {shortMemoryWarning, multimodalWarning} = useMemoryCheck(
+      convertedModel,
       projectionModelForCheck,
     );
-    const {multimodalWarning} = memoryCheck;
-    // No safe estimate (only the small last part has a size): the check above
-    // saw too few bytes to clear the model, so keep the warning.
-    const shortMemoryWarning =
-      memoryCheck.shortMemoryWarning ||
-      (isModelInfoReady && estimatedSize === undefined
-        ? l10n.memory.shortWarning
-        : '');
+    // A split with a part of unknown size: `convertedModel.size` is only the
+    // known parts, and parts can differ in size. So when the check above finds
+    // nothing, that says nothing about the whole model.
+    const hasUnknownSize =
+      isModelInfoReady && !isModelFileSizeComplete(modelFile);
 
     const warnings = [
       willNotFit && {
@@ -235,6 +221,14 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
           icon: 'memory',
           message: l10n.models.modelFile.warnings.memory.message,
           shortMessage: shortMemoryWarning,
+        },
+      !willNotFit &&
+        !shortMemoryWarning &&
+        hasUnknownSize && {
+          type: 'memory',
+          icon: 'memory',
+          message: l10n.models.modelFile.warnings.unknownSize.message,
+          shortMessage: l10n.models.modelFile.warnings.unknownSize.shortMessage,
         },
       multimodalWarning && {
         type: 'multimodal',

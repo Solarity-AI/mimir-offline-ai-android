@@ -1,8 +1,4 @@
-import {
-  estimateModelFileSize,
-  getModelFileTotalSize,
-  isModelFileSizeComplete,
-} from '../hf';
+import {getModelFileTotalSize, isModelFileSizeComplete} from '../hf';
 import {evaluatePreDownloadFit} from '../preDownloadFit';
 import type {ModelFile} from '../types';
 
@@ -19,24 +15,6 @@ const split = (...parts: ModelFile[]): ModelFile => ({
 });
 
 describe('split GGUF size', () => {
-  it('estimates an unknown part as the largest known part (#295)', () => {
-    const file = split(part(1, 10 * GB), part(2), part(3, 4 * GB));
-    expect(estimateModelFileSize(file)).toBe(24 * GB);
-    expect(estimateModelFileSize(split(part(1), part(2)))).toBeUndefined();
-    const whole = split(part(1, 10 * GB), part(2, 10 * GB), part(3, 4 * GB));
-    expect(estimateModelFileSize(whole)).toBe(24 * GB);
-  });
-
-  it('gives no estimate when only the smaller last part has a size (#295)', () => {
-    // Really 10 + 10 + 4 GB: 3 times the last part would say 12 GB.
-    const file = split(part(1), part(2), part(3, 4 * GB));
-    expect(estimateModelFileSize(file)).toBeUndefined();
-    expect(getModelFileTotalSize(file)).toBe(4 * GB);
-    // Any part before the last has the full size, so it is enough.
-    const middle = split(part(1), part(2, 10 * GB), part(3));
-    expect(estimateModelFileSize(middle)).toBe(30 * GB);
-  });
-
   it('sums every part and calls the size complete when all are known', () => {
     const file = split(part(1, 10 * GB), part(2, 10 * GB), part(3, 10 * GB));
     expect(getModelFileTotalSize(file)).toBe(30 * GB);

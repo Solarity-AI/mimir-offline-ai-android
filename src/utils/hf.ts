@@ -71,36 +71,6 @@ export function getModelFileTotalSize(file: ModelFile): number | undefined {
   return knownPartSize(file);
 }
 
-/**
- * A size for memory warnings that does not undercount a split with parts of
- * unknown size: each unknown part counts as the largest known part (shards
- * share 1 maximum size, only the last is smaller). The real total when every
- * size is known. Undefined when no estimate is safe: no size is known, or only
- * the last part's, which can be far smaller than the parts before it.
- */
-export function estimateModelFileSize(file: ModelFile): number | undefined {
-  const total = getModelFileTotalSize(file);
-  if (total === undefined || isModelFileSizeComplete(file)) {
-    return total;
-  }
-  const parts = file.splitParts ?? [];
-  const fullPartKnown = parts.some(part => {
-    const split = parseSplitGGUFFilename(part.rfilename);
-    return (
-      knownPartSize(part) !== undefined &&
-      split !== null &&
-      split.shard < split.total
-    );
-  });
-  if (!fullPartKnown) {
-    return undefined;
-  }
-  const known = parts.map(knownPartSize);
-  const largest = Math.max(...known.map(size => size ?? 0));
-  const unknown = known.filter(size => size === undefined).length;
-  return total + unknown * largest;
-}
-
 /** True when every byte of the file (every split part) has a known size. */
 export function isModelFileSizeComplete(file: ModelFile): boolean {
   if (file.splitParts && file.splitParts.length > 0) {
