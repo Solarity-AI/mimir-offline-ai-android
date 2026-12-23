@@ -609,6 +609,10 @@
         "memory": {
           "message": "Model size is close to or exceeds your device's total memory. This may cause unexpected behavior."
         },
+        "unknownSize": {
+          "message": "The size of a part of this model is unknown. The model may need more memory than your phone has.",
+          "shortMessage": "Size unknown"
+        },
         "legacy": {
           "message": "Legacy quantization format - model may not run.",
           "shortMessage": "Legacy quantization"

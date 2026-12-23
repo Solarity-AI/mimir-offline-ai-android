@@ -668,6 +668,8 @@ describe('DownloadManager', () => {
     );
 
     expect(iosDownloadManager.isDownloading('model-1')).toBe(false);
+    // The error page body written to disk is removed (#295).
+    expect(RNFS.unlink).toHaveBeenCalledWith('/path/to/model.bin');
   });
 
   it('does not surface an error when an iOS download is cancelled', async () => {
@@ -745,6 +747,8 @@ describe('DownloadManager', () => {
       expect.any(Error),
     );
     expect(iosDownloadManager.isDownloading('model-1')).toBe(false);
+    // The partial file of the interrupted transfer is removed (#295).
+    expect(RNFS.unlink).toHaveBeenCalledWith('/path/to/model.bin');
   });
 
   it('still surfaces a later genuine failure after the same model was cancelled', async () => {

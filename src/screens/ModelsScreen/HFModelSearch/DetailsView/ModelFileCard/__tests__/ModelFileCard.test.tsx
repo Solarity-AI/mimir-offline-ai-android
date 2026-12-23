@@ -199,6 +199,35 @@ describe('ModelFileCard', () => {
     );
   });
 
+  it('says that the size is unknown while a split part has no size (#295)', () => {
+    const GB = 1024 ** 3;
+    const splitFile = (middleSize?: number) => ({
+      rfilename: 'Model-Q4_K_M-00001-of-00003.gguf',
+      oid: 'split-unknown-oid',
+      canFitInStorage: true,
+      splitParts: [
+        {rfilename: 'Model-Q4_K_M-00001-of-00003.gguf', size: 6 * GB},
+        {rfilename: 'Model-Q4_K_M-00002-of-00003.gguf', size: middleSize},
+        {rfilename: 'Model-Q4_K_M-00003-of-00003.gguf', size: 4 * GB},
+      ],
+    });
+
+    // The memory check itself finds nothing: it only sees the known 10 GB.
+    const {getByText, queryByText, rerender} = render(
+      <ModelFileCard modelFile={splitFile()} hfModel={mockHFModel1} />,
+    );
+    // Storage (the size is not complete) and memory.
+    fireEvent.press(getByText('2 Warnings'));
+    expect(getByText(/size of a part of this model is unknown/)).toBeTruthy();
+    expect(queryByText(/exceeds your device's total memory/)).toBeNull();
+
+    // With every size known the memory check decides.
+    rerender(
+      <ModelFileCard modelFile={splitFile(10 * GB)} hfModel={mockHFModel1} />,
+    );
+    expect(queryByText(/size of a part of this model is unknown/)).toBeNull();
+  });
+
   it('blocks 1-tap download and displays Will not fit when a split model exceeds phone memory', async () => {
     const hugeSplitFile = {
       rfilename: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf',
