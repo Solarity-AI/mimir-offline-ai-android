@@ -517,6 +517,12 @@
       "thinking": "Thinking",
       "tools": "Tools"
     },
+    "kindFilter": {
+      "label": "Filter: {{kind}}",
+      "textOnly": "Text only",
+      "noMatches": "No models match this filter.",
+      "clear": "Clear filter"
+    },
     "download": {
       "size": "Download {{size}} · {{free}} free",
       "noSpace": "Not enough storage: needs {{need}}, {{free}} free",
