@@ -39,17 +39,19 @@ class DownloadController(
         val reusable = rows.firstOrNull { it.status in REUSABLE }
             ?.takeIf { dao.requeue(it.id, REUSABLE_NAMES) == 1 }
         val kept = reusable ?: insert(request)
-        val deletePart = reusable == null || reusable.url != request.url
+        val moved = reusable != null && reusable.url != request.url
+        // The same file under another address, such as its pinned revision: the bytes still count.
+        val sameFile = request.expectedSha256 != null && reusable?.expectedSha256 == request.expectedSha256
+        val deletePart = reusable == null || (moved && !sameFile)
         if (reusable != null) {
             dao.setAuthToken(kept.id, request.authToken)
             if (deletePart) dao.resetResource(kept.id, request.url)
+            else if (moved) dao.moveResource(kept.id, request.url)
             if (request.expectedSha256 != null) dao.setExpectedSha256(kept.id, request.expectedSha256, request.pinned)
         }
         rows.filter { it.id != kept.id && it.status in LIVE }.forEach { retire(it) }
-        if (deletePart) {
-            scheduler.cancelRunners(kept.id)
-            deletePart(request.destination)
-        }
+        if (deletePart || moved) scheduler.cancelRunners(kept.id)
+        if (deletePart) deletePart(request.destination)
         Log.d(TAG, "Start ${kept.id} for ${request.destination} (reused=${reusable != null})")
         scheduler.schedule(kept.id, if (deletePart) 0 else kept.totalBytes, request.progressIntervalMs)
         return kept.id
