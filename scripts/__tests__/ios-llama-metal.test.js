@@ -1,4 +1,4 @@
-const {execFileSync} = require('child_process');
+const {execFileSync, spawnSync} = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -584,6 +584,10 @@ describe("whisper.rn's reported GPU use", () => {
 
 describe('the Podfile kernel phase inputs', () => {
   const lambda = podfile.match(/^kernel_input_files = (.*)$/m);
+  // The lambda is Ruby code, and Windows has no ruby. CI must run this check:
+  // a missing ruby fails there.
+  const rubyIt =
+    process.env.CI || !spawnSync('ruby', ['--version']).error ? it : it.skip;
 
   it('are what both phases declare', () => {
     expect(podfile).toMatch(
@@ -594,37 +598,43 @@ describe('the Podfile kernel phase inputs', () => {
     );
   });
 
-  it('are the kernel sources and headers only, never dotfiles or AppleDouble files', () => {
-    expect(lambda).not.toBeNull();
-    const metalDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'kernel-input-files-'),
-    );
-    try {
-      fs.mkdirSync(path.join(metalDir, 'kernels'));
-      for (const name of [
-        'mul_mm.metal',
-        'common.h',
-        '.DS_Store',
-        '._mul_mm.metal',
-        '._common.h',
-      ]) {
-        fs.writeFileSync(path.join(metalDir, 'kernels', name), '');
-      }
-      const selected = execFileSync(
-        'ruby',
-        [
-          '-rpathname',
-          '-e',
-          `puts (${lambda[1]}).(Pathname.new(ARGV[0])).map { |path| path.basename }`,
-          metalDir,
-        ],
-        {encoding: 'utf-8'},
+  rubyIt(
+    'are the kernel sources and headers only, never dotfiles or AppleDouble files',
+    () => {
+      expect(lambda).not.toBeNull();
+      const metalDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'kernel-input-files-'),
       );
-      expect(selected.trim().split('\n')).toEqual(['common.h', 'mul_mm.metal']);
-    } finally {
-      fs.rmSync(metalDir, {recursive: true, force: true});
-    }
-  });
+      try {
+        fs.mkdirSync(path.join(metalDir, 'kernels'));
+        for (const name of [
+          'mul_mm.metal',
+          'common.h',
+          '.DS_Store',
+          '._mul_mm.metal',
+          '._common.h',
+        ]) {
+          fs.writeFileSync(path.join(metalDir, 'kernels', name), '');
+        }
+        const selected = execFileSync(
+          'ruby',
+          [
+            '-rpathname',
+            '-e',
+            `puts (${lambda[1]}).(Pathname.new(ARGV[0])).map { |path| path.basename }`,
+            metalDir,
+          ],
+          {encoding: 'utf-8'},
+        );
+        expect(selected.trim().split('\n')).toEqual([
+          'common.h',
+          'mul_mm.metal',
+        ]);
+      } finally {
+        fs.rmSync(metalDir, {recursive: true, force: true});
+      }
+    },
+  );
 });
 
 describe('the committed Metal kernel phase', () => {

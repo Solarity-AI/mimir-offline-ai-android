@@ -2,6 +2,9 @@ const {execFileSync} = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
+
+const {resolveBash} = require('../lib/bash');
 
 const SCRIPT_PATH = path.join(__dirname, '..', 'verify-android-payload.js');
 const MANIFEST_PATH = path.join(
@@ -185,25 +188,85 @@ afterEach(() => {
   fs.rmSync(workspace, {recursive: true, force: true});
 });
 
-function writeArchive(name, entries) {
-  const staging = fs.mkdtempSync(path.join(workspace, 'staging-'));
-  const roots = new Set();
+/**
+ * A zip archive with deflated entries, like an APK. Built here and not with the
+ * `zip` program, which Windows does not have.
+ */
+function buildZip(entries) {
+  const files = [];
+  const directory = [];
+  let offset = 0;
   for (const [entry, contents] of Object.entries(entries)) {
-    const target = path.join(staging, entry);
-    fs.mkdirSync(path.dirname(target), {recursive: true});
-    fs.writeFileSync(target, contents);
-    roots.add(entry.split('/')[0]);
+    const name = Buffer.from(entry, 'utf-8');
+    const data = Buffer.from(contents);
+    const packed = zlib.deflateRawSync(data);
+
+    // The part that a file header and its directory record have in common.
+    const shared = Buffer.alloc(26);
+    shared.writeUInt16LE(20, 0); // version needed to extract: 2.0
+    shared.writeUInt16LE(8, 4); // method: deflate
+    shared.writeUInt16LE(0x21, 8); // date: 1980-01-01
+    shared.writeUInt32LE(zlib.crc32(data), 10);
+    shared.writeUInt32LE(packed.length, 14);
+    shared.writeUInt32LE(data.length, 18);
+    shared.writeUInt16LE(name.length, 22);
+
+    const placement = Buffer.alloc(14); // no comment, disk 0, no attributes
+    placement.writeUInt32LE(offset, 10);
+    directory.push(
+      Buffer.from([0x50, 0x4b, 1, 2, 20, 0]),
+      shared,
+      placement,
+      name,
+    );
+
+    const file = Buffer.concat([
+      Buffer.from([0x50, 0x4b, 3, 4]),
+      shared,
+      name,
+      packed,
+    ]);
+    files.push(file);
+    offset += file.length;
   }
+
+  const records = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.writeUInt32BE(0x504b0506, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(records.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...files, records, end]);
+}
+
+function writeArchive(name, entries) {
   const archive = path.join(workspace, name);
-  execFileSync('zip', ['-q', '-r', '-X', archive, ...roots], {cwd: staging});
+  fs.writeFileSync(archive, buildZip(entries));
   return archive;
 }
+
+// The script reads archives with `unzip`. On Windows that program comes with
+// Git and is not on the PATH of PowerShell.
+const SCRIPT_ENV =
+  process.platform === 'win32'
+    ? {
+        ...process.env,
+        PATH: [
+          process.env.PATH,
+          path.join(path.dirname(resolveBash()), '..', 'usr', 'bin'),
+        ].join(path.delimiter),
+      }
+    : process.env;
 
 function runScript(scriptPath, args) {
   try {
     return {
       status: 0,
-      output: execFileSync('node', [scriptPath, ...args], {encoding: 'utf-8'}),
+      output: execFileSync('node', [scriptPath, ...args], {
+        encoding: 'utf-8',
+        env: SCRIPT_ENV,
+      }),
     };
   } catch (err) {
     return {

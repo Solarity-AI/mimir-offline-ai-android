@@ -6,6 +6,7 @@
  *    WSL launcher on Windows and drops the backslashes in script paths.
  * 2. Files whose bytes a test pins by SHA-256 are checked out without
  *    line-ending conversion.
+ * It also checks that no test starts a program that Windows does not have.
  */
 const {execFileSync} = require('child_process');
 const fs = require('fs');
@@ -180,6 +181,26 @@ describe('test files spawn the resolved Bash', () => {
       .filter(file => pattern.test(fs.readFileSync(file, 'utf8')))
       .map(file => path.relative(ROOT, file));
     expect(offenders).toEqual([]);
+  });
+
+  // Windows has no `zip`, `ruby` or `sed`. A test that starts one fails there,
+  // also for a change of jest/setup.ts, which runs every test before a push.
+  it('no test starts a program that Windows does not have', () => {
+    const start =
+      /\b(?:spawn|execFile|exec)(?:Sync)?\(\s*(['"`])([\w.-]+)(?=[\s'"`])/g;
+    const started = testFiles
+      .filter(file => file !== __filename)
+      .flatMap(file =>
+        [...fs.readFileSync(file, 'utf8').matchAll(start)].map(
+          ([, , program]) =>
+            `${path.relative(ROOT, file).replace(/\\/g, '/')}: ${program}`,
+        ),
+      )
+      .filter(line => !/: (node|git)$/.test(line));
+    // Skipped where ruby is missing, except in CI.
+    expect([...new Set(started)]).toEqual([
+      'scripts/__tests__/ios-llama-metal.test.js: ruby',
+    ]);
   });
 });
 
