@@ -323,7 +323,10 @@ export const SimpleChat = observer(() => {
             }}
           />
           <Pressable
-            onPress={() => navigation.navigate(ROUTES.MODELS)}
+            onPress={() =>
+              // merge keeps the kind filter chosen on that page.
+              navigation.navigate(ROUTES.MODELS, undefined, {merge: true})
+            }
             accessibilityRole="button"
             accessibilityLabel={`Switch model, ${modelName}`}
             testID="switch-model"

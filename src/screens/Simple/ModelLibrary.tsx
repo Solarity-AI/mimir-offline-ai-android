@@ -1,7 +1,11 @@
 import React, {useContext, useState} from 'react';
 import {Alert, Linking, Pressable, StyleSheet, Text, View} from 'react-native';
 import {observer} from 'mobx-react';
-import {useNavigation, type ParamListBase} from '@react-navigation/native';
+import {
+  NavigationRouteContext,
+  useNavigation,
+  type ParamListBase,
+} from '@react-navigation/native';
 import type {DrawerNavigationProp} from '@react-navigation/drawer';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
@@ -39,7 +43,7 @@ import {
 } from './library';
 import {Folder, Page, Progress, styles} from './Layout';
 import {ModelSearch} from './ModelSearch';
-import {orderedSections} from './modelSections';
+import {matchesKinds, orderedSections, readKinds} from './modelSections';
 import {
   LIBRARY_CATALOG,
   sizeTier,
@@ -47,6 +51,7 @@ import {
 } from '../../utils/libraryCatalog';
 import {badgesFor, kindsOf, type ModelKind} from '../../utils/modelKinds';
 import {KindBadges} from './KindBadges';
+import {KindFilter} from './KindFilter';
 import {useSimpleColors} from './theme';
 
 type Entry = LibraryEntry;
@@ -565,11 +570,23 @@ export const ModelLibrary = observer(
       verified: labels,
       descriptions,
     } = useContext(L10nContext).models;
+    const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
+    // The filter lives in the page's address. useRoute throws without a screen.
+    const params = useContext(NavigationRouteContext)?.params;
     const [query, setQuery] = useState('');
     const [generation, setGeneration] = useState(0);
     const term = query.trim().toLowerCase();
     const [repo, setRepo] = useState<HuggingFaceModel>();
     const installed = onPhone().map(m => localRow(m, descriptions, memory));
+    // While every model takes text only, a kind filter has nothing to narrow: its
+    // chips stay away and a choice in the address (kinds=image) hides no model.
+    const canFilter = [
+      ...installed.map(kindsOfRow),
+      ...LIBRARY_CATALOG.map(kindsOf),
+    ].some(kinds => !matchesKinds(kinds, ['text']));
+    const chosen = canFilter
+      ? readKinds((params as {kinds?: unknown} | undefined)?.kinds)
+      : [];
     const present = new Set(installed.map(row => row.entry?.sha256));
     const remoteRows =
       repo &&
@@ -628,22 +645,25 @@ export const ModelLibrary = observer(
     ];
     const filtered =
       remoteRows ??
-      rows.filter(row =>
-        [
-          row.name,
-          row.model?.filename,
-          row.entry?.hfFilename,
-          row.entry?.hfRepo,
-          verified(row.entry)?.baseModel,
-        ].some(value => value?.toLowerCase().includes(term)),
+      rows.filter(
+        row =>
+          matchesKinds(kindsOfRow(row), chosen) &&
+          [
+            row.name,
+            row.model?.filename,
+            row.entry?.hfFilename,
+            row.entry?.hfRepo,
+            verified(row.entry)?.baseModel,
+          ].some(value => value?.toLowerCase().includes(term)),
       );
     const groups = orderedSections(filtered);
-    // A search opens only the cards that hold a match and never changes what
-    // was opened by hand.
+    // A search or a kind filter opens only the cards that hold a match and
+    // never changes what was opened by hand.
+    const narrowed = !!term || chosen.length > 0;
     const isOpen = (id: string, items: Row[]) =>
-      term ? items.length > 0 : openCards.has(id);
+      narrowed ? items.length > 0 : openCards.has(id);
     const toggle = (id: string) => {
-      if (term) return;
+      if (narrowed) return;
       if (!openCards.delete(id)) openCards.add(id);
       setGeneration(generation + 1);
     };
@@ -659,6 +679,15 @@ export const ModelLibrary = observer(
           onQueryChange={setQuery}
           count={t(labels.count, {shown: filtered.length, total: rows.length})}
         />
+        {!repo && canFilter && (
+          <KindFilter
+            chosen={chosen}
+            empty={!filtered.length}
+            onChange={kinds =>
+              nav.setParams({kinds: kinds.join(',') || undefined})
+            }
+          />
+        )}
         {children}
         {repo && !rows.length && (
           <Text style={[styles.meta, {color: c.muted}]}>{copy.noFiles}</Text>
