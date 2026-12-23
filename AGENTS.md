@@ -26,6 +26,10 @@ These rules are for people and AI agents who pick up issues here.
 
 - A bug fix comes with a regression test that fails before the fix.
 
+- The `Fix proof` check runs the tests you add or change on the old and the new code. It refuses the pull request when all of them pass on the old code too, or when a bug fix has no test. Try it first: `node scripts/ci/fix-proof.js --base origin/main`.
+
+- If no test can show the change, or only a Kotlin test does (the check runs no Kotlin tests), say why in the pull request text: `No regression test: <reason>`.
+
 - Never claim a check you didn't run.
 
 - Data pages: a page whose list or table can grow past about 20 items ships with every data operation that fits its data: search, filters, sorting, grouping, paging or "show more", a count ("12 of 340"), bulk actions and filter state kept in the address; check this whenever such a page is built or changed.
