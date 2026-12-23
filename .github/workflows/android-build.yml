@@ -52,14 +52,25 @@ jobs:
       - name: Download Gradle
         run: bash scripts/ci/fetch-gradle.sh
 
+      # The checkout wipes every build folder. Compiled C++ (ccache) and the
+      # results of Gradle tasks stay on the runner's disk instead, each up to a
+      # size limit, so a build compiles only what changed.
+      - name: Set up the build caches
+        run: |
+          bash scripts/ci/setup-ccache.sh
+          node scripts/ci/trim-gradle-cache.js
+
       - name: Build the debug APK
         working-directory: android
         run: |
           export ANDROID_NDK_MAX_JOBS="${ANDROID_NDK_MAX_JOBS:-2}"
           export ANDROID_NDK_LINK_JOBS="${ANDROID_NDK_LINK_JOBS:-1}"
           export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$ANDROID_NDK_MAX_JOBS}"
-          ./gradlew --no-daemon --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdDebug
+          ./gradlew --no-daemon --build-cache --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdDebug
+          if [ -n "${CCACHE_STATSLOG:-}" ]; then "$CMAKE_CXX_COMPILER_LAUNCHER" --show-log-stats || true; fi
 
+      # Without the build cache: with it, Gradle takes the last result of a test
+      # task from the cache instead of running the tests.
       - name: JVM unit tests
         working-directory: android
         run: |
