@@ -12,6 +12,7 @@ import type {models} from '../../e2e/fixtures/verified-candidates.json';
 
 type Candidate = (typeof models)[number];
 const phone = 'galaxy-s25-ultra-sm8750';
+const semver = /^\d+\.\d+\.\d+(-[a-z0-9.-]+)?$/i;
 const positive = (value: number) => Number.isFinite(value) && value > 0;
 const count = (value: number, max: number) =>
   Number.isSafeInteger(value) && value >= 0 && value <= max;
@@ -34,8 +35,9 @@ function valid(m: Candidate, r: any, slug: string) {
     !date(r.date) ||
     !only(
       r,
-      'id hfModelId filename sha256 size device app date load runs newExits pass desk',
+      'id hfModelId filename sha256 size device app engine date load runs newExits pass desk',
     ) ||
+    (r.engine !== undefined && !semver.test(r.engine)) ||
     r.id !== m.id ||
     r.size !== m.size ||
     r.hfModelId !== m.hfModelId ||
@@ -55,7 +57,7 @@ function valid(m: Candidate, r: any, slug: string) {
     only(app, 'version commit flavor') &&
     ['e2e', 'release'].includes(app.flavor) &&
     /^[0-9a-f]{40}$/.test(app.commit) &&
-    /^\d+\.\d+\.\d+(-[a-z0-9.-]+)?$/i.test(app.version) &&
+    semver.test(app.version) &&
     only(
       load,
       'seconds use_mmap no_extra_bufts n_ctx n_threads n_gpu_layers',

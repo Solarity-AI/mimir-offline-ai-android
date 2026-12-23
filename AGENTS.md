@@ -49,6 +49,8 @@ The fork plan adds these modules; new code for them goes in their own folders:
 
 - Without a paired phone, say "device gate not run" in the pull request; the gate is then recorded on the MVP device-gate issue.
 
+- An issue labeled `needs-device: test` runs only on the 3 test devices (Pixel 10, Galaxy A15, Samsung tablet SM-X940), never on a personal phone; `scripts/s25/devices.ts` holds the list. Without a reachable test device, write "device gate not run" on the issue and stop.
+
 ## Public repository rules
 
 - No personal information anywhere: no emails, machine names, hostnames, local absolute paths, tokens or internal links in code, docs, commits, issues or CI logs.

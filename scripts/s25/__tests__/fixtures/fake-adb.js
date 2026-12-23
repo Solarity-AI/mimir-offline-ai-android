@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 /**
- * Fake `adb` for the run-gates.sh tests. Simulates one phone with the e2e app
- * and its in-app benchmark runner well enough to drive every gate:
+ * Fake `adb` for the run-gates.sh and verify-models tests. Simulates one phone
+ * with the e2e app, its in-app benchmark runner and its long-answer service
+ * well enough to drive every gate and a full verify-models run:
  *
  *   FAKE_ADB_MODE      ok (default) | none | two | unauthorized | no-app
  *   FAKE_ADB_STATE     folder for the fake phone's state and the call log
  *   FAKE_ADB_FIXTURES  s25-models.json, for file sizes and pinned hashes
  *   FAKE_ADB_CRASH     text `logcat -b crash -d` prints
+ *   FAKE_ADB_MODEL     model code the device reports (default SM-S931B)
+ *   FAKE_ADB_MAKER     manufacturer the device reports (default samsung)
+ *   FAKE_ADB_MEM_KB    memory the device reports, in kB (default 11379720)
  *
  * Runner behaviour: `am start` runs every cell of the pushed bench-config.
  * A cell whose model file is changed on the phone fails to load (the app
  * rejects it). A missing file shows `downloading:` until the next outcome
  * poll, then counts as downloaded.
+ *
+ * Long-answer service: `am start-foreground-service` starts it, and every read
+ * of its report shows 1 more finished answer, up to 3.
  */
 const fs = require('fs');
 const path = require('path');
@@ -80,6 +87,37 @@ function runCells() {
   };
 }
 
+function longAnswerReport() {
+  const [{id, hfModelId, quants}] = state.config.models;
+  const {filename, size, sha256} = quants[0];
+  state.answers = Math.min(3, state.answers + 1);
+  const done = state.answers === 3;
+  return {
+    runId: state.config.runId,
+    ...{id, hfModelId, filename, size, sha256},
+    load: {
+      seconds: 1,
+      n_ctx: 4096,
+      n_threads: 4,
+      n_gpu_layers: 0,
+      use_mmap: true,
+      no_extra_bufts: true,
+    },
+    runs: ['tides', 'bread', 'bicycle'].slice(0, state.answers).map(prompt => ({
+      prompt,
+      chars: 5000,
+      unique5: 0.6,
+      tokensPerSecond: 4,
+      seconds: 350,
+      promptTokens: 55,
+      thinkingTokens: 0,
+      stop: 'model_end',
+    })),
+    cleanup: done,
+    outcome: done ? 'complete' : undefined,
+  };
+}
+
 function shell(cmd) {
   if (process.env.FAKE_ADB_VISIBLE === '1') {
     // A real adb shell consumes stdin, including any inherited fixture list.
@@ -138,12 +176,32 @@ function shell(cmd) {
   }
   if (cmd.startsWith('getprop ')) {
     const props = {
-      'ro.product.model': 'SM-S931B',
+      'ro.product.model': process.env.FAKE_ADB_MODEL || 'SM-S931B',
+      'ro.product.manufacturer': process.env.FAKE_ADB_MAKER || 'samsung',
       'ro.build.version.release': '15',
       'ro.build.version.sdk': '35',
       'ro.soc.model': 'SM8750',
     };
     out((props[cmd.slice(8)] || '') + '\n');
+  } else if (cmd === 'cat /proc/meminfo') {
+    out(`MemTotal:       ${process.env.FAKE_ADB_MEM_KB || 11379720} kB\n`);
+  } else if (cmd === 'dumpsys battery') {
+    out('  AC powered: true\n  level: 80\n  temperature: 300\n');
+  } else if (cmd === 'df -k /data') {
+    out('Filesystem 1K-blocks Used Available\n/dev/fake 2 1 100000000\n');
+  } else if (cmd.startsWith('dumpsys package ')) {
+    out('    versionName=1.0.0\n');
+  } else if (cmd.startsWith('dumpsys activity exit-info ')) {
+    out('ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)\n');
+    out('Last Timestamp of Persistence Into Persistent Storage: 1970-01-01\n');
+  } else if (cmd.startsWith('dumpsys meminfo ')) {
+    out('           TOTAL RSS:   358400\n');
+  } else if (cmd.startsWith('am start-foreground-service ')) {
+    state.alive = true;
+    state.answers = 0;
+    out('Starting service: Intent { }\n');
+  } else if (cmd.startsWith('if [ -f ')) {
+    out(JSON.stringify(longAnswerReport()));
   } else if (cmd.startsWith('pm path ')) {
     if (mode !== 'no-app') {
       out('package:/data/app/base.apk\n');
