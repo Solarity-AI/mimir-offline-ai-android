@@ -8,10 +8,12 @@ import {
   View,
 } from 'react-native';
 import {observer} from 'mobx-react';
+import {t} from '../../locales';
 import {hfStore} from '../../store';
 import {hfRequestUrl, hfTokenFor, urls} from '../../config';
 import {
   L10nContext,
+  getLLMFiles,
   hfUserAgent,
   probeRemoteGGUFClassification,
 } from '../../utils';
@@ -120,6 +122,7 @@ export const ModelSearch = observer((props: SearchProps) => {
       setLoading(false);
     }
   };
+  const files = repo ? getLLMFiles(repo.siblings).length : 0;
   const busy = loading || hfStore.isLoading;
   return (
     <View style={local.group}>
@@ -164,13 +167,26 @@ export const ModelSearch = observer((props: SearchProps) => {
               Could not reach these models. Try the search again.
             </Text>
           ) : repo ? (
-            <>
+            <View
+              testID="selected-repo"
+              style={[
+                styles.panel,
+                local.selected,
+                {backgroundColor: c.surface, borderColor: c.accent},
+              ]}>
+              <Text
+                accessibilityRole="header"
+                style={[styles.body, local.selectedName, {color: c.text}]}>
+                {repo.id}
+              </Text>
+              <Text style={[styles.meta, {color: c.muted}]}>
+                {t(files === 1 ? copy.file : copy.files, {count: files})}
+              </Text>
               <Action
                 label="Back to results"
                 onPress={() => onSelectRepo(undefined)}
               />
-              <Text style={[styles.meta, {color: c.muted}]}>{repo.id}</Text>
-            </>
+            </View>
           ) : (
             <>
               {!hfStore.models.length && (
@@ -203,4 +219,6 @@ export const ModelSearch = observer((props: SearchProps) => {
 const local = StyleSheet.create({
   group: {gap: 8, width: '100%'},
   search: {minHeight: 48, borderRadius: 12, paddingLeft: 16, paddingRight: 4},
+  selected: {borderWidth: 1.5},
+  selectedName: {fontWeight: '600'},
 });

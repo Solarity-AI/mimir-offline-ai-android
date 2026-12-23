@@ -411,6 +411,8 @@
     "library": {
       "search": "Search models",
       "online": "Search Hugging Face online",
+      "file": "{{count}} model file",
+      "files": "{{count}} model files",
       "noFiles": "No standalone chat models found.",
       "uncensored": "Uncensored",
       "censored": "Censored",

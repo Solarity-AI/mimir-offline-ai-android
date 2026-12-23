@@ -91,6 +91,11 @@ function kindsOfRow({entry, model}: Row): ModelKind[] {
 }
 
 const ram = {small: 6, medium: 8, large: 12};
+/** Full label such as Q4_K_M; extractModelPrecision shortens it to q4. */
+const variantOf = (filename: string) =>
+  filename
+    .match(/(?:^|[-_./])(i?q\d\w*|bf16|f16|f32)(?=[-.]|$)/i)?.[1]
+    .toUpperCase();
 const verified = (entry?: Entry) =>
   entry && 'verifiedOn' in entry && entry.verifiedOn.length ? entry : undefined;
 
@@ -250,6 +255,8 @@ const ModelCard = observer(
           ? copy.tight
           : copy.fits;
     const size = bytes > 0 ? (bytes / 1e9).toFixed(1) + ' GB' : copy.noSize;
+    // A repository's files share a name, so each row says which variant it is.
+    const variant = row.remote && variantOf(row.remote.modelFile.rfilename);
     const badge = loaded
       ? copy.inUse
       : model && modelStore.loadingModel?.id === model.id
@@ -288,6 +295,7 @@ const ModelCard = observer(
             accessibilityState={{expanded: open, selected: loaded}}
             accessibilityLabel={[
               name,
+              variant,
               size,
               verdict,
               badge,
@@ -318,6 +326,16 @@ const ModelCard = observer(
               />
             </View>
             <View style={sheet.facts}>
+              {variant && (
+                <Text
+                  testID={'variant-' + row.id}
+                  style={[
+                    sheet.variant,
+                    {color: c.accent, borderColor: c.accent},
+                  ]}>
+                  {variant}
+                </Text>
+              )}
               <Text style={[styles.meta, {color: c.muted}]}>
                 {size} · {verdict}
                 {badge ? ' · ' + badge : ''}
@@ -676,7 +694,10 @@ export const ModelLibrary = observer(
       }),
     ];
     return (
-      <Page title="Models" maxWidth={large ? 1120 : undefined}>
+      <Page
+        title="Models"
+        maxWidth={large ? 1120 : undefined}
+        persistentScrollbar={!!repo}>
         <ModelSearch
           repo={repo}
           onSelectRepo={setRepo}
@@ -791,6 +812,14 @@ const sheet = StyleSheet.create({
     alignItems: 'center',
     columnGap: 8,
     rowGap: 4,
+  },
+  variant: {
+    fontSize: 14,
+    fontWeight: '600',
+    lineHeight: 20,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 8,
   },
   details: {gap: 8, paddingTop: 12, paddingRight: 8},
   link: {minHeight: 48, justifyContent: 'center'},
