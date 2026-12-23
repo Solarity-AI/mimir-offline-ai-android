@@ -299,7 +299,7 @@ describe('DocumentIndexer', () => {
       files[to] = files[from].slice(0, 1);
       expect(await indexer.findChunks('battery', [id], E5)).toEqual({
         chunks: [],
-        skipped: [id],
+        skipped: [{id, error: expect.any(Error)}],
       });
       files[to] = files[from];
     });
@@ -487,7 +487,10 @@ describe('DocumentIndexer', () => {
       E5,
     );
     expect(chunks.map(({docId}) => docId)).toEqual([good.id]);
-    expect(skipped).toEqual([broken.id, 'deleted']);
+    expect(skipped).toEqual([
+      {id: broken.id, error: expect.any(Error)},
+      {id: 'deleted'},
+    ]);
     expect((await documentRepository.getDocument(broken.id))?.status).toBe(
       'failed',
     );

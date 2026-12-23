@@ -20,6 +20,7 @@ export type {
   IndexProgress,
   PickedDocument,
   SearchModel,
+  SkippedDocument,
 } from './indexer';
 export {buildDocumentPrompt, citationsIn} from './cite';
 export type {Citation, DocumentPrompt, DocumentPromptInput} from './cite';

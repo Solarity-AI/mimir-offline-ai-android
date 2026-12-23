@@ -6,7 +6,11 @@ import {
   type StoredDocument,
 } from '../repositories/DocumentRepository';
 import {DownloadCancelledError, downloadManager} from '../services/downloads';
-import {documentIndexer, type PickedDocument} from '../services/rag';
+import {
+  documentIndexer,
+  type PickedDocument,
+  type SkippedDocument,
+} from '../services/rag';
 import {
   buildDocumentPrompt,
   DocumentQuestionError,
@@ -124,6 +128,9 @@ export class DocumentStore {
         undefined,
         signal,
       );
+      if (!signal?.aborted) {
+        this.keepErrors(documents, skipped);
+      }
       const asked = new Map(documents.map(document => [document.id, document]));
       const titleOf = (id: string) => asked.get(id)?.title ?? '';
       const prompt = await buildDocumentPrompt({
@@ -251,6 +258,21 @@ export class DocumentStore {
       runInAction(() => this.failedImports.push({name: file.name, error}));
     } finally {
       await this.endProgress(id);
+    }
+  }
+
+  /** Why a question could not use a document: the Documents page shows it. */
+  private keepErrors(
+    asked: readonly StoredDocument[],
+    skipped: readonly SkippedDocument[],
+  ) {
+    for (const {id} of asked) {
+      this.errors.delete(id);
+    }
+    for (const {id, error} of skipped) {
+      if (error !== undefined) {
+        this.errors.set(id, error);
+      }
     }
   }
 
