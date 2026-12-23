@@ -57,6 +57,7 @@ import {
 import {acquireKeepAwake} from '../utils/keepAwake';
 import {vtrace} from '../utils/voiceTrace';
 import {LLAMARN_ERROR_PATTERNS} from '../utils/llamaRnErrors';
+import {withMakerSampling} from '../utils/makerSampling';
 import {
   toApiCompletionParams,
   ApiCompletionParams,
@@ -343,7 +344,7 @@ const prepareCompletion = async ({
   seedReadUrlAllowlist(messages, localSettings ? [] : currentMessages);
 
   const completionParamsWithAppProps = {
-    ...sessionCompletionSettings,
+    ...withMakerSampling(sessionCompletionSettings, model),
     // A spoken reply must start talking at once, not after a reasoning pass.
     ...(spoken ? {enable_thinking: false, reasoning: {enabled: false}} : {}),
     messages,

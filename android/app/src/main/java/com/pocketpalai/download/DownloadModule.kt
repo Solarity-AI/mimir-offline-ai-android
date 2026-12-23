@@ -76,7 +76,8 @@ class DownloadModule(reactContext: ReactApplicationContext) :
                 } else {
                     null
                 }
-                Log.d(TAG, "Expected SHA-256 known: ${expectedSha256 != null}")
+                val pinned = expectedSha256 != null && config.hasKey("pinned") && config.getBoolean("pinned")
+                Log.d(TAG, "Expected SHA-256 known: ${expectedSha256 != null}, pinned: $pinned")
 
                 val priority = if (config.hasKey("priority")) {
                     config.getInt("priority")
@@ -87,7 +88,7 @@ class DownloadModule(reactContext: ReactApplicationContext) :
 
                 val downloadId = controller.start(
                     DownloadController.StartRequest(
-                        url, destination, authToken, priority, networkType, progressInterval, expectedSha256,
+                        url, destination, authToken, priority, networkType, progressInterval, expectedSha256, pinned,
                     )
                 )
                 attach(downloadId)

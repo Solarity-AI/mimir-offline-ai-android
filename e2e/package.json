@@ -13,7 +13,8 @@
     "bench:ios": "npx ts-node scripts/run-bench-ios.ts",
     "analyze:tts-audio": "npx tsx scripts/analyze-tts-audio.ts",
     "test:analyze-tts-audio": "npx tsx scripts/__tests__/analyze-tts-audio.test.ts",
-    "test:run-e2e": "npx tsx scripts/__tests__/run-e2e.test.ts",
+    "test:run-e2e": "npx tsx scripts/__tests__/run-e2e.test.ts && yarn test:openai-compat",
+    "test:openai-compat": "npx tsx api/openai-compat.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "packageManager": "yarn@1.22.22",
@@ -33,6 +34,7 @@
     "@types/node": "^22.10.5",
     "@wdio/globals": "^9.4.5",
     "dotenv": "^16.4.7",
+    "openai": "^7.82.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.7.2"
   }

@@ -608,6 +608,11 @@ describe('parseDeviceRules min_app_version gates', () => {
     expect(c.mmproj?.hfFilename).toBe('mmproj-BF16.gguf');
   });
 
+  it('keeps a multimodal candidate whose projector name ends in mmproj', () => {
+    const [c] = midModels(visionTarget({hf_filename: 'model-mmproj.gguf'}));
+    expect(c.mmproj?.hfFilename).toBe('model-mmproj.gguf');
+  });
+
   it.each(['9.0.0', 'bad', null])(
     'drops the whole multimodal candidate when its mmproj gate %p fails',
     min => {

@@ -20,6 +20,7 @@ fun downloadRow(
     etag: String? = null,
     stalledRuns: Int = 0,
     expectedSha256: String? = null,
+    pinned: Boolean = false,
 ) = DownloadEntity(
     id = id,
     url = url,
@@ -33,4 +34,5 @@ fun downloadRow(
     etag = etag,
     stalledRuns = stalledRuns,
     expectedSha256 = expectedSha256,
+    pinned = pinned,
 )

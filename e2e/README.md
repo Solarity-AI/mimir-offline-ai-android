@@ -19,6 +19,25 @@ yarn install
 | `diagnostic` | Dumps Appium page source XML at each screen. For debugging selectors, not a real test | ~10s |
 | `benchmark-matrix` | Iterates {models} × {quants} × {backends} on Android, writes canonical JSON report per run. iOS runs through `yarn bench:ios` instead. Measurement infrastructure, not an automated gate. | ~25-45 min |
 
+## Local API: OpenAI client suite
+
+`api/openai-compat.test.ts` drives the [local API server](../docs/local-api-server.md) with the official `openai` npm client. It needs the root dependencies too (`yarn install` in the repository root).
+
+Without a phone (this also runs in CI, as part of `yarn test:run-e2e`), it starts the app's real connection code on a local TCP port with a stub model:
+
+```bash
+yarn test:openai-compat
+```
+
+Against a phone, load a model in Mimir, start the Local API server, then forward its port (8080 by default) and pass its key:
+
+```bash
+adb forward tcp:8080 tcp:8080
+MIMIR_API_BASE_URL=http://127.0.0.1:8080/v1 MIMIR_API_KEY=<key> yarn test:openai-compat
+```
+
+The queue-limit (429) and web-app (403) tests are skipped on a phone: they need a held model and a known **Allow web apps** setting.
+
 ## Benchmark Matrix Runner
 
 Drives the in-app **BenchmarkRunnerScreen** via deep link (`pocketpal://e2e/benchmark`) — no WDIO required for ad-hoc runs. Three tiers gated by `BENCH_TIER`:
@@ -262,6 +281,9 @@ yarn e2e:aws --platform android --app path/to/app.apk
 
 ```
 e2e/
+├── api/                          # Local API suite with the official openai client
+│   ├── openai-compat.test.ts     # The suite (stub model, or a phone via adb forward)
+│   └── localApiHarness.ts        # The app's connection code on a Node TCP server
 ├── specs/                        # Test specifications
 │   ├── quick-smoke.spec.ts       # Core smoke test (model download + chat)
 │   ├── load-stress.spec.ts       # Load/unload cycle crash repro

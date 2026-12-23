@@ -110,6 +110,15 @@ describe.each([
     expect(urls.modelWebPage(REPO)).toBe(`${HF_DOMAIN}/${REPO}`);
   });
 
+  it('requests a pinned revision of a file from the configured base', () => {
+    const revision = '0123456789abcdef0123456789abcdef01234567';
+    const stored = urls.modelDownloadFile(REPO, 'a.gguf', revision);
+    expect(stored).toBe(`${HF_DOMAIN}/${REPO}/resolve/${revision}/a.gguf`);
+    expect(hfRequestUrl(stored)).toBe(
+      `${base}/${REPO}/resolve/${revision}/a.gguf`,
+    );
+  });
+
   it('leaves non-Hugging Face URLs alone', () => {
     const others = [
       'https://example.com/model.gguf',

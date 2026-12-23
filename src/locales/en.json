@@ -417,7 +417,7 @@
       "model": "{{count}} model",
       "models": "{{count}} models",
       "downloaded": "{{count}} downloaded",
-      "group": "{{tier}} · {{amount}} · for phones with {{ram}} GB memory",
+      "memoryBand": "For phones with {{ram}} GB memory",
       "fits": "fits",
       "tight": "tight",
       "tooLarge": "too large for this phone",
@@ -473,7 +473,46 @@
       "large-07": "This version of Ornith is intended for writing code and reasoning through problems. It takes almost the same storage as Qwythos 9B, whose maker highlights following a requested format and handling long text.",
       "large-08": "Use this for working through questions in English that require several steps. It draws on Qwen3.8, while the similarly sized Qwythos 9B focuses on long passages and precise instructions.",
       "large-09": "Choose Qwythos for translations or replies that must follow a specific format. It takes almost the same space as Qwen3.8 9B Distill and can skip introductions and closing remarks when thinking is off.",
-      "large-10": "Try this for conversations that draw on a long passage of text. It uses NVIDIA’s Nemotron model and takes less storage than Gemma 4 E4B Aggressive, making it the smallest Large download."
+      "large-10": "Try this for conversations that draw on a long passage of text. It uses NVIDIA’s Nemotron model and takes less storage than Gemma 4 E4B Aggressive, making it the smallest Large download.",
+      "c-small-01": "The smallest Qwen2.5 choice here. Try it for short questions and rewrites when space is limited.",
+      "c-medium-01": "A middle option for drafting and summarizing. It needs less storage than Qwen2.5 7B.",
+      "c-large-01": "The largest Qwen2.5 choice here. This more compressed version fits in 1 file for offline chat.",
+      "c-small-02": "Try this for pulling facts out of short texts when space is very limited. Its maker calls it its most compact model yet and lists 10 languages, including English, Arabic and Spanish.",
+      "c-small-03": "Try this for summaries, short drafts and everyday questions in a small download. Google built it from the same research as its Gemini models and sized it for devices with limited resources.",
+      "c-small-04": "Try this when you want to choose between a quick answer and one that thinks first. Its maker built both ways into 1 model and lists support for more than 100 languages.",
+      "c-small-05": "Try this for translating text between 33 languages. It is made for translation, and it also follows instructions about how to translate.",
+      "c-small-06": "Try this for quick questions about a picture when space is limited. Its maker lists support for 201 languages and dialects and means it for trying out ideas.",
+      "c-small-07": "Try this for questions about 1 picture, several pictures or a video. Its maker designed it for devices with limited resources, and this file answers without thinking first.",
+      "c-small-08": "Try this for describing pictures, comparing them or reading the text in them. Its maker designed it to analyze videos and kept it small for devices with limited resources.",
+      "c-small-09": "Try this for questions about a picture that take several steps to answer. It always thinks before it answers, and its maker lists text recognition in 32 languages.",
+      "c-small-10": "Try this for longer chats about pictures and text. Its maker lists support for 201 languages and dialects, and you can choose whether it thinks before it answers.",
+      "c-medium-02": "Try this for code, math and long texts. Its maker built it to run on the device itself, and you can choose whether it thinks before it answers.",
+      "c-medium-03": "Try this for tasks with several steps that need tools or exact instructions. It always thinks first, and its maker built it to run on the device in under 2.5 GB of memory.",
+      "c-medium-04": "Try this when you want a model whose training details are public. It works in 6 languages, including English, French and Spanish, and you can choose whether it thinks before it answers.",
+      "c-medium-05": "Try this for chats and short texts in several languages. Meta made it, and its page lists 8 languages, including English, German and Spanish.",
+      "c-medium-06": "Try this for summaries, sorting texts and questions about a document. IBM lists 12 languages for it, including English, German and Spanish, and trained it to use tools.",
+      "c-medium-07": "Try this for math that takes several steps, such as proofs and word problems. It always thinks first, and its maker designed and tested it for math only.",
+      "c-medium-08": "Try this for hard questions in logic, math, science or code. It always thinks before it answers, and its maker recommends it for very complex reasoning.",
+      "c-medium-09": "Try this for reading a photographed page or finding things in a picture. Its maker built it to run on the device itself and improved how it locates objects.",
+      "c-medium-10": "Try this for chats about pictures and text in dozens of languages. It is the smallest model of its family, and its maker designed it to run on a wide range of devices.",
+      "c-medium-11": "Try this for questions about a picture, summaries and chats in many languages. Google built it from the same research as its Gemini models and lists support for over 140 languages.",
+      "c-medium-12": "Try this for detailed questions about pictures and photographed documents. Its maker lists text recognition in 32 languages and says that it judges where things are in a picture.",
+      "c-medium-13": "Try this for harder questions about pictures and text. It thinks before it answers unless you turn that off, and its maker lists support for 201 languages and dialects.",
+      "c-medium-14": "Try this for writing down, translating or summarizing a recording. It also answers questions you ask by voice, and its maker says it takes up to 30 minutes of audio for writing it down.",
+      "c-medium-15": "Try this for questions about text, pictures and sound with 1 model. Google lists support for over 140 languages, and you can choose whether it thinks before it answers.",
+      "c-medium-16": "Try this for questions about text, pictures and sound when memory is tight. Google prepared this version for phones and stores parts of it in 2 bits to save memory.",
+      "c-medium-17": "Try this for questions about a photo, a recording or a video with 1 model. Its maker built it for phones and says that it sees and hears a video at the same time.",
+      "c-large-02": "Try this for long work texts and for tasks that need tools. IBM trained it to follow instructions closely and lists 12 languages, including English, Japanese and Arabic.",
+      "c-large-03": "Try this for math, code and longer conversations. You can choose between a quick answer and one that thinks first, and its maker lists support for more than 100 languages.",
+      "c-large-04": "Try this for quick back-and-forth chats and for tasks that need tools. NVIDIA trained it to follow instructions closely and to answer fast on devices with little memory.",
+      "c-large-05": "Try this for personal tasks that take several steps or tools. It always thinks first, and its maker calls it the fastest in its size class.",
+      "c-large-06": "Try this for business texts, code and questions about long documents. IBM trained it further for chats, instructions and tools, and lists 12 languages.",
+      "c-large-07": "Try this for writing and fixing code. Its maker trained it for coding tasks with many steps and calls it the lightest model of its family.",
+      "c-large-08": "Try this for pictures with many details, such as app screens and photographed pages. Its maker lists text recognition in 32 languages and says that it follows videos that last hours.",
+      "c-large-09": "Try this for chats about pictures and for tasks that need tools. Its maker describes it as the balanced model of its family and lists support for dozens of languages.",
+      "c-large-10": "Try this for demanding questions about pictures and text, such as math or code. Its maker lists support for 201 languages and dialects, and you can let it think before it answers.",
+      "c-large-11": "Try this for questions that mix text, pictures and sound. Google made it small enough for phones and laptops and lists support for over 140 languages.",
+      "c-large-12": "Try this for health questions about a text, a picture or a recording. Google shares it under its own terms for health AI developers, and its answers are not medical advice."
     },
     "verified": {
       "title": "Verified models",
@@ -505,6 +544,23 @@
     "notVerified": {
       "title": "Not verified with Mimir",
       "body": "It may not load or may stop early on this phone."
+    },
+    "tested": {
+      "line": "Tested on {{device}} · {{date}} · {{speed}} tokens/s"
+    },
+    "kinds": {
+      "text": "Text",
+      "image": "Image",
+      "audio": "Audio",
+      "video": "Video",
+      "thinking": "Thinking",
+      "tools": "Tools"
+    },
+    "kindFilter": {
+      "label": "Filter: {{kind}}",
+      "textOnly": "Text only",
+      "noMatches": "No models match this filter.",
+      "clear": "Clear filter"
     },
     "download": {
       "size": "Download {{size}} · {{free}} free",
@@ -938,6 +994,12 @@
         "message": "Failed to submit report. Please try again."
       }
     },
+    "answerReport": {
+      "action": "Report this answer",
+      "message": "This copies the answer and opens a public form in your browser. Nothing is sent until you submit the form. Remove personal details first.",
+      "confirm": "Copy and open form",
+      "openFailed": "The form could not be opened. The answer is copied, so you can paste it into a report later."
+    },
     "modelErrorReportSheet": {
       "title": "Model Loading Problem",
       "privacyNote": "This report stays on your phone and sends nothing anywhere.",
@@ -982,6 +1044,7 @@
       "serverDefault": "server default",
       "usingServerDefault": "Using server default: {{value}}",
       "usingServerDefaultUnreported": "Using server default (not reported)",
+      "usingMakerValue": "Using the model maker's value: {{value}}",
       "resetToServerDefault": "Server default: {{value}} · Reset",
       "resetToServerDefaultAccessibilityLabel": "Reset {{name}} to the server default, {{value}}"
     },

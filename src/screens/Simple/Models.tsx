@@ -37,6 +37,7 @@ import {
   activate,
   download,
   fitFor,
+  isReady,
   isRecommended,
   labelFor,
   matchesRecommended,
@@ -75,7 +76,7 @@ const fitOfRecommended = (
   evaluatePreDownloadFit(item.modelFile, item.hfModel, {
     ...memory,
     contextInitParams: modelStore.contextInitParams,
-    includeVisionProjector: false,
+    includeVisionProjector: true,
   });
 
 const RecommendedPicker = observer(
@@ -133,7 +134,7 @@ const RecommendedPicker = observer(
       visibleModels[0];
     const selectedFit = fitOfRecommended(selectedItem, memory);
     const fitsStorage = canFitInStorage(
-      selectedItem.entry.sizeBytes,
+      selectedFit.totalDownloadBytes,
       free ?? undefined,
     );
     const activeJob = modelStore.activeDownloads.find(d =>
@@ -248,7 +249,7 @@ const RecommendedPicker = observer(
             <Text style={[styles.meta, {color: c.muted}]}>
               {unverified.title}
               {'\n'}
-              {spaceLabel(selectedItem.entry.sizeBytes, free)}
+              {spaceLabel(selectedFit.totalDownloadBytes, free)}
             </Text>
             <Action
               primary
@@ -280,7 +281,7 @@ export const StartModel = observer(() => {
   const models = onPhone();
   const memory = useDownloadMemory();
   const eligible = models.filter(m => {
-    if (!memory?.deviceMemoryBytes) {
+    if (!memory?.deviceMemoryBytes || !isReady(m)) {
       return false;
     }
     const fit = fitFor(m, memory);

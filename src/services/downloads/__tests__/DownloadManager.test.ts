@@ -2,7 +2,7 @@ import {NativeModules, Platform, NativeEventEmitter} from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
-import {basicModel} from '../../../../jest/fixtures/models';
+import {basicModel, mockHFModel1} from '../../../../jest/fixtures/models';
 
 import {
   DownloadManager,
@@ -12,6 +12,10 @@ import {
 } from '../DownloadManager';
 import {ensureNotificationPermission} from '../../../utils/androidPermission';
 import * as utils from '../../../utils';
+import {
+  RECOMMENDED_DEFAULT_MODELS,
+  toRecommendedDownloadPair,
+} from '../../../utils/recommendedModels';
 import {NetworkError, SystemStopError} from '../../../utils/errors';
 import {l10n} from '../../../locales';
 import {setHfBaseUrl} from '../../../config/urls';
@@ -159,6 +163,44 @@ describe('DownloadManager', () => {
       expect(expectedModelSha256(withLfs(undefined, LFS_SHA))).toBeUndefined();
       expect(expectedModelSha256(withLfs('not-a-hash'))).toBeUndefined();
       expect(expectedModelSha256(withLfs(LFS_SHA.slice(1)))).toBeUndefined();
+    });
+
+    it('starts a catalog file pinned to its hash', async () => {
+      const {hfModel, modelFile} = toRecommendedDownloadPair(
+        RECOMMENDED_DEFAULT_MODELS[0],
+      );
+
+      const config = await startedConfig(utils.hfAsModel(hfModel, modelFile));
+
+      expect(config.sha256).toBe(RECOMMENDED_DEFAULT_MODELS[0].sha256);
+      expect(config.pinned).toBe(true);
+    });
+
+    it('starts a search result with its hash and no pin', async () => {
+      const [file] = mockHFModel1.siblings;
+      const searchFile = {
+        ...file,
+        lfs: {oid: LFS_SHA, size: 1, pointerSize: 1},
+      };
+
+      const config = await startedConfig(
+        utils.hfAsModel(mockHFModel1, searchFile),
+      );
+
+      expect(config.sha256).toBe(LFS_SHA);
+      expect(config.pinned).toBeUndefined();
+    });
+
+    it('never pins a file whose hash is unknown', async () => {
+      const model = withLfs('not-a-hash');
+
+      const config = await startedConfig({
+        ...model,
+        hfModelFile: {...model.hfModelFile, pinned: true},
+      });
+
+      expect(config.sha256).toBeUndefined();
+      expect(config.pinned).toBeUndefined();
     });
   });
 

@@ -1,0 +1,42 @@
+{
+  "floors": {"small": 4, "medium": 3, "large": 2},
+  "text": {
+    "prompt": "Explain in about 150 words why the sky is blue during the day and red at sunset.",
+    "minChars": 300,
+    "maxTokens": 400,
+    "maxTokensThinking": 2600,
+    "stopAtChars": 1500
+  },
+  "media": {
+    "image": {
+      "file": "image.png",
+      "size": 3826,
+      "sha256": "191edc81cafc0567c96951c9788dd1a72467260e9536ebef902df9f44c4437dc",
+      "prompt": "Which word is written in this picture? Answer with that word only.",
+      "expect": "house",
+      "maxTokens": 100,
+      "maxTokensThinking": 1500,
+      "stopAtChars": 300
+    },
+    "audio": {
+      "file": "audio.wav",
+      "size": 57644,
+      "sha256": "35ca0eaaf5a44cd65bc668524d650189fd0adc1ced87fb2c20bd6a76313b2c18",
+      "prompt": "Which word is spoken in this recording? Answer with that word only.",
+      "expect": "banana",
+      "maxTokens": 100,
+      "maxTokensThinking": 1500,
+      "stopAtChars": 300
+    },
+    "video": {
+      "file": "video.mp4",
+      "size": 19138,
+      "sha256": "f40590791176cd1e44b3aa36545a0a9dc6cb8ff54bfb1e6ddf8c43ff2eaca70a",
+      "prompt": "Which word is written in this video? Answer with that word only.",
+      "expect": "train",
+      "maxTokens": 100,
+      "maxTokensThinking": 1500,
+      "stopAtChars": 300
+    }
+  }
+}

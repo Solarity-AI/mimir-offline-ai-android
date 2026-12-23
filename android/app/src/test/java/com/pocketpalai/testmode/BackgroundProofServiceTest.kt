@@ -43,11 +43,13 @@ class BackgroundProofServiceTest {
             context.packageName, PackageManager.GET_PERMISSIONS,
         ).requestedPermissions.orEmpty()
         assertEquals(isolated, "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" in permissions)
-        assertEquals(if (isolated) special else sync, proofForegroundType("mimir-long-answer"))
-        assertEquals(sync, proofForegroundType("mimir-long-answer", 33))
+        for (run in listOf("mimir-long-answer", "mimir-catalog-check")) {
+            assertEquals(if (isolated) special else sync, proofForegroundType(run))
+            assertEquals(sync, proofForegroundType(run, 33))
+            assertEquals(0, proofForegroundType(run, 28))
+        }
         assertEquals(sync, proofForegroundType("a downloaded model"))
         assertEquals(sync, proofForegroundType(null))
-        assertEquals(0, proofForegroundType("mimir-long-answer", 28))
     }
 
     @Test

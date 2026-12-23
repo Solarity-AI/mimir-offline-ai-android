@@ -8,15 +8,17 @@ import {
   PROMPT_IDS,
   passes,
 } from '../../src/utils/longAnswerProof.ts';
+import {identify, runsCard} from './devices.ts';
 
 const pkg = 'com.solarityai.mimir.e2e';
-const folder = '/sdcard/Android/data/' + pkg + '/files';
+export const folder = '/sdcard/Android/data/' + pkg + '/files';
 const service = pkg + '/com.pocketpal.testmode.BackgroundProofService';
-const classes = ['small', 'medium', 'large'] as const;
+export const classes = ['small', 'medium', 'large'] as const;
 type Size = (typeof classes)[number];
 
 export type Candidate = {
   id: string;
+  category: string;
   hfModelId: string;
   filename: string;
   size: number;
@@ -28,9 +30,14 @@ export type Candidate = {
   star: boolean;
 };
 
-type Device = {kind: 'phone' | 'emulator'; slug: string; ramBytes: number};
 type Status = Record<string, boolean>;
-type Measure = {peak: number[]; killed: boolean; exits: number};
+export type Measure = {
+  peak: number[];
+  killed: boolean;
+  exits: number;
+  /** Why each new exit happened, by Android's own reason code. */
+  reasons?: string[];
+};
 const pause = (ms: number) =>
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -66,8 +73,26 @@ export function configFor(m: Candidate, runId: string, preseeded = false) {
   };
 }
 
-function positive(n: unknown): n is number {
+export function positive(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0;
+}
+
+/** The load settings of a run on the phone processor. Refuses any other. */
+export function loadOf(load: any) {
+  const {seconds, n_ctx, n_threads, use_mmap, n_gpu_layers, no_extra_bufts} =
+    load ?? {};
+  if (
+    !positive(seconds) ||
+    !Number.isSafeInteger(n_ctx) ||
+    n_ctx < 4096 ||
+    n_threads !== 4 ||
+    use_mmap !== true ||
+    n_gpu_layers !== 0 ||
+    no_extra_bufts !== true
+  ) {
+    throw new Error('Missing or mismatched load settings');
+  }
+  return {seconds, n_ctx, n_threads, use_mmap, n_gpu_layers, no_extra_bufts};
 }
 
 // Treat everything from the device as untrusted. Do not copy unknown fields,
@@ -87,26 +112,10 @@ export function collect(
   ) {
     throw new Error('Missing identity or cleanup proof');
   }
-  const {seconds, n_ctx, n_threads, use_mmap, n_gpu_layers, no_extra_bufts} =
-    report.load ?? {};
-  if (
-    !positive(seconds) ||
-    n_ctx !== 4096 ||
-    n_threads !== 4 ||
-    use_mmap !== true ||
-    n_gpu_layers !== 0 ||
-    no_extra_bufts !== true
-  ) {
+  const load = loadOf(report.load);
+  if (load.n_ctx !== 4096) {
     throw new Error('Missing or mismatched load settings');
   }
-  const load = {
-    seconds,
-    n_ctx,
-    n_threads,
-    use_mmap,
-    n_gpu_layers,
-    no_extra_bufts,
-  };
   if (!Array.isArray(report.runs) || report.runs.length > 3) {
     throw new Error('Unexpected answer count');
   }
@@ -175,35 +184,15 @@ export function ready(battery: string, disk: string, bytes: number) {
   );
 }
 
-function identify(prop: (name: string) => string, mem: string): Device {
-  const ramBytes = Number(mem.match(/MemTotal:\s*(\d+)/)?.[1]) * 1024;
-  if (!positive(ramBytes)) {
-    throw new Error('Missing device memory');
-  }
-  if (prop('ro.kernel.qemu') === '1' || prop('ro.boot.qemu') === '1') {
-    const gb = Math.ceil(ramBytes / 1024 ** 3);
-    if (gb === 6 || gb === 8) {
-      return {kind: 'emulator', slug: 'emulator-' + gb + 'gb', ramBytes};
-    }
-  } else if (
-    /^SM-S938[A-Z0-9]+$/.test(prop('ro.product.model')) &&
-    prop('ro.product.manufacturer').toLowerCase() === 'samsung' &&
-    ramBytes >= 10e9
-  ) {
-    return {kind: 'phone', slug: 'galaxy-s25-ultra-sm8750', ramBytes};
-  }
-  throw new Error('Unsupported test device or memory cap');
-}
-
-function atomic(file: string, data: unknown) {
+export function atomic(file: string, data: unknown) {
   fs.writeFileSync(file + '.tmp', JSON.stringify(data, null, 2) + '\n');
   fs.renameSync(file + '.tmp', file);
 }
 
 export class Offline extends Error {}
 class FailedAttempt extends Error {}
-type Adb = (...args: string[]) => string;
-function bridge(serial: string): Adb {
+export type Adb = (...args: string[]) => string;
+export function bridge(serial: string): Adb {
   return (...args) => {
     const result = spawnSync('adb', ['-s', serial, ...args], {
       encoding: 'utf8',
@@ -223,10 +212,41 @@ function bridge(serial: string): Adb {
   };
 }
 
+// The numbers of Android's ApplicationExitInfo. Only these names are kept:
+// the text next to them can hold anything.
+const EXIT_REASONS = [
+  'unknown',
+  'exit-self',
+  'signaled',
+  'low-memory',
+  'crash',
+  'crash-native',
+  'anr',
+  'initialization-failure',
+  'permission-change',
+  'excessive-resource-usage',
+  'user-requested',
+  'user-stopped',
+  'dependency-died',
+  'other',
+  'freezer',
+  'package-state-change',
+  'package-updated',
+];
+
+/** Every recorded process exit: its time and the reason. */
 export function exitRecords(text: string) {
-  const records = [
-    ...text.matchAll(/timestamp=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)/g),
-  ];
+  const records = text
+    .split('ApplicationExitInfo #')
+    .slice(1)
+    .map(
+      row =>
+        [
+          row.match(/timestamp=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)/)?.[1] ??
+            '',
+          EXIT_REASONS[Number(row.match(/\breason=(\d+)/)?.[1])] ?? 'unknown',
+        ] as const,
+    );
   const empty =
     /^ACTIVITY MANAGER PROCESS EXIT INFO [^\n]+\r?\nLast Timestamp of Persistence Into Persistent Storage: [\d .:-]+$/.test(
       text.trim(),
@@ -235,14 +255,24 @@ export function exitRecords(text: string) {
     !empty &&
     (!text.includes(pkg) ||
       !records.length ||
-      records.length !== (text.match(/ApplicationExitInfo #/g) ?? []).length)
+      records.some(([stamp]) => !stamp))
   ) {
     throw new Error('Missing process exit history');
   }
-  return new Set(records.map(m => m[1]));
+  return new Map(records);
 }
 
-function observe(adb: Adb, m: Candidate, runId: string) {
+/**
+ * Starts 1 named run of the test service and follows its report, whose
+ * finished turns are the list `rows`. A report without an outcome means that
+ * the process was lost.
+ */
+export function observe(
+  adb: Adb,
+  runId: string,
+  name: string,
+  rows: 'runs' | 'replies',
+) {
   const shell = (...args: string[]) => adb('shell', ...args);
   const exits = () =>
     exitRecords(shell('dumpsys', 'activity', 'exit-info', pkg));
@@ -255,7 +285,7 @@ function observe(adb: Adb, m: Candidate, runId: string) {
     service,
     '--es',
     'model',
-    'mimir-long-answer',
+    name,
     '--es',
     'prompt',
     runId,
@@ -266,7 +296,18 @@ function observe(adb: Adb, m: Candidate, runId: string) {
   ) {
     throw new Error('Test service did not start');
   }
-  const stats: Measure = {peak: [], killed: false, exits: 0};
+  const stats: Measure = {peak: [], killed: false, exits: 0, reasons: []};
+  const seen = new Map<string, string>();
+  const track = () => {
+    for (const [stamp, reason] of exits()) {
+      if (!before.has(stamp)) {
+        seen.set(stamp, reason);
+      }
+    }
+    stats.exits = seen.size;
+    stats.reasons = [...seen.values()];
+  };
+  let report: any = {};
   const launched = Date.now();
   const end = launched + 4 * 3600000;
   let pid = '';
@@ -282,11 +323,17 @@ function observe(adb: Adb, m: Candidate, runId: string) {
       continue;
     }
     if (!pid || pid !== current) {
-      throw new FailedAttempt('killed');
+      stats.killed = true;
+      // Android can write the reason a moment after the process is gone.
+      for (let i = 0; i < 4 && !stats.exits; i++) {
+        pause(2500);
+        track();
+      }
+      return {report, stats};
     }
     const memory = shell('dumpsys', 'meminfo', pkg);
     const rss = Number(memory.match(/TOTAL RSS:\s*(\d+)/)?.[1]);
-    if (positive(rss) && completed < 3) {
+    if (positive(rss)) {
       stats.peak[completed] = Math.max(stats.peak[completed] ?? 0, rss / 1024);
     }
     const text = shell(
@@ -302,30 +349,25 @@ function observe(adb: Adb, m: Candidate, runId: string) {
       'fi',
     );
     if (text) {
-      let report;
       try {
-        report = JSON.parse(text);
+        report = JSON.parse(text) ?? {};
       } catch {
         // The service rewrites the report after each turn.
       }
-      if (report && (report.outcome || report.runs?.length > completed)) {
-        stats.exits = Math.max(
-          stats.exits,
-          [...exits()].filter(stamp => !before.has(stamp)).length,
-        );
+      const finished = report[rows]?.length ?? 0;
+      if (report.outcome || finished > completed) {
+        track();
         stats.killed =
           stats.killed ||
           stats.exits > 0 ||
           shell('pidof', pkg, '||', 'true') !== pid;
-        completed = report.runs.length;
+        // Short turns can end between 2 polls. They share the same sample.
+        for (let i = completed; i < finished && positive(rss); i++) {
+          stats.peak[i] ??= rss / 1024;
+        }
+        completed = finished;
         if (report.outcome) {
-          if (
-            report.cleanup &&
-            ['error:load', 'error:answer'].includes(report.outcome)
-          ) {
-            throw new FailedAttempt('error');
-          }
-          return collect(m, runId, report, stats);
+          return {report, stats};
         }
       }
     }
@@ -352,6 +394,55 @@ export function withReconnect<T>(
   }
 }
 
+/** Finds the device and refuses every device outside the list. */
+export function connect(serial: string) {
+  const adb = bridge(serial);
+  const shell = (...args: string[]) => adb('shell', ...args);
+  const reconnect = () => {
+    if (/^[\d.]+:\d+$/.test(serial)) {
+      spawnSync('adb', ['connect', serial], {timeout: 15000, stdio: 'ignore'});
+    }
+  };
+  const device = withReconnect(
+    () =>
+      identify(name => shell('getprop', name), shell('cat', '/proc/meminfo')),
+    reconnect,
+  );
+  return {adb, shell, reconnect, device};
+}
+
+/** The commit and the engine version of this checkout. */
+export function checkout() {
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
+    encoding: 'utf8',
+  }).trim();
+  const engine: string = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+    .dependencies['llama.rn'];
+  return {commit, engine};
+}
+
+export function requireIdle(adb: Adb) {
+  const services = adb('shell', 'dumpsys', 'activity', 'services', pkg);
+  if (services.includes('BackgroundProofService')) {
+    throw new Offline('Previous run still active');
+  }
+}
+
+export function appVersion(adb: Adb) {
+  const version = adb('shell', 'dumpsys', 'package', pkg).match(
+    /versionName=([\d.a-z-]+)/i,
+  )?.[1];
+  if (!version) {
+    throw new Error('Install the Mimir test build first');
+  }
+  return version;
+}
+
+export const today = () =>
+  new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Chicago'}).format(
+    new Date(),
+  );
+
 export function verifyModels(
   flags: Record<string, string>,
   out: (s: string) => void,
@@ -361,15 +452,12 @@ export function verifyModels(
   if (!serial || !['all', ...classes].includes(tier)) {
     throw new Error('Use --device <serial> --class small|medium|large|all');
   }
-  const adb = bridge(serial);
   const root = path.resolve(flags.out ?? 'e2e/reports/verification');
   const statePath = path.join(root, 'state.json');
-  const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
-    encoding: 'utf8',
-  }).trim();
+  const {commit, engine} = checkout();
   const models: Candidate[] = JSON.parse(
     fs.readFileSync('e2e/fixtures/verified-candidates.json', 'utf8'),
-  ).models;
+  ).models.filter((m: Candidate) => m.category === 'uncensored');
   const state = fs.existsSync(statePath)
     ? JSON.parse(fs.readFileSync(statePath, 'utf8'))
     : null;
@@ -380,17 +468,7 @@ export function verifyModels(
   }
   const done: Status = state?.done ?? {};
   fs.mkdirSync(root, {recursive: true});
-  const reconnect = () => {
-    if (/^[\d.]+:\d+$/.test(serial)) {
-      spawnSync('adb', ['connect', serial], {timeout: 15000, stdio: 'ignore'});
-    }
-  };
-  const shell = (...args: string[]) => adb('shell', ...args);
-  const device = withReconnect(
-    () =>
-      identify(name => shell('getprop', name), shell('cat', '/proc/meminfo')),
-    reconnect,
-  );
+  const {adb, shell, reconnect, device} = connect(serial);
   if (state && state.device !== device.slug) {
     throw new Error('Resume requires the same device class');
   }
@@ -398,9 +476,7 @@ export function verifyModels(
     m =>
       (!flags.model || m.id === flags.model) &&
       (tier === 'all' || tier === m.sizeClass) &&
-      (device.kind === 'phone' ||
-        m.sizeClass === 'small' ||
-        (m.sizeClass === 'medium' && device.slug === 'emulator-8gb')),
+      runsCard(device.ramBytes, m.sizeClass),
   );
   if (!pool.some(m => !m.excluded)) {
     throw new Error('No eligible model');
@@ -412,10 +488,7 @@ export function verifyModels(
     const item = m;
     save(item.id);
     const result = withReconnect(() => {
-      const services = shell('dumpsys', 'activity', 'services', pkg);
-      if (services.includes('BackgroundProofService')) {
-        throw new Offline('Previous run still active');
-      }
+      requireIdle(adb);
       if (
         !ready(
           shell('dumpsys', 'battery'),
@@ -427,12 +500,7 @@ export function verifyModels(
           'Battery, temperature or free storage outside test limits',
         );
       }
-      const version = shell('dumpsys', 'package', pkg).match(
-        /versionName=([\d.a-z-]+)/i,
-      )?.[1];
-      if (!version) {
-        throw new Error('Install the Mimir test build first');
-      }
+      const version = appVersion(adb);
       const runId = randomUUID();
       const cfg = path.join(root, 'bench-config.json');
       atomic(cfg, configFor(item, runId, !!flags.cache));
@@ -447,7 +515,22 @@ export function verifyModels(
       adb('push', cfg, folder + '/bench-config.json');
       let proof;
       try {
-        proof = observe(adb, item, runId);
+        const {report, stats} = observe(
+          adb,
+          runId,
+          'mimir-long-answer',
+          'runs',
+        );
+        if (!report.outcome) {
+          throw new FailedAttempt('killed');
+        }
+        if (
+          report.cleanup &&
+          ['error:load', 'error:answer'].includes(report.outcome)
+        ) {
+          throw new FailedAttempt('error');
+        }
+        proof = collect(item, runId, report, stats);
       } catch (e) {
         if (!(e instanceof FailedAttempt)) {
           throw e;
@@ -459,10 +542,8 @@ export function verifyModels(
           stop: e.message,
         };
       }
-      const date = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/Chicago',
-      }).format(new Date());
-      return {...proof, device, app: {version, commit, flavor: 'e2e'}, date};
+      const app = {version, commit, flavor: 'e2e'};
+      return {...proof, device, app, engine, date: today()};
     }, reconnect);
     atomic(path.join(root, item.id + '.json'), result);
     done[item.id] = result.pass;

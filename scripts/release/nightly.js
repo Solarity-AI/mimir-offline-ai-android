@@ -14,9 +14,13 @@ const {execFileSync} = require('child_process');
 const fs = require('fs');
 
 const ZONE = 'America/Chicago';
-const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)-mvp\.(\d+)$/;
-// v0.1.0-mvp.N has shipped with versionCode 160 + N since mvp.8 (168).
+const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
+// Tags up to v0.1.0-mvp.16; read as v0.1.N so the count goes on from there (#306).
+const OLD_TAG_RE = /^v0\.1\.0-mvp\.(\d+)$/;
+// v0.1.N ships with versionCode 160 + N, as v0.1.0-mvp.N did since mvp.8 (168).
 const VERSION_CODE_BASE = 160;
+// A new minor or major version starts this much higher, so the code never drops.
+const CODES_PER_MINOR = 10000;
 
 /** Dallas calendar date (YYYY-MM-DD) and hour for an instant. */
 function dallasParts(date) {
@@ -35,18 +39,38 @@ function dallasParts(date) {
   };
 }
 
-/** The next tag in the repo's scheme: v0.1.0-mvp.14 -> v0.1.0-mvp.15. */
-function nextTag(lastTag) {
-  const m = TAG_RE.exec(lastTag);
-  if (!m) throw new Error(`last tag ${lastTag} does not match v1.2.3-mvp.N`);
-  return `v${m[1]}.${m[2]}.${m[3]}-mvp.${Number(m[4]) + 1}`;
+/** [major, minor, patch] of a release tag, or null when it is not one. */
+function parseTag(tag) {
+  const old = OLD_TAG_RE.exec(tag);
+  if (old) return [0, 1, Number(old[1])];
+  const m = TAG_RE.exec(tag);
+  return m && m.slice(1).map(Number);
 }
 
-/** versionCode and versionName for a tag; always higher than the tag before it. */
+/** The next tag: v0.1.17 -> v0.1.18, and v0.1.0-mvp.16 -> v0.1.17. */
+function nextTag(lastTag) {
+  const v = parseTag(lastTag);
+  if (!v) throw new Error(`last tag ${lastTag} does not match v1.2.3`);
+  return `v${v[0]}.${v[1]}.${v[2] + 1}`;
+}
+
+/** Android versionCode of [major, minor, patch]; grows with the version. */
+function versionCode([major, minor, patch]) {
+  return (
+    (major * 100 + minor - 1) * CODES_PER_MINOR + VERSION_CODE_BASE + patch
+  );
+}
+
+/** versionCode and versionName for a new release's tag. */
 function versionFor(tag) {
-  const m = TAG_RE.exec(tag);
-  if (!m) throw new Error(`tag ${tag} does not match v1.2.3-mvp.N`);
-  return {code: VERSION_CODE_BASE + Number(m[4]), name: tag.slice(1)};
+  if (!TAG_RE.test(tag)) throw new Error(`tag ${tag} does not match v1.2.3`);
+  return {code: versionCode(parseTag(tag)), name: tag.slice(1)};
+}
+
+/** The release with the highest version; GitHub does not list them in order. */
+function newestRelease(list) {
+  const code = r => versionCode(parseTag(r.tag));
+  return list.reduce((a, b) => (code(b) > code(a) ? b : a));
 }
 
 /**
@@ -55,7 +79,7 @@ function versionFor(tag) {
  * @param {Date} s.now                 when the run started
  * @param {string} s.lastTag           newest release tag
  * @param {number} s.commitsSinceLast  commits on main after lastTag
- * @param {string[]} s.releaseTimes    created_at of recent releases (ISO)
+ * @param {string[]} s.releaseTimes    published_at of recent releases (ISO)
  * @param {boolean} s.manual           started by hand (skips the hour gate)
  */
 function decide({
@@ -67,13 +91,10 @@ function decide({
 }) {
   const {day, hour} = dallasParts(now);
   // 2 UTC crons (05:00 and 06:00) cover 00:00 Dallas in summer and winter
-  // time; the one that lands on 23:00 Dallas skips. Late starts up to 02:59
-  // still count as tonight's run.
-  if (!manual && hour > 2) {
-    return {
-      release: false,
-      reason: `Dallas hour is ${hour}, not the 00:00 window`,
-    };
+  // time; the one that lands on 23:00 Dallas skips. GitHub can start a cron
+  // hours late (08:46 on 2026-12-21): a late run still releases that day.
+  if (!manual && hour === 23) {
+    return {release: false, reason: 'Dallas hour is 23, before 00:00'};
   }
   if (releaseTimes.some(t => dallasParts(new Date(t)).day === day)) {
     return {
@@ -121,7 +142,7 @@ function buildNotes(tag, prs) {
   if (!prs.length)
     lines.push('Maintenance build with no merged pull requests.', '');
   lines.push(
-    'Install this update over your current preview to keep your chats and downloads.',
+    'Install this update over your current version to keep your chats and downloads.',
     '',
   );
   return lines.join('\n');
@@ -137,9 +158,10 @@ function releases() {
     'api',
     `repos/${repo()}/releases?per_page=30`,
     '--jq',
-    '[.[] | {tag: .tag_name, created: .created_at}]',
+    // published_at, not created_at: that one is the commit's date.
+    '[.[] | select(.draft | not) | {tag: .tag_name, published: .published_at}]',
   ]);
-  return JSON.parse(out).filter(r => TAG_RE.test(r.tag));
+  return JSON.parse(out).filter(r => parseTag(r.tag));
 }
 
 function mergedPrs(fromTag, toSha) {
@@ -164,7 +186,7 @@ function main(argv) {
   if (cmd === 'decide') {
     const list = releases();
     if (!list.length) throw new Error('no earlier release tag found');
-    const lastTag = list[0].tag;
+    const lastTag = newestRelease(list).tag;
     const commitsSinceLast = Number(
       sh('git', ['rev-list', '--count', `${lastTag}..HEAD`]),
     );
@@ -172,7 +194,7 @@ function main(argv) {
       now: new Date(),
       lastTag,
       commitsSinceLast,
-      releaseTimes: list.map(r => r.created),
+      releaseTimes: list.map(r => r.published),
       manual: process.env.NIGHTLY_MANUAL === 'true',
     });
     console.log(`release=${result.release}`);
@@ -202,6 +224,7 @@ module.exports = {
   dallasParts,
   nextTag,
   versionFor,
+  newestRelease,
   decide,
   plainTitle,
   buildNotes,

@@ -1,9 +1,22 @@
-import React, {useState} from 'react';
-import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import React, {useContext, useState} from 'react';
+import {
+  Alert,
+  FlatList,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import {observer} from 'mobx-react';
+import Clipboard from '@react-native-clipboard/clipboard';
+import DeviceInfo from 'react-native-device-info';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
-import {readChatReply} from '../../services/templates';
+import {EMPTY_REPLY, readChatReply} from '../../services/templates';
+import {modelStore} from '../../store';
+import {L10nContext} from '../../utils';
+import {ANSWER_REPORT_URL, formatAnswerReport} from '../../utils/answerReport';
 import {userId, visibleStepContent} from '../../utils/chat';
 import {MessageType} from '../../utils/types';
 import {useSimpleColors} from './theme';
@@ -72,6 +85,46 @@ const Reply = ({
   );
 };
 
+const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
+  const c = useSimpleColors();
+  const l10n = useContext(L10nContext);
+  const copy = l10n.components.answerReport;
+  const answer = replies
+    .map(reply => reply.content)
+    .filter(content => content && content !== EMPTY_REPLY)
+    .join('\n\n');
+  if (!answer) {
+    return null;
+  }
+  const report = () => {
+    Clipboard.setString(
+      formatAnswerReport({
+        answer,
+        appVersion: DeviceInfo.getVersion(),
+        loadedModel: modelStore.activeModel?.name,
+      }),
+    );
+    Linking.openURL(ANSWER_REPORT_URL).catch(() =>
+      Alert.alert(copy.action, copy.openFailed),
+    );
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      testID="report-answer"
+      onPress={() =>
+        Alert.alert(copy.action, copy.message, [
+          {text: l10n.common.cancel, style: 'cancel'},
+          {text: copy.confirm, onPress: report},
+        ])
+      }
+      style={styles.disclosure}>
+      <Icon name="flag-outline" size={18} color={c.muted} />
+      <Text style={[styles.label, {color: c.muted}]}>{copy.action}</Text>
+    </Pressable>
+  );
+};
+
 const MessageRow = observer(
   ({message, generating}: {message: MessageType.Any; generating: boolean}) => {
     const c = useSimpleColors();
@@ -85,18 +138,24 @@ const MessageRow = observer(
           visibleStepContent(step) ||
           step.reasoningContent,
       );
+      const replies = (visible.length ? visible : [{}]).map(step => {
+        const partial =
+          generating && (step.partial === true || steps.length === 0);
+        return {
+          ...readChatReply({
+            content: visibleStepContent(step),
+            reasoningContent: step.reasoningContent,
+            partial,
+          }),
+          partial,
+        };
+      });
       return (
         <View testID="ai-message" style={styles.response}>
-          {(visible.length ? visible : [{}]).map((step, i) => {
-            const partial =
-              generating && (step.partial === true || steps.length === 0);
-            const reply = readChatReply({
-              content: visibleStepContent(step),
-              reasoningContent: step.reasoningContent,
-              partial,
-            });
-            return <Reply key={i} {...reply} partial={partial} />;
-          })}
+          {replies.map((reply, i) => (
+            <Reply key={i} {...reply} />
+          ))}
+          {!generating && <ReportAnswer replies={replies} />}
         </View>
       );
     }
@@ -111,6 +170,7 @@ const MessageRow = observer(
         return (
           <View testID="ai-message" style={styles.response}>
             <Reply {...reply} />
+            {!generating && <ReportAnswer replies={[reply]} />}
           </View>
         );
       }

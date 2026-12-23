@@ -46,6 +46,10 @@ afterEach(() => {
 const models = (view: ReturnType<typeof render>) =>
   view.queryAllByTestId(/^recommended-card-/);
 
+const openSizes = (view: ReturnType<typeof render>) => {
+  for (const card of view.getAllByTestId(/^size-card-/)) fireEvent.press(card);
+};
+
 it('keeps every model category closed when the screen opens', async () => {
   const view = render(<SimpleModels />, options);
   await view.findByText('33 of 33');
@@ -71,6 +75,7 @@ it('opens a category on tap and shows every model in it', async () => {
     view.getByTestId('category-card-uncensored').props.accessibilityState
       .expanded,
   ).toBe(true);
+  openSizes(view);
   expect(models(view)).toHaveLength(30);
   expect(view.queryByText('Qwen2.5 1.5B Instruct')).toBeNull();
   expect(
@@ -83,6 +88,7 @@ it('closes a category on a second tap', async () => {
   const view = render(<SimpleModels />, options);
   await view.findByText('33 of 33');
   fireEvent.press(view.getByTestId('category-card-uncensored'));
+  openSizes(view);
   expect(models(view)).toHaveLength(30);
   fireEvent.press(view.getByTestId('category-card-uncensored'));
   expect(
@@ -96,6 +102,7 @@ it('remembers an open category after leaving the screen until the next app start
   const first = render(<SimpleModels />, options);
   await first.findByText('33 of 33');
   fireEvent.press(first.getByTestId('category-card-uncensored'));
+  openSizes(first);
   expect(models(first)).toHaveLength(30);
   first.unmount();
   const second = render(<SimpleModels />, options);

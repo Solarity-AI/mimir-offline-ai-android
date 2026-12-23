@@ -2,6 +2,9 @@ import {chatSessionStore} from '../ChatSessionStore';
 import {palStore} from '../PalStore';
 import {defaultCompletionSettings} from '../ChatSessionStore';
 import {CompletionParams} from '../../utils/completionTypes';
+import {LIBRARY_CATALOG} from '../../utils/libraryCatalog';
+import {withMakerSampling} from '../../utils/makerSampling';
+import {type Model, ModelOrigin} from '../../utils/types';
 import type {Pal} from '../PalStore';
 import {bodyExtras} from '../../api/servers';
 
@@ -82,6 +85,56 @@ describe('ChatSessionStore - Pal Settings', () => {
       expect(result.temperature).toBe(0.5); // From pal settings
       expect(result.top_p).toBe(0.9); // From global settings
       expect(result.top_k).toBe(30); // From pal settings
+    });
+
+    it("puts the maker's values under what the user or the pal chose, and never into the settings that are saved", async () => {
+      const entry = LIBRARY_CATALOG.find(m => m.sampler?.temperature === 0.1)!;
+      const model = {origin: ModelOrigin.HF, hash: entry.sha256} as Model;
+      const sent = async (sessionId?: string, palId?: string) => {
+        const resolved = await chatSessionStore.resolveCompletionSettings(
+          sessionId,
+          palId,
+        );
+        const {temperature, top_k} = withMakerSampling(resolved, model);
+        return {resolved: resolved.temperature, temperature, top_k};
+      };
+
+      expect(await sent()).toEqual({
+        resolved: defaultCompletionSettings.temperature,
+        temperature: 0.1,
+        top_k: 50,
+      });
+
+      chatSessionStore.newChatCompletionSettings = {
+        ...defaultCompletionSettings,
+        temperature: 0.8,
+      };
+      expect(await sent()).toMatchObject({temperature: 0.8, top_k: 50});
+
+      palStore.pals.push({
+        id: 'test-pal-id',
+        completionSettings: {temperature: 0.5, top_k: 30} as CompletionParams,
+      } as Pal);
+      expect(await sent(undefined, 'test-pal-id')).toMatchObject({
+        temperature: 0.5,
+        top_k: 30,
+      });
+
+      chatSessionStore.sessions = [
+        {
+          id: 'test-session',
+          title: 'Test Session',
+          date: '2024-01-01',
+          messages: [],
+          completionSettings: {...defaultCompletionSettings, top_k: 7},
+          activePalId: 'test-pal-id',
+          settingsSource: 'custom',
+        },
+      ];
+      expect(await sent('test-session', 'test-pal-id')).toMatchObject({
+        temperature: 0.1,
+        top_k: 7,
+      });
     });
 
     it('should apply session settings over all other settings', async () => {
