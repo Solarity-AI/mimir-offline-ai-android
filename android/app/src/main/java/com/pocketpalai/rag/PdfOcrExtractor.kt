@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import java.io.Closeable
 import java.io.File
 
@@ -29,52 +30,55 @@ class PdfOcrExtractor(
     private val openPictures: (File) -> PagePictures = ::PdfPagePictures,
     private val openReader: () -> PageTextReader,
 ) {
-    /** [pages] with the text found on those without any; a page where nothing is found stays empty. */
+    /**
+     * [pages] with the text found on those without any, and on the [scans] with only a few typed
+     * words, for example a stamp. A page where nothing new is found stays as it is.
+     */
     fun fill(
         file: File,
         pages: List<String>,
         limits: DocumentTextExtractor.Limits,
         signal: CancellationSignal,
+        scans: Set<Int> = emptySet(),
     ): List<String> {
         val empty = pages.indices.filter { pages[it].isBlank() }
-        if (empty.isEmpty()) return pages
-        val hasText = empty.size < pages.size
         if (empty.size > limits.maxScannedPages) {
-            if (hasText) return pages
+            if (empty.size < pages.size) return pages
             throw DocumentTextException(
                 DocumentTextError.TOO_MANY_PAGES,
                 "More than ${limits.maxScannedPages} pages without text",
             )
         }
-        return try {
-            read(file, pages, empty, signal)
-        } catch (e: DocumentTextException) {
-            throw e
+        val stamped = scans.filter { pages[it].length in 1..MAX_STAMP_CHARS }.sorted()
+        val unread = (empty + stamped.take(limits.maxScannedPages - empty.size)).sorted()
+        if (unread.isEmpty()) return pages
+        val result = pages.toMutableList()
+        try {
+            read(file, result, unread, signal)
         } catch (e: Throwable) {
+            DocumentTextExtractor.checkStopped(signal)
             // The text that is there still counts when a picture can't be read.
-            if (!hasText) throw e
-            pages
+            if (result.all { it.isBlank() }) throw e
         }
+        return result
     }
 
-    private fun read(
-        file: File,
-        pages: List<String>,
-        empty: List<Int>,
-        signal: CancellationSignal,
-    ): List<String> {
-        val result = pages.toMutableList()
+    /** Adds the text of the [unread] pages to [result]; at the end it throws the first failure. */
+    private fun read(file: File, result: MutableList<String>, unread: List<Int>, signal: CancellationSignal) {
+        var failure: Throwable? = null
         openPictures(file).use { pictures ->
-            openReader().use { reader ->
+            recognize(openReader).use { reader ->
                 signal.setOnCancelListener(reader::stop)
                 try {
-                    for (index in empty.filter { it < pictures.pageCount }) {
+                    for (index in unread.filter { it < pictures.pageCount }) {
                         DocumentTextExtractor.checkStopped(signal)
-                        val picture = pictures.draw(index)
                         try {
-                            result[index] = DocumentTextExtractor.clean(reader.read(picture))
-                        } finally {
-                            picture.recycle()
+                            val found = DocumentTextExtractor.clean(readPage(pictures, index, reader))
+                            result[index] = join(result[index], found)
+                        } catch (e: Throwable) {
+                            // A bad page costs only its own text.
+                            Log.w(TAG, "Page ${index + 1} was not read", e)
+                            failure = failure ?: e
                         }
                     }
                     // A stopped page gives only a part of its text.
@@ -85,10 +89,47 @@ class PdfOcrExtractor(
                 }
             }
         }
-        return result
+        failure?.let { throw it }
+    }
+
+    private fun readPage(pictures: PagePictures, index: Int, reader: PageTextReader): String {
+        val picture = pictures.draw(index)
+        return try {
+            recognize { reader.read(picture) }
+        } finally {
+            picture.recycle()
+        }
+    }
+
+    /** The picture of a page shows its [typed] words too: on a slide often only those, on a scan with a stamp more. */
+    private fun join(typed: String, found: String): String {
+        if (typed.isBlank()) return found
+        val known = words(typed).toSet()
+        val words = words(found)
+        // Up to 1 new word of 3 is taken for a typed word that was misread.
+        if (words.count { it !in known } * 3 <= words.size) return typed
+        // The words of a stamp are small and easy to misread, so the typed ones stay.
+        return if (typed in found) found else "$typed\n$found"
+    }
+
+    private fun words(text: String): List<String> = WORD.findAll(text).map { it.value.lowercase() }.toList()
+
+    /** When the text recognition fails, the file is fine: the phone may have no space for the language files. */
+    private fun <T> recognize(work: () -> T): T = try {
+        work()
+    } catch (e: OutOfMemoryError) {
+        throw e
+    } catch (e: Throwable) {
+        throw DocumentTextException(DocumentTextError.OCR_FAILED, "No text recognition: ${e.message}", e)
     }
 
     companion object {
+        private const val TAG = "PdfOcrExtractor"
+
+        /** A scan with more typed text than a stamp, a header and a page number has its text already. */
+        private const val MAX_STAMP_CHARS = 400
+        private val WORD = Regex("[\\p{L}\\p{Nd}]+")
+
         /** The long side of a picture: small letters stay readable and it needs at most 10 MB. */
         const val MAX_SIDE = 1600
 

@@ -1935,7 +1935,8 @@
     "damaged": "This file is damaged and can't be read. Try another copy.",
     "protected": "This file is locked. Save a copy without a password, then pick that copy.",
     "tooLarge": "This file is too large to read on the phone. Split it into smaller files.",
-    "tooComplex": "This file takes too much time or memory to read on this phone. Try a simpler copy."
+    "tooComplex": "This file takes too much time or memory to read on this phone. Try a simpler copy.",
+    "ocrFailed": "The scanned pages of this file could not be read. Free some storage, then try again."
   },
   "simulator": {
     "cameraNotAvailable": "Camera not available in simulator. Please use a physical device."

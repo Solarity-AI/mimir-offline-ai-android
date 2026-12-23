@@ -35,7 +35,8 @@ export type DocumentTextReason =
   | 'damaged'
   | 'protected'
   | 'tooLarge'
-  | 'tooComplex';
+  | 'tooComplex'
+  | 'ocrFailed';
 
 /** The codes of `DocumentTextExtractor.kt`. */
 export const REASON_BY_NATIVE_CODE: Record<string, DocumentTextReason> = {
@@ -49,6 +50,7 @@ export const REASON_BY_NATIVE_CODE: Record<string, DocumentTextReason> = {
   E_DOCUMENT_UNSAFE_ARCHIVE: 'tooComplex',
   E_DOCUMENT_TOO_SLOW: 'tooComplex',
   E_DOCUMENT_NO_MEMORY: 'tooComplex',
+  E_DOCUMENT_OCR_FAILED: 'ocrFailed',
   // Only a document that the user deletes is stopped, so nobody sees this text.
   E_DOCUMENT_STOPPED: 'missing',
 };
@@ -159,7 +161,7 @@ async function readTextFile(path: string): Promise<DocPage[]> {
 }
 
 /** Raise it when `extractPages` gives other pages for the same file. */
-const SAVED_PAGES_VERSION = 1;
+const SAVED_PAGES_VERSION = 2;
 
 async function readSavedPages(path: string): Promise<DocPage[] | null> {
   try {
