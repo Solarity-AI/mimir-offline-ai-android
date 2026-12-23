@@ -38,13 +38,13 @@ interface DownloadDao {
     @Query("UPDATE downloads SET authToken = :authToken WHERE id = :downloadId")
     suspend fun setAuthToken(downloadId: String, authToken: String?)
 
-    @Query("UPDATE downloads SET expectedSha256 = :sha256 WHERE id = :downloadId")
-    suspend fun setExpectedSha256(downloadId: String, sha256: String?)
+    @Query("UPDATE downloads SET expectedSha256 = :sha256, pinned = :pinned WHERE id = :downloadId")
+    suspend fun setExpectedSha256(downloadId: String, sha256: String?, pinned: Boolean)
 
     @Query("UPDATE downloads SET expectedSha256 = :sha256 WHERE id = :downloadId AND status = 'RUNNING'")
     suspend fun writeExpectedSha256(downloadId: String, sha256: String): Int
 
-    @Query("UPDATE downloads SET url = :url, etag = NULL, totalBytes = 0, downloadedBytes = 0, expectedSha256 = NULL WHERE id = :downloadId")
+    @Query("UPDATE downloads SET url = :url, etag = NULL, totalBytes = 0, downloadedBytes = 0, expectedSha256 = NULL, pinned = 0 WHERE id = :downloadId")
     suspend fun resetResource(downloadId: String, url: String)
 
     @Query("UPDATE downloads SET downloadedBytes = :bytes, totalBytes = :totalBytes, stalledRuns = 0 WHERE id = :downloadId AND status = 'RUNNING'")

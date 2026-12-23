@@ -260,12 +260,14 @@ export function toRecommendedDownloadPair(
     url: urls.modelDownloadFile(
       entry.hfRepo,
       entry.hfFilename.split('/').map(encodeURIComponent).join('/'),
+      entry.revision,
     ),
     lfs: {
       oid: entry.sha256,
       size: entry.sizeBytes,
       pointerSize: 135,
     },
+    pinned: true,
     canFitInStorage: canFitInStorage(entry.sizeBytes, freeStorageBytes),
     ggufRole: 'chat',
   };

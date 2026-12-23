@@ -4214,6 +4214,21 @@ class ModelStore {
     const newModel = hfAsModel(hfModel, modelFile);
     const storeModel = this.models.find(m => m.id === newModel.id);
 
+    // A pinned download is exactly the file that was picked, so a record that
+    // isn't downloaded yet takes over that file instead of its older one.
+    if (
+      storeModel &&
+      (modelFile.pinned || storeModel.hfModelFile?.pinned) &&
+      !storeModel.isDownloaded &&
+      !downloadManager.isDownloading(storeModel.id)
+    ) {
+      runInAction(() => {
+        storeModel.hfModelFile = newModel.hfModelFile;
+        storeModel.downloadUrl = newModel.downloadUrl;
+        storeModel.size = newModel.size;
+      });
+    }
+
     // For non-multimodal models, return early if the model already exists
     if (storeModel && !newModel.supportsMultimodal) {
       return storeModel;
