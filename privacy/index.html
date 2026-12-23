@@ -59,7 +59,7 @@
           <path d="M12 3 4 7v5c0 5 3.4 9.4 8 10.8 4.6-1.4 8-5.8 8-10.8V7l-8-4Z"/>
           <path d="m9 12 2 2 4-4"/>
         </svg>
-        <span>Effective December 14, 2026 — Plain-English Privacy Policy</span>
+        <span>Effective December 22, 2026 — Plain-English Privacy Policy</span>
       </p>
       <h1 id="policy-title">Privacy Policy</h1>
       <p class="hero-lead">Mimir (<code>Mimir · Offline AI</code>), published by Solarity AI LLC, is designed so we never receive your conversations, prompts, files or usage habits. Language models run locally on your Android phone, and nothing you ask or generate is sent to Solarity AI.</p>
@@ -80,7 +80,7 @@
             </div>
           </div>
           <h3>Local inference</h3>
-          <p>Prompts, replies, voice audio and attached documents are processed in your phone’s own memory by <code>llama.cpp</code>.</p>
+          <p>Prompts and replies are processed in your phone’s own memory by <code>llama.cpp</code>, and dictation by Whisper, also on the phone.</p>
         </li>
 
         <li class="feature-card" data-hue="sky" data-glow>
@@ -110,7 +110,7 @@
             </div>
           </div>
           <h3>Only when you ask</h3>
-          <p>Network traffic happens only when you search or download models from Hugging Face (or a mirror URL you configure).</p>
+          <p>Mimir contacts Hugging Face when you search for or download a model, the dictation model included.</p>
         </li>
 
         <li class="feature-card" data-hue="lagoon" data-glow>
@@ -135,7 +135,7 @@
       <div class="container band-grid">
         <div class="band-intro">
           <h2 id="permissions-title">Permissions and network use in plain English</h2>
-          <p>Mimir requests only the Android capabilities required to download, store and run local models on your device.</p>
+          <p>This is what the released app uses, and what its Android permissions are for.</p>
         </div>
 
         <div class="band-steps">
@@ -149,7 +149,7 @@
             <tbody>
               <tr>
                 <td>Internet</td>
-                <td>Used only when you browse or download <code>.gguf</code> models directly from Hugging Face (<code>huggingface.co</code>) or your chosen mirror. If you enter a Hugging Face access token for gated models, that token is stored locally on your device and sent only to Hugging Face.</td>
+                <td>Used when you search for or download models from Hugging Face (<code>huggingface.co</code>). The released app has no field for an access token or a mirror address.</td>
               </tr>
               <tr>
                 <td>Visible models folder (USB)</td>
@@ -160,8 +160,16 @@
                 <td>Accessed only while you actively hold or start voice input inside Mimir. Audio is processed on-device and never uploaded to Solarity AI.</td>
               </tr>
               <tr>
-                <td>Local API server (optional)</td>
-                <td>Off unless enabled in Settings. When enabled, it binds to <code>127.0.0.1</code> (reachable only by apps on the same phone) with a bearer token; exposing it to your local Wi-Fi network (LAN) requires turning on an explicit warning switch.</td>
+                <td>Camera</td>
+                <td>Declared in the app, but the released app has no button that opens it.</td>
+              </tr>
+              <tr>
+                <td>Android backup</td>
+                <td>If Android backup is on, your Google account can hold a copy of your chats and settings, encrypted on Android 9 and newer. Models are left out.</td>
+              </tr>
+              <tr>
+                <td>Local API server (not in the released app)</td>
+                <td>Part of the full interface, which you build from source. There it is off at each start, uses <code>127.0.0.1</code> (only apps on the same phone reach it) with a bearer token, and needs a 2nd switch to open it to your Wi-Fi.</td>
               </tr>
             </tbody>
           </table>
@@ -182,14 +190,14 @@
             </li>
             <li>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
-              <span><strong>USB-visible models:</strong> Models stored in your visible Downloads folder intentionally stay on your phone if you uninstall Mimir so you do not lose multi-gigabyte files. Delete them in Mimir’s Models screen, in Android Files or over USB whenever you choose.</span>
+              <span><strong>USB-visible models:</strong> Models stored in your visible Downloads folder can stay on your phone if you uninstall Mimir, so you do not lose multi-gigabyte files. Delete them in Mimir’s Models screen, in Android Files or over USB whenever you choose.</span>
             </li>
           </ul>
         </article>
 
         <article class="world-panel" data-hue="sky">
           <h2>Verify in open source or contact us</h2>
-          <p>Every line of Mimir is public under the MIT License in <a href="https://github.com/Solarity-AI/mimir-offline-ai-android">Solarity-AI/mimir-offline-ai-android</a>. This website is hosted statically by GitHub Pages; GitHub may process standard HTTP connection logs (such as IP address) to deliver the web pages under GitHub’s own privacy statement.</p>
+          <p>Mimir’s source is public under the MIT License in <a href="https://github.com/Solarity-AI/mimir-offline-ai-android">Solarity-AI/mimir-offline-ai-android</a>. This website is hosted statically by GitHub Pages; GitHub may process standard HTTP connection logs (such as IP address) to deliver the web pages under GitHub’s own privacy statement.</p>
           <p>Questions about privacy in Mimir: email <a href="mailto:hello@solarityai.com">hello@solarityai.com</a> or open an issue on GitHub.</p>
 
           <div class="actions">

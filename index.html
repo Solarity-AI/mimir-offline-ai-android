@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Mimir · Offline AI — Private On-Device AI for Android</title>
-  <meta name="description" content="Mimir (Mimir · Offline AI) runs open GGUF language models privately on your Android phone via llama.cpp. Zero cloud servers, USB-visible model folder, hardened against crashes.">
+  <meta name="description" content="Mimir (Mimir · Offline AI) runs open GGUF language models on your Android phone via llama.cpp. The chat uses no server, the models sit in a folder you can open over USB, and a load that fails falls back to the CPU.">
   <meta name="theme-color" content="#0A1230">
   <link rel="icon" href="./assets/art/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/tokens.css">
@@ -62,19 +62,19 @@
               <path d="M12 3 4 7v5c0 5 3.4 9.4 8 10.8 4.6-1.4 8-5.8 8-10.8V7l-8-4Z"/>
               <path d="m9 12 2 2 4-4"/>
             </svg>
-            <span>Android 7.0+ (arm64) · pre-release test builds</span>
+            <span>Android 7.0+ (arm64)</span>
           </p>
 
           <h1 id="hero-title">Mimir</h1>
           <p class="hero-subtitle">Mimir · Offline AI — private counsel on your phone.</p>
-          <p class="hero-lead">Named for the wise counselor Odin consults at the well beneath Yggdrasil. Mimir runs open GGUF language models directly on your Android processor—every prompt, reply and file stays in your hand and nothing leaves your phone.</p>
+          <p class="hero-lead">Named for the wise counselor Odin consults at the well beneath Yggdrasil. Mimir runs open GGUF language models directly on your Android phone. The chat talks only to a model on the phone, never to a server.</p>
 
           <div class="actions">
             <a class="button" href="#install">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/>
               </svg>
-              <span>Check Release Status</span>
+              <span>Get the Release</span>
             </a>
             <a class="button button--secondary" href="https://github.com/Solarity-AI/mimir-offline-ai-android">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -85,7 +85,7 @@
           </div>
 
           <blockquote class="epigraph">
-            “Carry counsel in your pocket, with no wire back to anyone else’s server.”
+            “Carry counsel in your pocket, from a model that lives on your phone.”
           </blockquote>
         </div>
 
@@ -98,8 +98,8 @@
     <!-- Section 1: Key Features (4 distinct glowing color worlds) -->
     <section id="features" class="page-section container" aria-labelledby="features-title">
       <div class="section-header">
-        <h2 id="features-title">Built for private, crash-free phone inference</h2>
-        <p>A hardened Android fork of PocketPal AI tuned to keep conversations local, models portable over USB and hardware loads safe.</p>
+        <h2 id="features-title">Built for private chat on your phone</h2>
+        <p>An Android fork of PocketPal AI that runs the chat on your phone, keeps its models in a folder you can open over USB and falls back when a load fails.</p>
       </div>
 
       <ul class="feature-grid">
@@ -110,12 +110,12 @@
               <path d="M10 18h4"/>
             </svg>
             <div class="feature-metric">
-              0 B
-              <span class="feature-unit">sent to any cloud</span>
+              0
+              <span class="feature-unit">servers in the chat</span>
             </div>
           </div>
           <h3>On-device chat</h3>
-          <p>Models run locally on your Android CPU, GPU or NPU. Once a model is saved on your phone, Mimir answers in full airplane mode.</p>
+          <p>Mimir tries the NPU or GPU where it can, and the CPU otherwise. The chat uses only a model saved on the phone.</p>
         </li>
 
         <li class="feature-card" data-hue="sky" data-glow>
@@ -130,7 +130,7 @@
             </div>
           </div>
           <h3>Crash &amp; RAM guard</h3>
-          <p>Checks free memory before loading, falls back across GPU, NPU and CPU, and quarantines any crashed load so Mimir never crash-loops.</p>
+          <p>Checks free memory before loading, falls back across NPU, GPU and CPU, and skips a setting that crashed at the next start.</p>
         </li>
 
         <li class="feature-card" data-hue="forest" data-glow>
@@ -145,7 +145,7 @@
             </div>
           </div>
           <h3>Safe resumable downloads</h3>
-          <p>Verifies free storage space, GGUF magic headers and checksums. Interrupted multi-gigabyte transfers keep their part file and resume cleanly.</p>
+          <p>Checks the free storage, the GGUF header, the size and, when Hugging Face publishes it, the SHA-256. An interrupted download keeps its part file and resumes.</p>
         </li>
 
         <li class="feature-card" data-hue="lagoon" data-glow>
@@ -160,7 +160,7 @@
             </div>
           </div>
           <h3>No sign-in or paywalls</h3>
-          <p>Stripped of Firebase, Google Sign-In, telemetry and subscription walls, with a localhost OpenAI-compatible API server built right in.</p>
+          <p>No Firebase, Google Sign-In, analytics library or subscription. A local OpenAI-compatible API server is planned.</p>
         </li>
       </ul>
     </section>
@@ -173,14 +173,14 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/>
             </svg>
-            <span>Verified stable APK pending offline phone check</span>
+            <span>Offline check on a phone still to come</span>
           </p>
-          <h2 id="install-title">Release status and pre-release builds</h2>
-          <p>A verified stable APK will be linked here after a signed 64-bit ARM Android build (Android 7.0 and newer) passes the offline install and airplane-mode chat check. Until then, pre-release test builds are listed on GitHub Releases for manual testing, with a separate package identifier so Mimir installs cleanly alongside PocketPal AI.</p>
+          <h2 id="install-title">Get the newest release</h2>
+          <p>The release marked <strong>Latest</strong> is a 64-bit ARM Android APK with a SHA-256 file. It has its own app ID, so it installs next to PocketPal AI. A recorded airplane-mode chat on a phone is not published yet.</p>
 
           <div class="actions">
             <a class="button" href="https://github.com/Solarity-AI/mimir-offline-ai-android/releases">
-              <span>View Pre-Release Builds</span>
+              <span>Open Releases</span>
               <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M4 10h12m-5-5 5 5-5 5"/>
               </svg>
@@ -196,8 +196,8 @@
             <li class="step-item">
               <span class="step-num" aria-hidden="true">01</span>
               <div class="step-body">
-                <h3>Download a verified or pre-release arm64 APK</h3>
-                <p>Open <a href="https://github.com/Solarity-AI/mimir-offline-ai-android/releases">GitHub Releases</a> on your phone to inspect pre-release test builds (tagged <code>-mvp</code>), or wait for the verified stable APK once offline phone testing completes, and save the <code>arm64-v8a</code> <code>.apk</code> asset.</p>
+                <h3>Download the arm64 APK</h3>
+                <p>Open <a href="https://github.com/Solarity-AI/mimir-offline-ai-android/releases">GitHub Releases</a> on your phone and save the arm64 <code>.apk</code> file of the release marked <strong>Latest</strong>. A release marked <strong>Pre-release</strong> is a test build made on request.</p>
               </div>
             </li>
             <li class="step-item">
@@ -210,8 +210,8 @@
             <li class="step-item">
               <span class="step-num" aria-hidden="true">03</span>
               <div class="step-body">
-                <h3>Load a GGUF model and switch off Wi-Fi</h3>
-                <p>Download an open model inside Mimir or copy a <code>.gguf</code> file into the visible USB folder, select it in Chat, and talk completely offline.</p>
+                <h3>Load a GGUF model and start the chat</h3>
+                <p>Download an open model inside Mimir or copy a <code>.gguf</code> file into the visible USB folder, select it and talk. The download needs internet; the chat uses only the model on the phone.</p>
               </div>
             </li>
           </ol>
@@ -232,7 +232,7 @@
                 </tr>
                 <tr>
                   <td>Android version</td>
-                  <td>Android 7.0 or newer; benchmarked first on Galaxy S25 (Snapdragon 8 Elite)</td>
+                  <td>Android 7.0 or newer; the device checks are written for the Galaxy S25 (Snapdragon 8 Elite), and no run is published yet</td>
                 </tr>
                 <tr>
                   <td>Side-by-side install</td>
@@ -240,7 +240,7 @@
                 </tr>
                 <tr>
                   <td>Build from source</td>
-                  <td>Reproducible with Node 22, JDK 17, Android SDK 37 and NDK 27.3</td>
+                  <td>Needs Node 22, JDK 17, Android SDK 37 and NDK 27.3</td>
                 </tr>
               </tbody>
             </table>
@@ -253,7 +253,7 @@
     <section id="models" class="page-section container" aria-labelledby="models-title">
       <div class="section-header">
         <h2 id="models-title">Open GGUF models powered by llama.cpp</h2>
-        <p>Run quantized open-weights models tuned to fit your phone’s memory budget, with no proprietary cloud format.</p>
+        <p>Run quantized open-weights models. Mimir checks before a load that the model fits your phone’s memory.</p>
       </div>
 
       <div class="duo-grid duo-grid--wide">
@@ -267,25 +267,25 @@
             <span>GGUF format on llama.cpp / llama.rn</span>
           </p>
           <h3>Bring Llama, Qwen, Gemma, Mistral or Phi</h3>
-          <p>Mimir executes standard <code>.gguf</code> files directly on your phone using <code>llama.cpp</code>. Pick quantized builds such as <code>Q4_K_M</code>, <code>Q5_K_M</code> or <code>Q8_0</code> from Hugging Face inside the app, follow one-tap <code>pocketpal://hub</code> model links, or load your own local files.</p>
+          <p>Mimir runs standard <code>.gguf</code> files directly on your phone using <code>llama.cpp</code>. Pick quantized builds such as <code>Q4_K_M</code>, <code>Q5_K_M</code> or <code>Q8_0</code> from Hugging Face inside the app, or load your own local files. Not every model was tried: see the <a href="https://github.com/Solarity-AI/mimir-offline-ai-android/blob/main/docs/verified-models.md">model verification results</a>.</p>
 
           <ul class="fact-list">
             <li>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
-              <span>Memory planner estimates architecture RAM before loading to prevent Android out-of-memory kills.</span>
+              <span>The memory planner estimates the memory a model needs, then uses a smaller context or refuses the load.</span>
             </li>
             <li>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
-              <span>Chat template &amp; thinking-budget controls keep reasoning models formatted cleanly.</span>
+              <span>Chat templates and a default thinking budget are built in for reasoning models.</span>
             </li>
             <li>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
-              <span>Configurable Hugging Face mirror URL when downloading from restricted networks.</span>
+              <span>A mirror address and generation controls are in the full interface, which you build from source.</span>
             </li>
           </ul>
 
           <details class="disclosure">
-            <summary>Model size guide by phone RAM (3 tiers)</summary>
+            <summary>Model size guide by phone RAM (3 tiers, an estimate)</summary>
             <table class="data-table">
               <thead>
                 <tr>
@@ -324,7 +324,7 @@
             <span>Hardened runtime safeguards</span>
           </p>
           <h3>Tuned to fall back instead of crash</h3>
-          <p>Mobile GPU and NPU drivers vary widely across chipsets. Mimir isolates hardware probing and guards every model load so an unsupported kernel degrades gracefully to CPU instead of closing your chat.</p>
+          <p>Mobile GPU and NPU drivers differ between chips. Mimir checks the drivers in a separate process. When a load fails it tries the next option, down to the CPU. When a load crashes, the next start skips that setting.</p>
 
           <table class="data-table">
             <thead>
@@ -344,7 +344,7 @@
               </tr>
               <tr>
                 <td>Context policy</td>
-                <td>Manages long conversations before the active context window overflows RAM</td>
+                <td>Shortens a long conversation before the context window is full</td>
               </tr>
             </tbody>
           </table>
@@ -362,8 +362,8 @@
             </svg>
             <span>Visible folder for USB MTP transfer</span>
           </p>
-          <h2 id="usb-title">Copy models over USB from any computer</h2>
-          <p>Multi-gigabyte models belong in a folder you can see and back up—not buried in hidden app-private storage. Mimir uses standard Android MediaStore and Storage Access Framework folders (such as <code>Download/Mimir/models/</code>) with zero broad all-files permission.</p>
+          <h2 id="usb-title">Copy models over USB</h2>
+          <p>Multi-gigabyte models belong in a folder you can see and back up—not buried in hidden app-private storage. On Android 11 and newer Mimir keeps them in <code>Download/Mimir/models/</code>, without access to all your files.</p>
         </div>
 
         <div class="band-steps">
@@ -372,21 +372,21 @@
               <span class="step-num" aria-hidden="true">01</span>
               <div class="step-body">
                 <h3>Connect by USB in File Transfer (MTP) mode</h3>
-                <p>Plug your Android phone into your Windows PC, Mac or Linux computer and choose <strong>File transfer / Android Auto</strong>. In Mimir, check <strong>Models → Show folder</strong> to see the exact visible path.</p>
+                <p>Plug your Android phone into a computer that can open Android folders and choose <strong>File transfer / Android Auto</strong>. In Mimir, <strong>Models → Open folder</strong> shows the same folder.</p>
               </div>
             </li>
             <li class="step-item">
               <span class="step-num" aria-hidden="true">02</span>
               <div class="step-body">
                 <h3>Copy <code>.gguf</code> weights to or from your phone</h3>
-                <p>Drop <code>.gguf</code> files from your computer straight into the Mimir models folder—or copy downloaded phone models back to your desktop drive as an instant offline backup.</p>
+                <p>Drop <code>.gguf</code> files from your computer straight into the Mimir models folder—or copy downloaded phone models back to your computer as a backup.</p>
               </div>
             </li>
             <li class="step-item">
               <span class="step-num" aria-hidden="true">03</span>
               <div class="step-body">
-                <h3>Tap Rescan—and keep models across reinstalls</h3>
-                <p>Mimir indexes files immediately for USB visibility, verifies GGUF magic headers on startup or <strong>Rescan</strong>, memory-maps weights directly without duplicating storage, and leaves your models safe even if you uninstall the app.</p>
+                <h3>Open Models in Mimir</h3>
+                <p>Mimir lists the files in the folder and checks that each one starts as a GGUF file. It asks for access to the folder once. The files can stay on the phone when you uninstall the app.</p>
               </div>
             </li>
           </ol>
@@ -403,7 +403,7 @@
               <tbody>
                 <tr>
                   <td><code>*.gguf</code></td>
-                  <td>Checked for valid GGUF magic bytes and complete size before appearing in your model picker</td>
+                  <td>Checked for the GGUF header, and for its size when the side file names it, before it appears in your model list</td>
                 </tr>
                 <tr>
                   <td><code>&lt;model&gt;.json</code></td>
@@ -415,7 +415,7 @@
                 </tr>
                 <tr>
                   <td>App uninstall</td>
-                  <td>Weights in the visible folder remain on your phone until you delete them yourself</td>
+                  <td>Models in the visible folder can stay on your phone until you delete them; a recorded uninstall is still to come</td>
                 </tr>
               </tbody>
             </table>
@@ -433,10 +433,10 @@
               <path d="M12 3 4 7v5c0 5 3.4 9.4 8 10.8 4.6-1.4 8-5.8 8-10.8V7l-8-4Z"/>
               <path d="m9 12 2 2 4-4"/>
             </svg>
-            <span>Zero telemetry, local storage only</span>
+            <span>No analytics library, storage on the phone</span>
           </p>
-          <h2>Privacy by architecture, not promises</h2>
-          <p>Mimir has no Solarity AI backend to receive your data. Prompts, conversations, local documents and voice input stay inside your Android phone’s memory and storage.</p>
+          <h2>Private by design, with no server of ours</h2>
+          <p>Mimir has no Solarity AI backend to receive your data. Prompts, conversations and voice input are processed and stored on your Android phone. If Android backup is on, your Google backup can hold a copy of the chats, encrypted on Android 9 and newer.</p>
 
           <ul class="fact-list">
             <li>
@@ -445,11 +445,11 @@
             </li>
             <li>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
-              <span>Network traffic occurs only when you browse or download models from Hugging Face.</span>
+              <span>Mimir contacts Hugging Face when you search for or download a model. A recording of all its traffic is still to come.</span>
             </li>
             <li>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
-              <span>The optional local API binds to <code>127.0.0.1</code> with bearer-token auth unless you turn on LAN access.</span>
+              <span>A local API server is planned; the released app has no switch for it.</span>
             </li>
           </ul>
 
@@ -478,7 +478,8 @@
           <p>PocketPal is the name of the upstream project by Asghar Ghorbani; this hardened Android fork is maintained independently by Solarity AI LLC and is not endorsed by the upstream author.</p>
 
           <div class="link-row">
-            <a href="https://github.com/Solarity-AI/mimir-offline-ai-android">GitHub Repo →</a>
+            <a href="https://github.com/Solarity-AI/mimir-offline-ai-android/blob/main/docs/what-is-proven.md">What is proven →</a>
+              <a href="https://github.com/Solarity-AI/mimir-offline-ai-android">GitHub Repo →</a>
             <a href="https://github.com/a-ghorbani/pocketpal-ai">Upstream PocketPal AI →</a>
             <a href="https://github.com/Solarity-AI/mimir-offline-ai-android/blob/main/NOTICE.md">NOTICE.md →</a>
             <a href="https://github.com/Solarity-AI/mimir-offline-ai-android/blob/main/LICENSE">MIT License →</a>
