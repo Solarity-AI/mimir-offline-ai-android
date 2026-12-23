@@ -14,14 +14,16 @@ jest.mock('@nozbe/watermelondb', () => {
     jest.requireActual(`../../../node_modules/@nozbe/./watermelondb${path}`);
   const LokiJSAdapter = real('/adapters/lokijs').default;
   const opened: string[] = [];
+  const failures: Array<(error: Error) => void> = [];
   return {
     opened,
+    failures,
     ...real(''),
     ...real('/decorators'),
     ...real('/Schema/migrations'),
     __esModule: true,
     default: class extends LokiJSAdapter {
-      constructor({schema, migrations, dbName}: any) {
+      constructor({schema, migrations, dbName, onSetUpError}: any) {
         super({
           schema,
           migrations,
@@ -31,6 +33,7 @@ jest.mock('@nozbe/watermelondb', () => {
           extraLokiOptions: {autosave: false},
         });
         opened.push(dbName);
+        failures.push(onSetUpError);
       }
     },
   };
@@ -40,8 +43,10 @@ jest.mock('..', () => jest.requireActual('..'));
 const ROOT = join(__dirname, '../../..');
 
 const TABLES = ['documents', 'doc_chunks'];
-const opened: string[] = (jest.requireMock('@nozbe/watermelondb') as any)
-  .opened;
+const {opened, failures} = jest.requireMock('@nozbe/watermelondb') as any as {
+  opened: string[];
+  failures: Array<(error: Error) => void>;
+};
 /** Before any test asks for the documents. */
 const openedAtStart = [...opened];
 
@@ -128,6 +133,18 @@ describe('the text of imported documents', () => {
 
   it('is not opened with the app, so a broken file does not stop the chats', () => {
     expect(openedAtStart).toEqual(['pocketpalai']);
+  });
+
+  it('is opened again after it could not be opened', () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const timesOpened = () =>
+      opened.filter(name => name === 'documents').length;
+    getDocumentsDatabase();
+    expect(timesOpened()).toBe(1);
+    failures.at(-1)!(new Error('No space left on the phone'));
+    getDocumentsDatabase();
+    getDocumentsDatabase();
+    expect(timesOpened()).toBe(2);
   });
 
   // The cloud backup allows 25 MB for the whole app. Above that Android saves

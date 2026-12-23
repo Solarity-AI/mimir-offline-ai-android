@@ -617,6 +617,61 @@ describe('DocumentIndexer', () => {
     expect((await ask()).chunks[0].text).toBe('battery');
   });
 
+  it('calls no document failed that a stopped question did not try', async () => {
+    const lost = await importReady('a.pdf', ['battery']);
+    const next = await importReady('b.pdf', ['screen']);
+    vectorIndex.files.clear();
+    const stop = new AbortController();
+    engine.onEmbed = async text => {
+      if (text.startsWith('passage')) {
+        stop.abort();
+      }
+    };
+    const ids = [lost.id, next.id];
+    await indexer.findChunks('battery', ids, E5, undefined, stop.signal);
+    const documents = await documentRepository.getDocuments();
+    expect(new Map(documents.map(({id, status}) => [id, status]))).toEqual(
+      new Map([
+        [lost.id, 'indexing'],
+        [next.id, 'ready'],
+      ]),
+    );
+  });
+
+  it('can go on with a document whose turn came after the stop', async () => {
+    const lost = await importReady('a.pdf', ['battery']);
+    vectorIndex.files.clear();
+    vectorIndex.search.mockClear();
+    let endReading: (() => void) | undefined;
+    readText.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          endReading = () => resolve({pages: [{page: 1, text: 'screen'}]});
+        }),
+    );
+    const importing = importFile('b.pdf', ['screen']);
+    while (!endReading) {
+      await nextTick();
+    }
+    const stop = new AbortController();
+    const asking = indexer.findChunks(
+      'battery',
+      [lost.id],
+      E5,
+      undefined,
+      stop.signal,
+    );
+    while (vectorIndex.search.mock.calls.length < 2) {
+      await nextTick();
+    }
+    stop.abort();
+    endReading();
+    await Promise.all([importing, asking]);
+    expect((await documentRepository.getDocument(lost.id))?.status).toBe(
+      'indexing',
+    );
+  });
+
   it('does not start on a document after the question is stopped', async () => {
     const {id} = await importReady('a.pdf', ['battery'], BGE);
     const stop = new AbortController();

@@ -18,6 +18,7 @@ import {
   type DocumentPromptInput,
 } from '../services/rag/cite';
 import {getSearchModel, searchModelFile} from '../services/rag/searchModel';
+import {acquireKeepAwake} from '../utils/keepAwake';
 
 /** `checking` until the app knows if the file is on the phone. */
 export type SearchModelState = 'checking' | 'missing' | 'downloading' | 'ready';
@@ -131,6 +132,12 @@ export class DocumentStore {
       if (!signal?.aborted) {
         this.keepErrors(documents, skipped);
       }
+      if (skipped.length > 0) {
+        // The next question leaves them out. This one has its parts already.
+        await this.readDocuments().catch(error =>
+          console.warn('The list of documents was not read again:', error),
+        );
+      }
       const asked = new Map(documents.map(document => [document.id, document]));
       const titleOf = (id: string) => asked.get(id)?.title ?? '';
       const prompt = await buildDocumentPrompt({
@@ -204,6 +211,10 @@ export class DocumentStore {
 
   /** Adds picked files. One that can't be added goes to `failedImports`. */
   async importFiles(files: readonly PickedDocument[]): Promise<void> {
+    const names = new Set(files.map(({name}) => name));
+    this.failedImports = this.failedImports.filter(
+      ({name}) => !names.has(name),
+    );
     await Promise.all(files.map(file => this.importFile(file)));
   }
 
@@ -218,6 +229,8 @@ export class DocumentStore {
     }
     this.progress.set(id, 0);
     this.errors.delete(id);
+    // The work stands still while the phone sleeps.
+    const letScreenSleep = acquireKeepAwake();
     try {
       await documentIndexer.indexDocument(id, getSearchModel(), done =>
         this.setProgress(id, done),
@@ -225,6 +238,7 @@ export class DocumentStore {
     } catch (error) {
       runInAction(() => this.errors.set(id, error));
     } finally {
+      letScreenSleep();
       await this.endProgress(id);
     }
   }
@@ -242,6 +256,7 @@ export class DocumentStore {
 
   private async importFile(file: PickedDocument): Promise<void> {
     let id = '';
+    const letScreenSleep = acquireKeepAwake();
     try {
       await documentIndexer.importDocument(
         file,
@@ -257,6 +272,7 @@ export class DocumentStore {
     } catch (error) {
       runInAction(() => this.failedImports.push({name: file.name, error}));
     } finally {
+      letScreenSleep();
       await this.endProgress(id);
     }
   }
