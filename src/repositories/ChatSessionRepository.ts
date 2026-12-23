@@ -45,7 +45,9 @@ const setRecordId = (record: any, id: string) => {
   record.id = id;
 };
 
-// Global setting committed in the same batch as the JSON migration's rows.
+// Global setting committed in the same batch as the JSON migration's rows: the
+// chats are in. The flag file says more: the old settings are settled too, so
+// no later launch looks again.
 const JSON_MIGRATION_MARKER_KEY = 'jsonMigrationComplete';
 
 class ChatSessionRepository {
@@ -73,19 +75,23 @@ class ChatSessionRepository {
 
       console.log('Starting migration from JSON to WatermelonDB...');
 
-      // Read old data
-      const jsonData = await RNFS.readFile(oldDataPath);
-      const sessions: SessionMetaData[] = JSON.parse(jsonData);
-
-      // A broken settings file only costs the old defaults for new chats: it
-      // must not keep the chats out.
+      // The old settings for new chats must not keep the chats out. A broken
+      // file only costs those defaults. A file that cannot be read now may be
+      // fine at the next launch, so it is tried again there.
       const globalSettingsPath = `${RNFS.DocumentDirectoryPath}/global-completion-settings.json`;
       let globalSettings: CompletionParams | undefined;
+      let retrySettings = false;
       try {
         if (await RNFS.exists(globalSettingsPath)) {
-          globalSettings = JSON.parse(await RNFS.readFile(globalSettingsPath));
+          const settingsJson = await RNFS.readFile(globalSettingsPath);
+          try {
+            globalSettings = JSON.parse(settingsJson);
+          } catch (error) {
+            console.error('The old global settings are broken:', error);
+          }
         }
       } catch (error) {
+        retrySettings = true;
         console.error('Could not read the old global settings:', error);
       }
 
@@ -101,9 +107,12 @@ class ChatSessionRepository {
           .get('global_settings')
           .query(Q.where('key', JSON_MIGRATION_MARKER_KEY))
           .fetch();
-        if (marker.length > 0) {
-          return false;
-        }
+        const chatsImported = marker.length > 0;
+
+        // Read old data. A launch that only tries the settings again skips it.
+        const sessions: SessionMetaData[] = chatsImported
+          ? []
+          : JSON.parse(await RNFS.readFile(oldDataPath));
 
         const rows: Model[] = [];
         const prepare = (table: string, build: (record: any) => void) => {
@@ -178,8 +187,15 @@ class ChatSessionRepository {
           }
         }
 
-        // Migrate global settings if they exist
-        if (globalSettings) {
+        // Migrate global settings if they exist, but never over newer ones the
+        // user has saved since an earlier launch.
+        const savedSettings = await database.collections
+          .get('global_settings')
+          .query(Q.where('key', 'newChatCompletionSettings'))
+          .fetch();
+        if (savedSettings.length > 0) {
+          retrySettings = false;
+        } else if (globalSettings) {
           // Ensure the global settings have a version
           const migratedGlobalSettings =
             migrateCompletionSettings(globalSettings);
@@ -191,17 +207,21 @@ class ChatSessionRepository {
 
         // Committed with the chats, so a failed flag file write below cannot
         // make the next launch import every chat again.
-        prepare('global_settings', record => {
-          record.key = JSON_MIGRATION_MARKER_KEY;
-          record.value = 'true';
-        });
+        if (!chatsImported) {
+          prepare('global_settings', record => {
+            record.key = JSON_MIGRATION_MARKER_KEY;
+            record.value = 'true';
+          });
+        }
 
         await database.batch(rows);
-        return true;
+        return !chatsImported;
       });
 
       // Mark migration as complete
-      await RNFS.writeFile(migrationFlagPath, 'true');
+      if (!retrySettings) {
+        await RNFS.writeFile(migrationFlagPath, 'true');
+      }
       console.log(
         imported
           ? 'Migration from JSON to WatermelonDB completed successfully'

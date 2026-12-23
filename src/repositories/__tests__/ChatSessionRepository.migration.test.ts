@@ -1,5 +1,6 @@
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
+import {CompletionParams} from '../../utils/completionTypes';
 import {chatSessionRepository} from '../ChatSessionRepository';
 
 // jest/setup.ts replaces the repository with a stub; test the real one.
@@ -76,6 +77,10 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   unlink: jest.fn(),
 }));
 
+const OLD_CHATS = '/docs/session-metadata.json';
+const OLD_SETTINGS = '/docs/global-completion-settings.json';
+const FLAG = '/docs/db-migration-complete.flag';
+
 const oldChats = [
   {
     id: 'a',
@@ -97,6 +102,14 @@ const oldChats = [
 
 describe('JSON chat migration', () => {
   let files: Record<string, string>;
+  // Files that are there but cannot be read now.
+  let unreadable: Set<string>;
+
+  // What the app reads as the settings for new chats, oldest row first.
+  const savedSettings = () =>
+    (mockTables.global_settings ?? [])
+      .filter(row => row.key === 'newChatCompletionSettings')
+      .map(row => JSON.parse(row.value));
 
   beforeEach(() => {
     for (const key of Object.keys(mockTables)) {
@@ -107,9 +120,13 @@ describe('JSON chat migration', () => {
     (RNFS.exists as jest.Mock).mockImplementation(
       async (path: string) => path in files,
     );
-    (RNFS.readFile as jest.Mock).mockImplementation(
-      async (path: string) => files[path],
-    );
+    unreadable = new Set();
+    (RNFS.readFile as jest.Mock).mockImplementation(async (path: string) => {
+      if (unreadable.has(path)) {
+        throw new Error('EIO: i/o error, read');
+      }
+      return files[path];
+    });
     (RNFS.writeFile as jest.Mock).mockImplementation(
       async (path: string, data: string) => {
         files[path] = data;
@@ -202,6 +219,8 @@ describe('JSON chat migration', () => {
     expect(mockTables.global_settings.map(row => row.key)).toEqual([
       'jsonMigrationComplete',
     ]);
+    // It stays broken, so there is nothing to try again at the next launch.
+    expect(files[FLAG]).toBe('true');
   });
 
   it('imports the old settings for new chats (#295)', async () => {
@@ -211,5 +230,81 @@ describe('JSON chat migration', () => {
       row => row.key === 'newChatCompletionSettings',
     );
     expect(JSON.parse(saved.value)).toMatchObject({temperature: 0.25});
+  });
+
+  it('imports the old settings at a later launch when they could not be read', async () => {
+    files[OLD_SETTINGS] = '{"temperature": 0.25}';
+    unreadable.add(OLD_SETTINGS);
+    await expect(chatSessionRepository.checkAndMigrateFromJSON()).resolves.toBe(
+      true,
+    );
+    // The chats do not wait for the settings.
+    expect(mockTables.chat_sessions).toHaveLength(2);
+
+    // 2nd launch: still not readable. A chat the user deleted stays away.
+    mockTables.chat_sessions.pop();
+    (RNFS.readFile as jest.Mock).mockClear();
+    await expect(chatSessionRepository.checkAndMigrateFromJSON()).resolves.toBe(
+      false,
+    );
+
+    // 3rd launch: readable again.
+    unreadable.clear();
+    await expect(chatSessionRepository.checkAndMigrateFromJSON()).resolves.toBe(
+      false,
+    );
+    expect(savedSettings()).toEqual([
+      expect.objectContaining({temperature: 0.25}),
+    ]);
+    expect(mockTables.chat_sessions).toHaveLength(1);
+    // The old chats were read at the 1st launch only.
+    expect(RNFS.readFile).not.toHaveBeenCalledWith(OLD_CHATS);
+    expect(files[FLAG]).toBe('true');
+  });
+
+  it.each([
+    {again: 'can be read again', stillUnreadable: []},
+    {again: 'still cannot be read', stillUnreadable: [OLD_SETTINGS]},
+  ])(
+    'keeps newer settings of the user when the old file $again',
+    async ({stillUnreadable}) => {
+      files[OLD_SETTINGS] = '{"temperature": 0.25}';
+      unreadable.add(OLD_SETTINGS);
+      await chatSessionRepository.checkAndMigrateFromJSON();
+      await chatSessionRepository.saveGlobalCompletionSettings({
+        temperature: 0.9,
+      } as CompletionParams);
+
+      // Next launch.
+      unreadable = new Set(stillUnreadable);
+      await chatSessionRepository.checkAndMigrateFromJSON();
+      expect(savedSettings()).toEqual([
+        expect.objectContaining({temperature: 0.9}),
+      ]);
+      expect(mockTables.chat_sessions).toHaveLength(2);
+      // The old settings are not needed any more, so no launch tries again.
+      expect(files[FLAG]).toBe('true');
+    },
+  );
+
+  it('keeps the settings the user saved before the chats could be read', async () => {
+    files[OLD_SETTINGS] = '{"temperature": 0.25}';
+    unreadable.add(OLD_CHATS);
+    await expect(chatSessionRepository.checkAndMigrateFromJSON()).resolves.toBe(
+      false,
+    );
+    await chatSessionRepository.saveGlobalCompletionSettings({
+      temperature: 0.9,
+    } as CompletionParams);
+
+    // Next launch.
+    unreadable.clear();
+    await expect(chatSessionRepository.checkAndMigrateFromJSON()).resolves.toBe(
+      true,
+    );
+    expect(mockTables.chat_sessions).toHaveLength(2);
+    expect(savedSettings()).toEqual([
+      expect.objectContaining({temperature: 0.9}),
+    ]);
   });
 });
