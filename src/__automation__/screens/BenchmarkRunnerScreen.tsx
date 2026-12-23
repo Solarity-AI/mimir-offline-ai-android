@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {useRoute} from '@react-navigation/native';
@@ -1103,6 +1104,7 @@ interface BenchmarkRunnerScreenProps {
 
 export const BenchmarkRunnerScreen: React.FC<BenchmarkRunnerScreenProps> =
   observer(({__runner, __loadConfig}) => {
+    const wide = useWindowDimensions().width >= 900;
     const [status, setStatus] = useState<Status>('idle');
     const [lastCell, setLastCell] = useState<{
       pp?: number;
@@ -1179,26 +1181,32 @@ export const BenchmarkRunnerScreen: React.FC<BenchmarkRunnerScreenProps> =
         <ScrollView
           testID="bench-runner-screen"
           contentContainerStyle={styles.testCanvas}>
-          <View style={styles.trial}>
-            <Text style={styles.modelTest}>MIMIR / MODEL TEST</Text>
-            <Text style={styles.trialTitle}>Long answers</Text>
-            <View style={styles.live}>
-              <ActivityIndicator color="#55DBEE" />
-              <Text
-                testID="bench-runner-screen-status"
-                accessibilityLabel={status}
-                style={styles.trialStatus}>
-                {lastCell.cells ?? 0} of 3 answers checked
+          <View
+            testID="bench-runner-trial"
+            style={[styles.trial, wide && styles.trialWide]}>
+            <View style={[styles.trialPart, wide && styles.trialPartWide]}>
+              <Text style={styles.modelTest}>MIMIR / MODEL TEST</Text>
+              <Text style={styles.trialTitle}>Long answers</Text>
+              <View style={styles.live}>
+                <ActivityIndicator color="#55DBEE" />
+                <Text
+                  testID="bench-runner-screen-status"
+                  accessibilityLabel={status}
+                  style={styles.trialStatus}>
+                  {lastCell.cells ?? 0} of 3 answers checked
+                </Text>
+              </View>
+            </View>
+            <View style={[styles.trialPart, wide && styles.trialPartWide]}>
+              <Text style={[styles.trialText, wide && styles.trialTextWide]}>
+                Checking 3 answers for length and repetition. Each answer needs
+                at least 5,000 visible characters.
+              </Text>
+              <Text style={[styles.trialText, wide && styles.trialTextWide]}>
+                The test waits 60 seconds between answers and finishes
+                automatically.
               </Text>
             </View>
-            <Text style={styles.trialText}>
-              Checking 3 answers for length and repetition. Each answer needs at
-              least 5,000 visible characters.
-            </Text>
-            <Text style={styles.trialText}>
-              The test waits 60 seconds between answers and finishes
-              automatically.
-            </Text>
           </View>
         </ScrollView>
       );
@@ -1241,6 +1249,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#BCD8EF',
     flexGrow: 1,
     justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 24,
   },
   modelTest: {color: '#005B73', fontWeight: 'bold'},
   trialTitle: {color: '#09182C', fontSize: 26, fontWeight: 'bold'},
@@ -1255,6 +1265,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#D4E9F9',
     gap: 16,
   },
+  trialWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    maxWidth: 960,
+    padding: 32,
+    gap: 32,
+  },
+  trialPart: {gap: 16},
+  trialPartWide: {flex: 1},
+  trialTextWide: {fontSize: 16, lineHeight: 24},
   live: {
     flexDirection: 'row',
     gap: 12,

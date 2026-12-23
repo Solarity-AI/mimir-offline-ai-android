@@ -25,7 +25,13 @@ export function Page({
   title,
   children,
   maxWidth = 760,
-}: React.PropsWithChildren<{title: string; maxWidth?: number}>) {
+  persistentScrollbar,
+}: React.PropsWithChildren<{
+  title: string;
+  maxWidth?: number;
+  /** Keeps the Android scroll bar visible on a list worth scrolling. */
+  persistentScrollbar?: boolean;
+}>) {
   const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
   const c = useSimpleColors();
   const edges = useSafeAreaInsets();
@@ -56,6 +62,7 @@ export function Page({
       <ScrollView
         style={styles.page}
         scrollsChildToFocus={false}
+        persistentScrollbar={persistentScrollbar}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.column, {maxWidth}]}>
         {children}

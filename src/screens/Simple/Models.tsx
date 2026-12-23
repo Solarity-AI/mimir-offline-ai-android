@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import {observer} from 'mobx-react';
 import {useIsFocused} from '@react-navigation/native';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {
   useDownloadMemory,
@@ -163,7 +164,14 @@ const RecommendedPicker = observer(
     };
 
     return (
-      <View style={[local.pickerGroup, compact && local.pickerGroupCompact]}>
+      <View
+        testID="recommended-picker"
+        style={[
+          local.pickerGroup,
+          compact && local.pickerGroupCompact,
+          wide && local.pickerGroupWide,
+          wide && {borderColor: c.border},
+        ]}>
         <View
           style={[
             local.optionList,
@@ -245,12 +253,28 @@ const RecommendedPicker = observer(
             />
           </View>
         ) : (
-          <View style={wide ? local.ctaWide : local.ctaPhone}>
-            <Text style={[styles.meta, {color: c.muted}]}>
-              {unverified.title}
-              {'\n'}
-              {spaceLabel(selectedFit.totalDownloadBytes, free)}
-            </Text>
+          <View
+            testID="download-actions"
+            style={wide ? local.ctaWide : local.ctaPhone}>
+            <View style={[local.ctaFacts, wide && styles.grow]}>
+              <View
+                testID="unverified-badge"
+                style={[local.unverified, {borderColor: c.muted}]}>
+                <Icon
+                  name="alert-circle-outline"
+                  size={18}
+                  color={c.text}
+                  accessible={false}
+                />
+                <Text
+                  style={[styles.meta, local.unverifiedLabel, {color: c.text}]}>
+                  {unverified.title}
+                </Text>
+              </View>
+              <Text style={[styles.meta, {color: c.muted}]}>
+                {spaceLabel(selectedFit.totalDownloadBytes, free)}
+              </Text>
+            </View>
             <Action
               primary
               label={starting ? 'Starting download…' : 'Download and start'}
@@ -413,6 +437,7 @@ const local = StyleSheet.create({
   intro: {textAlign: 'center', paddingHorizontal: 12},
   pickerGroup: {gap: 14},
   pickerGroupCompact: {gap: 8},
+  pickerGroupWide: {borderWidth: 1, borderRadius: 16, padding: 16},
   optionList: {gap: 12},
   optionListCompact: {gap: 8},
   optionRowWide: {flexDirection: 'row', justifyContent: 'center', gap: 14},
@@ -429,7 +454,27 @@ const local = StyleSheet.create({
   optionTitle: {flexShrink: 1},
   optionTitleCompact: {fontSize: 16, lineHeight: 22},
   ctaPhone: {gap: 8, marginTop: 6},
-  ctaWide: {width: '100%', maxWidth: 460, alignSelf: 'center', gap: 8},
+  ctaWide: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  ctaFacts: {gap: 8},
+  unverified: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  unverifiedLabel: {flexShrink: 1, fontWeight: '600'},
   radioOuter: {
     width: 20,
     height: 20,
