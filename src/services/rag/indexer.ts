@@ -11,6 +11,7 @@ import {
   chunkPage,
   DEFAULT_CHUNK_OVERLAP_TOKENS,
   DEFAULT_CHUNK_TARGET_TOKENS,
+  type ChunkOptions,
   type DocChunk,
   type DocPage,
 } from './chunk';
@@ -80,6 +81,20 @@ const isReady = (document: StoredDocument | null, model: SearchModel) =>
   document?.status === 'ready' &&
   document.embeddingModelId === model.candidateId;
 
+/** A page, or a part of it that starts at `charStart`. */
+type PagePart = DocPage & {charStart: number};
+
+const chunkPart = (
+  docId: string,
+  part: PagePart,
+  options?: ChunkOptions,
+): DocChunk[] =>
+  chunkPage(docId, part, options).map(chunk => ({
+    ...chunk,
+    charStart: part.charStart + chunk.charStart,
+    charEnd: part.charStart + chunk.charEnd,
+  }));
+
 /** Smaller parts of a chunk, mostly 2, with the usual overlap for their size. */
 function splitChunk(chunk: DocChunk): DocChunk[] {
   const overlap = DEFAULT_CHUNK_OVERLAP_TOKENS / DEFAULT_CHUNK_TARGET_TOKENS;
@@ -87,14 +102,10 @@ function splitChunk(chunk: DocChunk): DocChunk[] {
     chunk.tokenCount - 1,
     Math.ceil(chunk.tokenCount / (2 - overlap)),
   );
-  return chunkPage(chunk.docId, chunk, {
+  return chunkPart(chunk.docId, chunk, {
     targetTokens,
     overlapTokens: targetTokens * overlap,
-  }).map(part => ({
-    ...part,
-    charStart: chunk.charStart + part.charStart,
-    charEnd: chunk.charStart + part.charEnd,
-  }));
+  });
 }
 
 /**
@@ -113,12 +124,13 @@ export class DocumentIndexer {
   /**
    * Copies a picked file into the app and indexes it. A document that can't be
    * indexed is not kept, and the error says why. Null when it was deleted
-   * before it was ready.
+   * before it was ready. `onCreated` gets it as soon as it is in the list.
    */
   async importDocument(
     file: PickedDocument,
     model: SearchModel,
     onProgress?: IndexProgress,
+    onCreated?: (document: StoredDocument) => void,
   ): Promise<StoredDocument | null> {
     const id = uuidv4();
     // The type of a file with an extension comes from that, and a content URI
@@ -136,6 +148,7 @@ export class DocumentIndexer {
     const path = documentPath(document);
     let ready = false;
     try {
+      onCreated?.(document);
       await RNFS.mkdir(`${RNFS.DocumentDirectoryPath}/${DOCUMENTS_FOLDER}`);
       // It gets its name when it is complete, so nothing indexes half a file.
       await RNFS.copyFile(file.uri, `${path}${PART}`);
@@ -263,7 +276,7 @@ export class DocumentIndexer {
     model: SearchModel,
     onProgress?: IndexProgress,
   ): Promise<boolean> {
-    const {repository, vectorIndex, embedder, readText} = this.deps;
+    const {repository, vectorIndex, embedder} = this.deps;
     const document = await repository.getDocument(id);
     // Until the end this status keeps a new vector file from being read with
     // the old chunks, also when the app is closed in between.
@@ -271,16 +284,13 @@ export class DocumentIndexer {
       return false;
     }
     try {
-      const {pages, notice} = await readText(
-        documentPath(document),
-        document.mimeType,
-      );
-      const total = pages.reduce((sum, {text}) => sum + text.length, 0);
+      const {parts, pageCount, notice} = await this.readParts(document);
+      const total = parts.reduce((sum, {text}) => sum + text.length, 0);
       const chunks: DocChunk[] = [];
       const vectors: number[] = [];
       let before = 0;
-      for (const page of pages) {
-        const waiting = chunkPage(id, page);
+      for (const part of parts) {
+        const waiting = chunkPart(id, part);
         for (let next = waiting.shift(); next; next = waiting.shift()) {
           const chunk = next;
           const vector = await this.callModel(model, () =>
@@ -292,21 +302,21 @@ export class DocumentIndexer {
           if (vector) {
             chunks.push(chunk);
             vectors.push(...vector);
-            onProgress?.((before + chunk.charEnd) / total);
+            onProgress?.((before + chunk.charEnd - part.charStart) / total);
           } else if (chunk.tokenCount > 1) {
             // Too long for the model. A single token always fits: it has 8
             // characters at most.
             waiting.unshift(...splitChunk(chunk));
           }
         }
-        before += page.text.length;
+        before += part.text.length;
       }
       if (chunks.length === 0) {
         throw new EmptyDocumentError(notice);
       }
       await vectorIndex.writeIndex(id, vectors.length / chunks.length, vectors);
       const saved = await repository.saveIndex(id, {
-        pageCount: pages.length,
+        pageCount,
         embeddingModelId: model.candidateId,
         chunks,
       });
@@ -321,6 +331,31 @@ export class DocumentIndexer {
       }
       // Deleted in the meantime, so its file was gone.
       return false;
+    }
+  }
+
+  /**
+   * The pages of a document. Without its file, for example after a restored
+   * backup, the text that was saved from them.
+   */
+  private async readParts(
+    document: StoredDocument,
+  ): Promise<{parts: PagePart[]; pageCount: number; notice?: string}> {
+    const {repository, readText} = this.deps;
+    const path = documentPath(document);
+    try {
+      const {pages, notice} = await readText(path, document.mimeType);
+      return {
+        parts: pages.map(page => ({...page, charStart: 0})),
+        pageCount: pages.length,
+        notice,
+      };
+    } catch (error) {
+      const parts = await repository.readAllChunks(document.id);
+      if (parts.length === 0 || (await RNFS.exists(path))) {
+        throw error;
+      }
+      return {parts, pageCount: document.pageCount};
     }
   }
 

@@ -258,6 +258,24 @@ describe('DocumentIndexer', () => {
     }
   });
 
+  it('tells about a new document before it is copied', async () => {
+    const events: string[] = [];
+    files['content://a.pdf'] = ['battery'];
+    const copy = jest.mocked(RNFS.copyFile).getMockImplementation()!;
+    jest.mocked(RNFS.copyFile).mockImplementation(async (from, to) => {
+      events.push('copy');
+      await copy(from, to);
+    });
+    const document = await indexer.importDocument(
+      {uri: 'content://a.pdf', name: 'a.pdf', mimeType: 'application/pdf'},
+      E5,
+      done => events.push(`${done}`),
+      created => events.push(`${created.title} is ${created.status}`),
+    );
+    expect(events).toEqual(['a is indexing', 'copy', '1']);
+    expect(document?.status).toBe('ready');
+  });
+
   it('keeps nothing of a file without text and says why', async () => {
     await expect(importFile('scan.pdf', ['', ''])).rejects.toEqual(
       new EmptyDocumentError('This file has no text.'),
@@ -384,11 +402,55 @@ describe('DocumentIndexer', () => {
     expect(readText).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the saved text without the file, like after a restored backup', async () => {
+    const page = Array.from({length: 900}, (_, i) => `word${i}`).join(' ');
+    const document = await importReady('lost.pdf', [
+      'Intro.',
+      `${page} battery`,
+    ]);
+    const before = await chunksOf(document.id);
+    expect(before).toHaveLength(4);
+    vectorIndex.files.clear();
+    delete files[`${RNFS.DocumentDirectoryPath}/${document.filePath}`];
+
+    const {chunks, skipped} = await indexer.findChunks(
+      'battery',
+      [document.id],
+      E5,
+    );
+    expect(chunks[0]).toMatchObject({page: 2, chunkIndex: 3});
+    expect(skipped).toEqual([]);
+    expect(await chunksOf(document.id)).toEqual(before);
+    expect(await documentRepository.getDocument(document.id)).toEqual(document);
+
+    // A new vector for each text, and 1 progress value for each of them.
+    await documentRepository.setStatus(document.id, 'failed');
+    const progress: number[] = [];
+    await indexer.indexDocument(document.id, E5, done => progress.push(done));
+    expect(progress).toHaveLength(4);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(progress[3]).toBe(1);
+  });
+
+  it('does not hide a file that can not be read behind its saved text', async () => {
+    const {id} = await importReady('a.pdf', ['battery']);
+    await documentRepository.setStatus(id, 'failed');
+    readText.mockRejectedValue(new Error('This file is damaged'));
+
+    await expect(indexer.indexDocument(id, E5)).rejects.toThrow('damaged');
+    expect((await documentRepository.getDocument(id))?.status).toBe('failed');
+  });
+
   it('answers from the other documents when 1 can not be used', async () => {
-    const broken = await importReady('broken.pdf', ['battery']);
     const good = await importReady('good.pdf', ['battery']);
-    vectorIndex.files.delete(broken.id);
-    delete files[`${RNFS.DocumentDirectoryPath}/${broken.filePath}`];
+    // Its import was cut short before the copy was done.
+    const broken = await documentRepository.createDocument({
+      id: 'broken',
+      title: 'broken',
+      filename: 'broken.pdf',
+      mimeType: 'application/pdf',
+      filePath: 'documents/broken.pdf',
+    });
 
     const {chunks, skipped} = await indexer.findChunks(
       'battery',
