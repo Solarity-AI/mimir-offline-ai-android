@@ -11,13 +11,14 @@ import {
 import type {DownloadEventCallbacks} from '../../services/downloads';
 import {documentIndexer, type PickedDocument} from '../../services/rag';
 import {getSearchModel, searchModelFile} from '../../services/rag/searchModel';
-import {DocumentStore} from '../DocumentStore';
+import {DocumentStore, type PromptRoom} from '../DocumentStore';
 
 jest.mock('../../repositories/DocumentRepository', () => ({
   documentRepository: {getDocuments: jest.fn()},
 }));
 jest.mock('../../services/rag', () => ({
   documentIndexer: {
+    findChunks: jest.fn(),
     importDocument: jest.fn(),
     indexDocument: jest.fn(),
     deleteDocument: jest.fn(),
@@ -360,6 +361,79 @@ describe('DocumentStore', () => {
         'Phone is full',
       );
       expect(store.documents).toEqual([row('c')]);
+    });
+  });
+
+  describe('questions', () => {
+    const room: PromptRoom = {maxTokens: 1000, countTokens: () => 100};
+    const chunk = {
+      docId: 'a',
+      chunkIndex: 0,
+      page: 3,
+      charStart: 10,
+      charEnd: 40,
+      text: 'The bike may weigh 230 kg.',
+      score: 0.9,
+    };
+
+    it('are about the ready documents, or only the chosen ones', async () => {
+      rows = [row('a'), row('b'), row('c', 'failed')];
+      await store.open();
+      expect(store.asked).toEqual([]);
+      store.setAsking('all');
+      expect(store.asked.map(({id}) => id)).toEqual(['a', 'b']);
+      store.setAsking(['b', 'c']);
+      expect(store.asked.map(({id}) => id)).toEqual(['b']);
+      await store.deleteDocuments(['b']);
+      expect(store.asked).toEqual([]);
+    });
+
+    it('find nothing to ask without the search model', async () => {
+      rows = [row('a')];
+      isOnPhone = false;
+      await store.open();
+      store.setAsking('all');
+      expect(store.asked).toEqual([]);
+    });
+
+    it('get the parts of the documents, and sources without their text', async () => {
+      const search = hold<any>();
+      indexer.findChunks.mockReturnValue(search.promise);
+      const asked = store.prepareQuestion(
+        'How heavy?',
+        [row('a'), row('b')],
+        room,
+      );
+      expect(store.isSearching).toBe(true);
+      search.resolve({chunks: [chunk], skipped: ['b']});
+      const {text, sources, skipped} = await asked;
+      expect(store.isSearching).toBe(false);
+      expect(indexer.findChunks).toHaveBeenCalledWith(
+        'How heavy?',
+        ['a', 'b'],
+        getSearchModel(),
+      );
+      expect(text).toContain('[1] a, page 3\nThe bike may weigh 230 kg.');
+      expect(text).toContain('Question: How heavy?');
+      // The chats are in the cloud backup, the text of documents must not be.
+      expect(sources).toEqual([
+        {index: 1, docId: 'a', title: 'a', page: 3, charStart: 10, charEnd: 40},
+      ]);
+      expect(skipped).toBe(1);
+    });
+
+    it.each([
+      ['noText', []],
+      ['noRoom', [chunk]],
+    ])('end with the reason %s', async (reason, chunks) => {
+      indexer.findChunks.mockResolvedValue({chunks, skipped: []});
+      await expect(
+        store.prepareQuestion('How heavy?', [row('a')], {
+          ...room,
+          maxTokens: 5,
+        }),
+      ).rejects.toMatchObject({name: 'DocumentQuestionError', reason});
+      expect(store.isSearching).toBe(false);
     });
   });
 });

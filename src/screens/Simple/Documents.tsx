@@ -503,6 +503,7 @@ const DocumentList = observer(
 export const SimpleDocuments = observer(() => {
   const c = useSimpleColors();
   const {documents: copy, common} = useContext(L10nContext);
+  const nav = useNavigation<NavigationProp<ParamListBase>>();
   const [hasFailed, setHasFailed] = useState(false);
   const [isPicking, setIsPicking] = useState(false);
   const [marked, setMarked] = useState<ReadonlySet<string> | null>(null);
@@ -526,6 +527,9 @@ export const SimpleDocuments = observer(() => {
   );
   // Only what the user can see in the list is deleted.
   const picked = view.found.filter(({id}) => chosen?.has(id));
+  const askable = documentStore.searchable
+    .filter(({id}) => picked.some(document => document.id === id))
+    .map(({id}) => id);
 
   const open = () => {
     setHasFailed(false);
@@ -653,6 +657,17 @@ export const SimpleDocuments = observer(() => {
               onPress={() => setMarked(new Set(view.found.map(({id}) => id)))}
             />
             <View style={styles.grow} />
+            <IconAction
+              name="message-question-outline"
+              label={t(copy.ask, {count: askable.length})}
+              testID="documents-ask-chosen"
+              disabled={askable.length === 0}
+              onPress={() => {
+                documentStore.setAsking(askable);
+                setMarked(null);
+                nav.navigate(ROUTES.CHAT);
+              }}
+            />
             <Action
               primary
               label={

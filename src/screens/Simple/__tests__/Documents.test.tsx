@@ -1,5 +1,5 @@
 import React from 'react';
-import {Alert, BackHandler, StyleSheet} from 'react-native';
+import {Alert, BackHandler, StyleSheet, Text} from 'react-native';
 import {runInAction} from 'mobx';
 import DeviceInfo from 'react-native-device-info';
 import {createDrawerNavigator} from '@react-navigation/drawer';
@@ -52,6 +52,8 @@ const Reader = ({route}: {route: {params?: object}}) => {
   return null;
 };
 
+const Chat = () => <Text>Conversation</Text>;
+
 async function openPage(initialParams?: Record<string, string>) {
   const Page = ({route}: {route: {params?: object}}) => {
     address = route.params as typeof address;
@@ -65,6 +67,7 @@ async function openPage(initialParams?: Record<string, string>) {
         initialParams={initialParams}
       />
       <Drawer.Screen name="Document" component={Reader} />
+      <Drawer.Screen name="Chat" component={Chat} />
     </Drawer.Navigator>,
     {withSafeArea: true, withNavigation: true},
   );
@@ -520,6 +523,22 @@ describe('a long list', () => {
     await confirm();
     expect(store.deleteDocuments).toHaveBeenCalledWith(['12', '11', '10', '1']);
     expect(view.getByTestId('documents-choose')).toBeTruthy();
+  });
+
+  it('asks about the chosen documents that are ready', async () => {
+    runInAction(() => {
+      store.documents = docs(6);
+      store.searchable = store.documents.slice(1);
+    });
+    const view = await openPage();
+    tap(view, 'documents-choose');
+    tap(view, 'document-6');
+    tap(view, 'documents-ask-chosen');
+    expect(store.setAsking).not.toHaveBeenCalled();
+    tap(view, 'document-4');
+    tap(view, 'documents-ask-chosen');
+    expect(store.setAsking).toHaveBeenCalledWith(['4']);
+    await view.findByText('Conversation');
   });
 
   it('says while choosing which documents are not ready', async () => {

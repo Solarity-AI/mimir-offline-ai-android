@@ -312,3 +312,56 @@ describe('Report this answer', () => {
     }
   });
 });
+
+describe('sources of an answer about documents', () => {
+  const source = (index: number, page: number) => ({
+    index,
+    docId: 'bike',
+    title: 'Handbook',
+    page,
+    charStart: 5,
+    charEnd: 25,
+  });
+  const answer = (content: string, metadata = {}) => ({
+    ...turn,
+    steps: [{content}],
+    metadata: {sources: [source(1, 4), source(2, 7)], ...metadata},
+  });
+
+  it('opens the page that the answer names', () => {
+    const onOpenSource = jest.fn();
+    const view = render(
+      <Conversation
+        messages={[answer('230 kg [2]. See also [9].')]}
+        generating={false}
+        onOpenSource={onOpenSource}
+      />,
+    );
+    expect(view.getByText('[2] Handbook · page 7')).toBeTruthy();
+    expect(view.queryByTestId('answer-source-1')).toBeNull();
+    fireEvent.press(
+      view.getByRole('button', {name: 'Open source 2: Handbook, page 7'}),
+    );
+    expect(onOpenSource).toHaveBeenCalledWith(source(2, 7));
+  });
+
+  it('says when the answer names none, and when a document was left out', () => {
+    const view = render(
+      <Conversation
+        messages={[answer('230 kg.', {skippedDocuments: 1})]}
+        generating={false}
+      />,
+    );
+    expect(view.getByText(/^This answer names no source/)).toBeTruthy();
+    expect(view.getByText(/^1 document could not be searched/)).toBeTruthy();
+  });
+
+  it('shows nothing while the answer streams, or without documents', () => {
+    const view = render(
+      <Conversation messages={[answer('230 kg [1]')]} generating />,
+    );
+    expect(view.queryByTestId('answer-sources')).toBeNull();
+    view.rerender(<Conversation messages={[turn]} generating={false} />);
+    expect(view.queryByTestId('answer-sources')).toBeNull();
+  });
+});

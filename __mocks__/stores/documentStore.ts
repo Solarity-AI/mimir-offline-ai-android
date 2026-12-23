@@ -1,6 +1,7 @@
 import {makeAutoObservable, observable} from 'mobx';
 
 import type {
+  DocumentStore,
   FailedImport,
   SearchModelState,
 } from '../../src/store/DocumentStore';
@@ -16,6 +17,10 @@ class MockDocumentStore {
   progress = observable.map<string, number>();
   errors = observable.map<string, unknown>([], {deep: false});
   failedImports: FailedImport[] = [];
+  asking: DocumentStore['asking'] = null;
+  searchable: StoredDocument[] = [];
+  asked: StoredDocument[] = [];
+  isSearching = false;
 
   open = jest.fn().mockResolvedValue(undefined);
   downloadSearchModel = jest.fn().mockResolvedValue(undefined);
@@ -25,6 +30,8 @@ class MockDocumentStore {
   clearFailedImports = jest.fn();
   prepareAgain = jest.fn().mockResolvedValue(undefined);
   deleteDocuments = jest.fn().mockResolvedValue(undefined);
+  setAsking = jest.fn();
+  prepareQuestion = jest.fn();
 
   constructor() {
     makeAutoObservable(this, {
@@ -36,6 +43,8 @@ class MockDocumentStore {
       clearFailedImports: false,
       prepareAgain: false,
       deleteDocuments: false,
+      setAsking: false,
+      prepareQuestion: false,
     });
   }
 }

@@ -1873,6 +1873,7 @@
     "choose": "Select documents",
     "chooseAll": "Select all",
     "chooseEnd": "Stop selecting",
+    "ask": "Ask about the selected documents ({{count}})",
     "delete": "Delete {{name}}",
     "deleteTitle": "Delete {{name}}?",
     "deleteChosen": "Delete ({{count}})",
@@ -1890,6 +1891,21 @@
       "deleteText": "Your documents stay. Before you can add or search documents again, you have to download it again ({{size}}).",
       "deleteFailed": "Could not delete the search model. Try again."
     }
+  },
+  "documentChat": {
+    "ask": "Ask your documents",
+    "asking": "Your question goes to {{count}} documents",
+    "askingOne": "Your question goes to {{name}}",
+    "stopAsking": "Stop asking documents",
+    "searching": "Searching your documents…",
+    "source": "[{{index}}] {{title}} · page {{page}}",
+    "openSource": "Open source {{index}}: {{title}}, page {{page}}",
+    "noSource": "This answer names no source. Check it in your documents.",
+    "skippedOne": "1 document could not be searched. Open Documents to see why.",
+    "skipped": "{{count}} documents could not be searched. Open Documents to see why.",
+    "noText": "No text was found for this question. Open Documents to check that they are ready.",
+    "noRoom": "This chat model has too little room for text from a document. Pick a larger model.",
+    "failed": "Could not search your documents. Try again."
   },
   "documentReader": {
     "title": "Document",
