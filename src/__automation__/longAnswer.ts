@@ -6,6 +6,7 @@ import {
   initLlama,
   type JinjaFormattedChatResult,
   type LlamaContext,
+  type RNLlamaMessagePart,
 } from 'llama.rn';
 
 import {models} from '../../e2e/fixtures/verified-candidates.json';
@@ -37,6 +38,9 @@ const settings = {
   use_mmap: true,
   no_extra_bufts: true,
 };
+// The first token of a media turn comes after the picture, sound or clip is
+// read on the processor, which can take minutes on a slow phone.
+const MEDIA_READ_MS = 8 * 60 * 1000;
 let running = false;
 
 /** 1 pinned file on Hugging Face. */
@@ -46,6 +50,24 @@ export type PinnedFile = {
   size: number;
   sha256: string;
 };
+
+/** 1 small file the computer placed for this run. */
+export type PushedFile = {path: string; size: number; sha256: string};
+
+/** The types of llama.rn 0.13.0-rc.11 do not name `video_url` yet. */
+export type MediaPart = RNLlamaMessagePart & {video_url?: {url: string}};
+
+async function isPinned(
+  path: string,
+  {size, sha256}: Pick<PinnedFile, 'size' | 'sha256'>,
+) {
+  const stat = await fs.stat(path);
+  return (
+    stat.isFile() &&
+    Number(stat.size) === size &&
+    (await fs.hash(path, 'sha256')) === sha256
+  );
+}
 
 // Only the E2E app writes the private marker. Never touch unmarked files or
 // the normal ModelStore destination, which can be shared with production.
@@ -100,12 +122,7 @@ async function place(file: PinnedFile, source: string | null) {
   const {size, sha256, hfModelId, filename} = file;
   const destination = `${folder}/${sha256}.gguf`;
   if (source) {
-    const stat = await fs.stat(source);
-    if (
-      !stat.isFile() ||
-      Number(stat.size) !== size ||
-      (await fs.hash(source, 'sha256')) !== sha256
-    ) {
+    if (!(await isPinned(source, file))) {
       throw new Error('invalid-source');
     }
     await fs.moveFile(source, destination);
@@ -143,18 +160,35 @@ async function place(file: PinnedFile, source: string | null) {
   return destination;
 }
 
-type Ask = {
+export type Ask = {
   prompt: string;
+  /** Sent with the prompt: 1 picture, sound or clip, and the word it holds. */
+  media?: {part: MediaPart; expect: string};
   /** Token cap of a model that cannot think, and of one that can. */
   maxTokens: number;
   maxTokensThinking: number;
   stopAtChars: number;
 };
 
+/** Whether the text holds the word on its own, in any case. */
+const holdsWord = (text: string, word: string) =>
+  !!text
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.includes(word.toLowerCase());
+
 /** 1 fresh chat turn. Returns counts only, never the prompt or the answer. */
 export async function reply(ctx: LlamaContext, ask: Ask) {
-  const {prompt, maxTokens, maxTokensThinking, stopAtChars} = ask;
-  const draft = localChatParams(prompt, undefined, settings.n_ctx, undefined);
+  const {prompt, media, maxTokens, maxTokensThinking, stopAtChars} = ask;
+  const turn = (tokens?: number) => {
+    const text = localChatParams(prompt, undefined, settings.n_ctx, tokens);
+    if (!media) {
+      return text;
+    }
+    const content = [{type: 'text', text: prompt}, media.part];
+    return {...text, messages: [{role: 'user', content}]};
+  };
+  const draft = turn();
   const template = (await ctx.getFormattedChat(
     draft.messages ?? [],
     undefined,
@@ -164,13 +198,16 @@ export async function reply(ctx: LlamaContext, ask: Ask) {
       reasoning_format: 'auto',
     },
   )) as JinjaFormattedChatResult;
-  const promptTokens = (await ctx.tokenize(template.prompt)).tokens.length;
-  const params = localChatParams(
-    prompt,
-    undefined,
-    settings.n_ctx,
-    promptTokens,
-  );
+  const {media_paths} = template;
+  // An engine that does not know the part drops the file without an error.
+  if (media && media_paths?.length !== 1) {
+    throw new Error('media-not-sent');
+  }
+  // With the file, so that the picture's own tokens count too.
+  const promptTokens = (
+    await ctx.tokenize(template.prompt, media ? {media_paths} : undefined)
+  ).tokens.length;
+  const params = turn(promptTokens);
   const native = new LocalCompletionEngine(ctx);
   const mayThink = !!(
     template.thinking_start_tag || template.thinking_forced_open
@@ -178,7 +215,7 @@ export async function reply(ctx: LlamaContext, ask: Ask) {
   const cap = mayThink ? maxTokensThinking : maxTokens;
   const stop = () => native.stopCompletion();
   const start = Date.now();
-  let last = start;
+  let last = media ? start + MEDIA_READ_MS : start;
   let limit = false;
   let stalled = false;
   let answerText = '';
@@ -258,6 +295,7 @@ export async function reply(ctx: LlamaContext, ask: Ask) {
           : ended
             ? 'model_end'
             : 'error',
+      hit: media && holdsWord(text.join(''), media.expect),
     };
   } finally {
     clearInterval(watchdog);
@@ -294,14 +332,16 @@ export function pinnedEntry({models: asked, backends}: ProofConfig) {
 /**
  * 1 proof run: checks the config, stages the pinned files, loads the model on
  * the processor and asks. The report is rewritten after each step. The staged
- * files are removed whatever happens.
+ * and the pushed files are removed whatever happens.
  */
 export async function runProof(
   config: ProofConfig,
   rows: Record<string, unknown[]>,
   // Throws on a refused config, else returns the entry and its files.
-  check: () => {id: string; files: PinnedFile[]},
+  check: () => {id: string; files: PinnedFile[]; media?: PushedFile[]},
   ask: (ctx: LlamaContext, save: () => Promise<void>) => Promise<void>,
+  // Every path the computer may have used for this run, also a refused one.
+  pushed: readonly string[] = [],
 ) {
   const {runId} = config;
   if (
@@ -320,14 +360,22 @@ export async function runProof(
   let ctx: LlamaContext | undefined;
   running = true;
   try {
-    const {id, files} = check();
+    const {id, files, media = []} = check();
     const {hfModelId, filename, size, sha256} = files[0];
     Object.assign(report, {id, hfModelId, filename, size, sha256});
     await save();
     phase = 'download';
     await modelStore.enterBenchmarkMode();
     entered = true;
-    const [target] = await stage(files, config);
+    // Before the download: a wrong file costs seconds, not many GB.
+    phase = 'media';
+    for (const file of media) {
+      if (!(await isPinned(file.path, file))) {
+        throw new Error('invalid-media');
+      }
+    }
+    phase = 'download';
+    const [target, projector] = await stage(files, config);
     phase = 'load';
     const start = Date.now();
     ctx = await initLlama({
@@ -336,6 +384,18 @@ export async function runProof(
       devices: ['CPU'],
       model: target,
     });
+    // The engine turns context shift off here itself; it is off by default.
+    if (
+      projector &&
+      !(await ctx.initMultimodal({
+        path: projector,
+        use_gpu: false,
+        // The app's own default. Keeps every picture well inside n_ctx.
+        image_max_tokens: 512,
+      }))
+    ) {
+      throw new Error('projector');
+    }
     report.load = {...settings, seconds: (Date.now() - start) / 1000};
     await save();
     phase = 'answer';
@@ -345,9 +405,19 @@ export async function runProof(
     // Keep error text and all generated text off disk.
   } finally {
     try {
-      if (ctx) {
-        await ctx.release();
-        await NativeHardwareInfo.purgeNativeAllocator().catch(() => undefined);
+      try {
+        if (ctx) {
+          await ctx.release();
+          await NativeHardwareInfo.purgeNativeAllocator().catch(
+            () => undefined,
+          );
+        }
+      } finally {
+        for (const file of pushed) {
+          if (await fs.exists(file)) {
+            await fs.unlink(file);
+          }
+        }
       }
       if (entered) {
         await clearOwned();
