@@ -54,6 +54,26 @@ describe('retrieveChunks', () => {
     );
   });
 
+  it('keeps the answer when it shares a few everyday words with the best match', async () => {
+    const rows = [
+      chunk('a', 0, 'The logger of the station sends the values by radio'),
+      chunk('a', 1, 'The memory of the logger is full after 40 days'),
+      ...Array.from({length: 6}, (_, i) =>
+        chunk('a', i + 2, `word${i} other${i}`),
+      ),
+    ];
+    // The scores of the search model lie this close together.
+    const scores = [0.85, 0.845, 0.82, 0.816, 0.812, 0.808, 0.804, 0.8];
+    const deps = setup(
+      rows,
+      scores.map((score, index) => ({docId: 'a', index, score})),
+    );
+    const found = await retrieveChunks('How many days fit?', ['a'], deps);
+    expect(found.map(c => c.chunkIndex)).toEqual([0, 1, 2, 3, 4, 5]);
+    // The ranking changes the order only: the score is still the cosine.
+    expect(found.map(c => c.score)).toEqual(scores.slice(0, 6));
+  });
+
   it('finds the text of a match by its document and its row', async () => {
     const deps = setup(
       [chunk('a', 1), chunk('b', 1), chunk('b', 0)],
@@ -104,13 +124,14 @@ describe('retrieveChunks', () => {
 describe('rerankForDiversity', () => {
   const same = 'the pump needs new oil every 500 hours of work';
   const candidates = [
-    {id: 'best', text: same, score: 0.9},
-    {id: 'copy', text: `${same} .`, score: 0.89},
+    {id: 'best', text: same, score: 0.85},
+    {id: 'copy', text: `${same} .`, score: 0.848},
     {
       id: 'other',
       text: 'call the service desk when the lamp is red',
-      score: 0.7,
+      score: 0.835,
     },
+    {id: 'last', text: 'our office is closed on sundays', score: 0.8},
   ];
 
   it('takes a chunk with new content before a copy of a better one', () => {
@@ -133,5 +154,18 @@ describe('rerankForDiversity', () => {
       2,
     ).map(c => c.id);
     expect(ids).toEqual(['best', 'copy']);
+  });
+
+  it('keeps the order of equal scores and still puts a copy behind', () => {
+    const ids = rerankForDiversity(
+      [
+        {id: 'first', text: same, score: 0.82},
+        {id: 'copy', text: `${same} .`, score: 0.82},
+        {id: 'second', text: 'call us when a lamp is red', score: 0.82},
+        {id: 'third', text: 'doors close at noon', score: 0.82},
+      ],
+      4,
+    ).map(c => c.id);
+    expect(ids).toEqual(['first', 'second', 'third', 'copy']);
   });
 });
