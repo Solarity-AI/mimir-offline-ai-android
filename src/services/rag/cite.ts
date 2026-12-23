@@ -114,26 +114,26 @@ export async function buildDocumentPrompt({
   return null;
 }
 
-// Code comes first, so `list[1]` in code is no citation. [1](…) is a link.
+// Code comes first, so `list[1]` in code is no citation. [1](…) is a link, and
+// [2026-12-23] is a date.
 const CODE_OR_MARKER =
-  /```[\s\S]*?(?:```|$)|`[^`\n]*`| ?\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g;
+  /```[\s\S]*?(?:```|$)|`[^`\n]*`| ?\[(\d+(?:\s*[–-]\s*\d+)?(?:\s*,\s*\d+(?:\s*[–-]\s*\d+)?)*)\](?!\()/g;
 
 /**
- * The sources an answer cites with `[1]` or `[1, 2]`, each 1 time, in the order
- * of the answer. A number without a source is ignored.
+ * The sources an answer cites with `[1]`, `[1, 2]` or `[1-3]`, each 1 time, in
+ * the order of the answer. A number without a source is ignored.
  */
 export function citationsIn<T extends {index: number}>(
   answer: string,
   sources: readonly T[],
 ): T[] {
-  const byIndex = new Map(sources.map(source => [source.index, source]));
   const cited = new Set<T>();
   for (const [, numbers] of answer.matchAll(CODE_OR_MARKER)) {
-    for (const number of numbers?.split(',') ?? []) {
-      const source = byIndex.get(Number(number));
-      if (source) {
-        cited.add(source);
-      }
+    for (const part of numbers?.split(',') ?? []) {
+      const [from, to = from] = part.split(/[–-]/).map(Number);
+      sources
+        .filter(({index}) => index >= from && index <= to)
+        .forEach(source => cited.add(source));
     }
   }
   return [...cited];
