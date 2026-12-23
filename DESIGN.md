@@ -20,6 +20,7 @@ action and keep the input above the keyboard.
 | Conversation | Model name, messages, New chat, Report this answer | Type or dictate and send |
 | Drawer | Search and newest chats first | Switch, rename or delete |
 | Models | Search and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
+| Documents | Search model with its size, then the documents, newest first | Download the search model, then add documents |
 | Settings | Light or dark, folder, version, problem report | Choose 1 item |
 
 ### Taste

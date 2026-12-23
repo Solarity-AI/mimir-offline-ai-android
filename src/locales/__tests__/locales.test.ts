@@ -42,6 +42,7 @@ const EXPECTED_SECTIONS = [
   'voiceMode',
   'plus',
   'documentText',
+  'documents',
 ];
 
 const ALL_LANGUAGES: AvailableLanguage[] = [

@@ -68,6 +68,7 @@ import {
 } from '../__mocks__/stores/voiceModeStore';
 import {mockSearchProviderStore} from '../__mocks__/stores/searchProviderStore';
 import {mockLocalApiServerStore} from '../__mocks__/stores/localApiServerStore';
+import {mockDocumentStore} from '../__mocks__/stores/documentStore';
 
 jest.mock('@react-native-clipboard/clipboard', () => mockClipboard);
 
@@ -162,6 +163,7 @@ jest.mock('../src/store', () => {
   } = require('../__mocks__/stores/localApiServerStore');
   return {
     modelStore: mockModelStore,
+    documentStore: mockDocumentStore,
     UIStore,
     uiStore: mockUiStore,
     chatSessionStore: mockChatSessionStore,

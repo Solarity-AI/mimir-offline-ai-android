@@ -1,5 +1,6 @@
 export * from './ChatSessionStore';
 export * from './ModelStore';
+export * from './DocumentStore';
 export * from './UIStore';
 export * from './HFStore';
 export * from './BenchmarkStore';
