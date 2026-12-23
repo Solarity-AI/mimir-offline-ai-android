@@ -45,6 +45,8 @@ export const EMBEDDING_MODEL_CANDIDATES: Readonly<
 };
 
 export interface EmbeddingContextLike {
+  /** Without the special tokens that `embedding` adds. */
+  tokenize(text: string): Promise<{tokens: ArrayLike<number>}>;
   embedding(text: string): Promise<{embedding: number[]}>;
   release(): Promise<void>;
 }
@@ -73,6 +75,9 @@ export class EmbeddingMemoryError extends Error {
     this.check = check;
   }
 }
+
+/** The start and the end token, for example `[CLS]` and `[SEP]`. */
+const SPECIAL_TOKENS = 2;
 
 /** L2-normalizes a vector into a compact Float32Array for cosine search. */
 export function normalizeVector(values: ArrayLike<number>): Float32Array {
@@ -123,6 +128,7 @@ export class LocalEmbedder {
   private candidate: EmbeddingModelCandidate | null = null;
   private loadedPath: string | null = null;
   private activeRuntimeBytes = 0;
+  private maxTokens = 0;
   private loadEpoch = 0;
   private readonly initContext: (
     params: ContextParams,
@@ -179,10 +185,11 @@ export class LocalEmbedder {
       );
     }
 
+    const maxTokens = options.nCtx ?? candidate.maxTokens;
     const ctx = await this.initContext({
       model: options.modelPath,
       embedding: true,
-      n_ctx: options.nCtx ?? candidate.maxTokens,
+      n_ctx: maxTokens,
       n_gpu_layers: 0,
       use_mlock: false,
       ...(options.nThreads !== undefined ? {n_threads: options.nThreads} : {}),
@@ -197,23 +204,26 @@ export class LocalEmbedder {
     this.candidate = candidate;
     this.loadedPath = options.modelPath;
     this.activeRuntimeBytes = runtimeBytes;
+    this.maxTokens = maxTokens;
     return memCheck;
   }
 
+  /** A question that is too long for the model counts up to where it fits. */
   async embedQuery(text: string): Promise<Float32Array> {
-    return this.embedWithPrefix(text, this.candidate?.queryPrefix ?? '');
-  }
-
-  async embedPassage(text: string): Promise<Float32Array> {
-    return this.embedWithPrefix(text, this.candidate?.passagePrefix ?? '');
-  }
-
-  async embedPassages(texts: readonly string[]): Promise<Float32Array[]> {
-    const vectors: Float32Array[] = [];
-    for (const text of texts) {
-      vectors.push(await this.embedPassage(text));
+    const prefix = this.candidate?.queryPrefix ?? '';
+    let question = text;
+    let excess = await this.excessOf(prefix + question);
+    while (excess > 1 && question !== '') {
+      question = question.slice(0, Math.floor(question.length / excess));
+      excess = await this.excessOf(prefix + question);
     }
-    return vectors;
+    return this.embed(prefix + question);
+  }
+
+  /** Null when the text is too long for the model: cut it and try again. */
+  async embedPassage(text: string): Promise<Float32Array | null> {
+    const input = (this.candidate?.passagePrefix ?? '') + text;
+    return (await this.excessOf(input)) > 1 ? null : this.embed(input);
   }
 
   async release(): Promise<void> {
@@ -223,20 +233,32 @@ export class LocalEmbedder {
     this.candidate = null;
     this.loadedPath = null;
     this.activeRuntimeBytes = 0;
+    this.maxTokens = 0;
     if (ctx) {
       await ctx.release();
     }
   }
 
-  private async embedWithPrefix(
-    text: string,
-    prefix: string,
-  ): Promise<Float32Array> {
+  /**
+   * How many times over the limit an input is; up to 1 fits. The engine gives
+   * no error for a longer one: it drops the start of it, or returns the vector
+   * of the text before.
+   */
+  private async excessOf(input: string): Promise<number> {
+    const {tokens} = await this.loadedContext().tokenize(input);
+    // The engine wants 1 place more than the input has tokens.
+    return tokens.length / (this.maxTokens - SPECIAL_TOKENS - 1);
+  }
+
+  private async embed(input: string): Promise<Float32Array> {
+    const {embedding} = await this.loadedContext().embedding(input);
+    return normalizeVector(embedding);
+  }
+
+  private loadedContext(): EmbeddingContextLike {
     if (!this.context) {
       throw new Error('Embedding context is not loaded');
     }
-    const input = prefix ? `${prefix}${text}` : text;
-    const {embedding} = await this.context.embedding(input);
-    return normalizeVector(embedding);
+    return this.context;
   }
 }
