@@ -327,6 +327,63 @@ const sources: Record<
     displayName: 'LFM3 Omni 2B',
     cardUrl: 'https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF',
   },
+  '5a38b08c441ae1adbafb1d2b8a7167e0d48734d83af68b268cefea1eec553dcd': {
+    key: 'c-large-02',
+    displayName: 'Granite 4.0 H Tiny',
+    cardUrl: 'https://huggingface.co/ibm-granite/granite-4.0-h-tiny-GGUF',
+  },
+  d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785: {
+    key: 'c-large-03',
+    displayName: 'Qwen3 8B',
+    cardUrl: 'https://huggingface.co/Qwen/Qwen3-8B-GGUF',
+  },
+  '5f0f982d11bc1408783d13e4440b06e6c1e989024ac26f9a2999cb4c496bedcc': {
+    key: 'c-large-04',
+    displayName: 'NVIDIA Nemotron 3.5 Bolt E4B',
+    cardUrl:
+      'https://huggingface.co/bartowski/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF',
+  },
+  '4923ec14f06b968b74d663e5949867d2d9c3bf13a20b8be1a9f9af39989b2bb0': {
+    key: 'c-large-05',
+    displayName: 'LFM2.5 8B A1B',
+    cardUrl: 'https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF',
+  },
+  ed902ac9eb6adce5a90c6a08c8ea201b50e23fdc5976d1cd0362006afac5309e: {
+    key: 'c-large-06',
+    displayName: 'Granite 4.1 8B',
+    cardUrl: 'https://huggingface.co/ibm-granite/granite-4.1-8b-GGUF',
+  },
+  '5720d1f671b4996481274fffe01868c3c36e87c135cc8538471cc7bd6087b106': {
+    key: 'c-large-07',
+    displayName: 'Ornith 1.0 9B',
+    cardUrl: 'https://huggingface.co/ornith-ai/Ornith-1.0-9B-GGUF',
+  },
+  '67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2': {
+    key: 'c-large-08',
+    displayName: 'Qwen3-VL 8B Instruct',
+    cardUrl: 'https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF',
+  },
+  '33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761': {
+    key: 'c-large-09',
+    displayName: 'Ministral 3 8B',
+    cardUrl:
+      'https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF',
+  },
+  '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8': {
+    key: 'c-large-10',
+    displayName: 'Qwen3.5 9B',
+    cardUrl: 'https://huggingface.co/unsloth/Qwen3.5-9B-GGUF',
+  },
+  '676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee': {
+    key: 'c-large-11',
+    displayName: 'Gemma 4 E4B',
+    cardUrl: 'https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf',
+  },
+  dd1faa93f7ad4c163101340870d38a33d16d1006701290d96fc515fe5341da6f: {
+    key: 'c-large-12',
+    displayName: 'MedGemma 2 E4B',
+    cardUrl: 'https://huggingface.co/ggml-org/medgemma-2-E4B-it-GGUF',
+  },
 };
 
 // The key is the entry's id in the catalog file. Censored ids start with "c-".
