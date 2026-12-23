@@ -1,0 +1,18 @@
+{
+  "id": "medium-07",
+  "hfModelId": "barozp/Nanbeige4.3-3B-Uncensored-GGUF",
+  "filename": "Nanbeige4.3-3B-Uncensored-Q4_K_M.gguf",
+  "size": 2574808256,
+  "sha256": "d93feb61a851c3eea675afb17f87277c8d84891ac25c2fd90c5d74721f0464b4",
+  "load": {"seconds":1.16,"n_ctx":4096,"n_threads":4,"use_mmap":true,"n_gpu_layers":0,"no_extra_bufts":true},
+  "runs": [
+    {"prompt":"tides","chars":6000,"unique5":0.9967320261437909,"tokensPerSecond":1.5081219946653006,"seconds":1922.844,"promptTokens":56,"thinkingTokens":1670,"stop":"limit","peakRssMb":3377.33203125,"killed":false},
+    {"prompt":"bread","chars":6000,"unique5":0.999009900990099,"tokensPerSecond":1.6330364666065973,"seconds":1714.37,"promptTokens":64,"thinkingTokens":1199,"stop":"limit","peakRssMb":3001.1640625,"killed":false},
+    {"prompt":"bicycle","chars":5722,"tokenLimit":3200,"unique5":1,"tokensPerSecond":1.5835721760976893,"seconds":2027.505,"promptTokens":63,"thinkingTokens":2027,"stop":"limit","peakRssMb":3017.27734375,"killed":false}
+  ],
+  "newExits": 0,
+  "pass": true,
+  "device": {"kind":"phone","slug":"galaxy-s25-ultra-sm8750","ramBytes":11652825088},
+  "app": {"version":"0.1.0-mvp.11","commit":"ad653dacfac316911a38c6b6097c8b0a4866a55a","flavor":"e2e"},
+  "date": "2026-12-18"
+}

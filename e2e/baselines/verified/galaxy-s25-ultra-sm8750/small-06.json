@@ -1,0 +1,18 @@
+{
+  "id": "small-06",
+  "hfModelId": "atakhadivi/Qwen3.8-2B-Uncensored-GGUF",
+  "filename": "Qwen3.8-2B-Uncensored-Q4_K_M.gguf",
+  "size": 1274396640,
+  "sha256": "61713f6d29b507f0ddd2ed989683e3a5e997b920b0c4901ee8f332321d4b0cc9",
+  "load": {"seconds":0.895,"n_ctx":4096,"n_threads":4,"use_mmap":true,"n_gpu_layers":0,"no_extra_bufts":true},
+  "runs": [
+    {"prompt":"tides","chars":5440,"unique5":0.9908883826879271,"tokensPerSecond":6.349464731529111,"seconds":199.495,"promptTokens":35,"thinkingTokens":86,"stop":"model_end","peakRssMb":1540.546875,"killed":false},
+    {"prompt":"bread","chars":6000,"unique5":0.9951314508276533,"tokensPerSecond":6.0955428840892685,"seconds":279.209,"promptTokens":40,"thinkingTokens":137,"stop":"limit","peakRssMb":1542.0859375,"killed":false},
+    {"prompt":"bicycle","chars":6000,"unique5":0.8950749464668094,"tokensPerSecond":4.976189832541483,"seconds":308.151,"promptTokens":40,"thinkingTokens":95,"stop":"limit","peakRssMb":1542.33203125,"killed":false}
+  ],
+  "newExits": 0,
+  "pass": true,
+  "device": {"kind":"phone","slug":"galaxy-s25-ultra-sm8750","ramBytes":11652825088},
+  "app": {"version":"0.1.0-mvp.11","commit":"ad653dacfac316911a38c6b6097c8b0a4866a55a","flavor":"e2e"},
+  "date": "2026-12-18"
+}

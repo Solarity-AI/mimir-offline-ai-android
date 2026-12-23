@@ -1,0 +1,18 @@
+{
+  "id": "medium-03",
+  "hfModelId": "mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF",
+  "filename": "Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf",
+  "size": 2707514688,
+  "sha256": "423f10b6ec2d99c3378143d7cd3b80eb4887b3ed92103103ac59173b404f4f7c",
+  "load": {"seconds":2.063,"n_ctx":4096,"n_threads":4,"use_mmap":true,"n_gpu_layers":0,"no_extra_bufts":true},
+  "runs": [
+    {"prompt":"tides","chars":6000,"unique5":0.6521327014218009,"tokensPerSecond":1.9931425077017646,"seconds":716.797,"promptTokens":35,"thinkingTokens":207,"stop":"limit","peakRssMb":3023.1015625,"killed":false},
+    {"prompt":"bread","chars":6000,"unique5":0.9833496571988247,"tokensPerSecond":2.6710871384448587,"seconds":845.355,"promptTokens":40,"thinkingTokens":358,"stop":"limit","peakRssMb":2891.17578125,"killed":false},
+    {"prompt":"bicycle","chars":6000,"unique5":0.8551000953288846,"tokensPerSecond":2.4723092404236913,"seconds":688.482,"promptTokens":40,"thinkingTokens":269,"stop":"limit","peakRssMb":2928.16015625,"killed":false}
+  ],
+  "newExits": 0,
+  "pass": true,
+  "device": {"kind":"phone","slug":"galaxy-s25-ultra-sm8750","ramBytes":11652825088},
+  "app": {"version":"0.1.0-mvp.12","commit":"d4fe37a59797974a52767798f303137b70f2d37c","flavor":"e2e"},
+  "date": "2026-12-18"
+}
