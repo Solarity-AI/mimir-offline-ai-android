@@ -15,6 +15,7 @@ import {
   VERIFIED_MODELS,
 } from '../../../utils/recommendedModels';
 import {SimpleModels} from '../Models';
+import {isUncensoredModel} from '../library';
 import {resetOpenCategories} from '../ModelLibrary';
 
 const options = {
@@ -165,6 +166,39 @@ it('shows every catalog model in exactly 1 of the 6 cards', async () => {
   }
   expect(cards.flatMap(card => rowsIn(view, card))).toEqual(rows(view));
   expect(rows(view)).toHaveLength(LIBRARY_CATALOG.length);
+});
+
+it('keeps a downloaded censored catalog file in the Censored card', async () => {
+  const censored = LIBRARY_CATALOG.filter(
+    entry => entry.category === 'censored',
+  );
+  const downloaded = censored.map(entry =>
+    createModel({
+      id: entry.id,
+      name: entry.displayName,
+      filename: entry.hfFilename,
+      size: entry.sizeBytes,
+      hash: entry.sha256,
+      origin: ModelOrigin.HF,
+      isDownloaded: true,
+    }),
+  );
+  // The chat screen and a file outside the catalog depend on this alone.
+  expect(downloaded.filter(isUncensoredModel).map(model => model.id)).toEqual(
+    [],
+  );
+  runInAction(() => {
+    modelStore.models = downloaded;
+  });
+  const view = render(<SimpleModels />, options);
+  await view.findByText('33 of 33');
+  openAll(view);
+  for (const entry of censored) {
+    const id = 'local-card-' + entry.id;
+    expect(cards.filter(card => rowsIn(view, card).includes(id))).toEqual([
+      'censored-' + entry.tier,
+    ]);
+  }
 });
 
 it('rejects a catalog entry without a category or size', () => {

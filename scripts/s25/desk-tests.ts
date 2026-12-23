@@ -269,7 +269,10 @@ export async function deskTests(
         'utf8',
       ),
     );
-    const model = models.find((m: Candidate) => m.id === flags.model);
+    const model = models.find(
+      (m: Candidate & {category: string}) =>
+        m.id === flags.model && m.category === 'uncensored',
+    );
     const file = fs.realpathSync(flags.gguf);
     const server = deskServer(flags.server, model.id, file);
     const input: DeskInput = JSON.parse(

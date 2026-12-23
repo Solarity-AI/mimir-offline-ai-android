@@ -59,13 +59,17 @@ const emulator = {
   ...result,
   device: {kind: 'emulator', slug: 'emulator-6gb', ramBytes: 6 * 1024 ** 3},
 };
-const list = (phone: unknown, score: unknown = {id, sha256, desk}) => {
+const list = (
+  phone: unknown,
+  score: unknown = {id, sha256, desk},
+  candidate = m,
+) => {
   const files = {
     [device.slug]: phone,
     [emulator.device.slug]: emulator,
     desk: score,
   };
-  return verifiedList([m], slug => files[slug]);
+  return verifiedList([candidate], slug => files[slug]);
 };
 
 it('accepts only matching phone and benchmark evidence and keeps emulator checks separate', () => {
@@ -86,6 +90,11 @@ it('accepts only matching phone and benchmark evidence and keeps emulator checks
   ]);
   expect(list({...result, desk}, null)).toHaveLength(1);
   expect(list({...result, engine: '0.13.0-rc.11'})).toHaveLength(1);
+});
+
+it('leaves a censored entry out, even with complete evidence', () => {
+  const censored = {...m, category: 'censored'};
+  expect(list(result, undefined, censored)).toEqual([]);
 });
 
 it('rejects an emulator alone, missing files, stale pins and edited pass flags', () => {
