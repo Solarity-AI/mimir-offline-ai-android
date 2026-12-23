@@ -19,11 +19,12 @@ jest.mock('@nozbe/watermelondb', () => ({
 
 jest.mock('../../database', () => {
   const tableOf = new WeakMap<object, string>();
-  let nextId = 0;
+  let lock: Promise<unknown> = Promise.resolve();
   const prepare = (name: string, build: (record: any) => void) => {
-    const record: any = {id: `${name}-${nextId++}`};
-    record.destroyPermanently = async () => {
-      mockTables[name] = mockTables[name].filter(row => row !== record);
+    const record = {
+      destroyPermanently: async () => {
+        mockTables[name] = mockTables[name].filter(row => row !== record);
+      },
     };
     tableOf.set(record, name);
     build(record);
@@ -38,28 +39,40 @@ jest.mock('../../database', () => {
       (mockTables[tableOf.get(record)!] ??= []).push(record);
     }
   };
-  const collection = (name: string) => ({
-    prepareCreate: (build: (record: any) => void) => prepare(name, build),
-    create: async (build: (record: any) => void) => {
-      const record = prepare(name, build);
-      await commit([record]);
-      return record;
-    },
-    query: (clause?: any) => ({
-      fetch: async () =>
-        (mockTables[name] ?? []).filter(
-          row => !clause || row[clause.column] === clause.value,
-        ),
-    }),
-  });
   return {
     database: {
-      write: (callback: () => Promise<void>) => callback(),
+      // 1 writer at a time: the next one waits for the last one.
+      write: <T>(callback: () => Promise<T>) => {
+        const result = lock.then(callback);
+        lock = result.catch(() => {});
+        return result;
+      },
       batch: (records: object[]) => commit(records),
-      collections: {get: (name: string) => collection(name)},
+      collections: {
+        get: (name: string) => ({
+          prepareCreate: (build: (record: any) => void) => prepare(name, build),
+          create: async (build: (record: any) => void) => {
+            const record = prepare(name, build);
+            await commit([record]);
+            return record;
+          },
+          query: (clause?: {column: string; value: unknown}) => ({
+            fetch: async () =>
+              (mockTables[name] ?? []).filter(
+                row => !clause || row[clause.column] === clause.value,
+              ),
+          }),
+        }),
+      },
     },
   };
 });
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(),
+  setItem: jest.fn(),
+  removeItem: jest.fn(),
+}));
 
 jest.mock('@dr.pogodin/react-native-fs', () => ({
   DocumentDirectoryPath: '/docs',
@@ -68,32 +81,20 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   unlink: jest.fn(),
 }));
 
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  getItem: jest.fn(),
-  setItem: jest.fn(),
-  removeItem: jest.fn(),
-}));
-
 const FLAG = '/docs/pal-db-migration-complete.flag';
-
-const oldPal = (id: string, name: string) => ({
-  id,
+const oldPal = (name: string) => ({
+  id: name,
   name,
   palType: PalType.ASSISTANT,
-  systemPrompt: `I am ${name}`,
+  systemPrompt: `You are ${name}`,
   isSystemPromptChanged: false,
   useAIPrompt: false,
 });
 
-const oldStore = JSON.stringify({
-  pals: [oldPal('a', 'First pal'), oldPal('b', 'Second pal')],
-});
-
-const palNames = () => (mockTables.local_pals ?? []).map(row => row.name);
-
-describe('old pal migration', () => {
+describe('Pal migration', () => {
   let files: Record<string, string>;
-  let storage: Record<string, string>;
+  let stored: Record<string, string>;
+  const names = () => (mockTables.local_pals ?? []).map(row => row.name);
 
   beforeEach(() => {
     for (const key of Object.keys(mockTables)) {
@@ -101,7 +102,9 @@ describe('old pal migration', () => {
     }
     mockFreeRows = Infinity;
     files = {};
-    storage = {PalStore: oldStore};
+    stored = {
+      PalStore: JSON.stringify({pals: [oldPal('Coach'), oldPal('Cook')]}),
+    };
     (RNFS.exists as jest.Mock).mockImplementation(
       async (path: string) => path in files,
     );
@@ -114,11 +117,11 @@ describe('old pal migration', () => {
       delete files[path];
     });
     (AsyncStorage.getItem as jest.Mock).mockImplementation(
-      async (key: string) => storage[key] ?? null,
+      async (key: string) => stored[key] ?? null,
     );
     (AsyncStorage.removeItem as jest.Mock).mockImplementation(
       async (key: string) => {
-        delete storage[key];
+        delete stored[key];
       },
     );
     jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -129,50 +132,53 @@ describe('old pal migration', () => {
     jest.restoreAllMocks();
   });
 
-  it('imports each pal once', async () => {
-    await expect(palRepository.checkAndMigrateFromJSON()).resolves.toBe(true);
-    await expect(palRepository.checkAndMigrateFromJSON()).resolves.toBe(false);
-    expect(palNames()).toEqual(['First pal', 'Second pal']);
-  });
-
-  it('does not import the pals again when the flag file write failed (#376)', async () => {
+  it('does not import the pals again when the flag file write failed', async () => {
     // Disk full: the database commit succeeds, the flag file write fails.
     (RNFS.writeFile as jest.Mock).mockRejectedValueOnce(
       new Error('ENOSPC: no space left on device'),
     );
     await palRepository.checkAndMigrateFromJSON();
+    expect(names()).toEqual(['Coach', 'Cook']);
     expect(files[FLAG]).toBeUndefined();
-    expect(palNames()).toEqual(['First pal', 'Second pal']);
 
-    // Next launch.
+    // Next launch: nothing is imported, and the clean-up is finished.
     await expect(palRepository.checkAndMigrateFromJSON()).resolves.toBe(false);
-    expect(palNames()).toEqual(['First pal', 'Second pal']);
-    // The clean-up the first launch missed is done now.
+    expect(names()).toEqual(['Coach', 'Cook']);
     expect(files[FLAG]).toBe('true');
-    expect(storage.PalStore).toBeUndefined();
+    expect(stored).toEqual({});
   });
 
-  it('saves nothing when the import stops half way, then imports each pal once (#376)', async () => {
-    // Room for the first pal only.
+  it('imports each pal once when 2 calls run at the same time', async () => {
+    const results = await Promise.all([
+      palRepository.checkAndMigrateFromJSON(),
+      palRepository.checkAndMigrateFromJSON(),
+    ]);
+    expect(results).toEqual([true, false]);
+    expect(names()).toEqual(['Coach', 'Cook']);
+  });
+
+  it('saves nothing when the migration stops half way, then imports each pal once', async () => {
+    // Room for the first pal only: the save of the second one fails.
     mockFreeRows = 1;
     await expect(palRepository.checkAndMigrateFromJSON()).resolves.toBe(false);
     expect(mockTables).toEqual({});
     expect(files[FLAG]).toBeUndefined();
-    expect(storage.PalStore).toBe(oldStore);
 
     // Next launch, with enough space.
     mockFreeRows = Infinity;
     await expect(palRepository.checkAndMigrateFromJSON()).resolves.toBe(true);
-    expect(palNames()).toEqual(['First pal', 'Second pal']);
+    expect(names()).toEqual(['Coach', 'Cook']);
+    expect(files[FLAG]).toBe('true');
   });
 
-  it('imports again after a reset of the migration (#376)', async () => {
+  it('imports the pals again after a reset of the migration', async () => {
+    const oldStore = stored.PalStore;
     await palRepository.checkAndMigrateFromJSON();
     await palRepository.resetMigration();
-    expect(palNames()).toEqual([]);
+    expect(names()).toEqual([]);
 
-    storage.PalStore = oldStore;
+    stored.PalStore = oldStore;
     await expect(palRepository.checkAndMigrateFromJSON()).resolves.toBe(true);
-    expect(palNames()).toEqual(['First pal', 'Second pal']);
+    expect(names()).toEqual(['Coach', 'Cook']);
   });
 });
