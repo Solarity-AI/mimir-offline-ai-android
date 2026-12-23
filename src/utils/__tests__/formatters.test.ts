@@ -3,7 +3,9 @@ import {
   formatNumber,
   getDisplayNameFromFilename,
   getOriginalModelName,
+  timeAgo,
 } from '../formatters';
+import {l10n} from '../../locales';
 import {ModelOrigin} from '../types';
 
 describe('formatBytes', () => {
@@ -112,5 +114,16 @@ describe('getOriginalModelName', () => {
     };
 
     expect(getOriginalModelName(hfModel)).toBe('hf-model');
+  });
+});
+
+describe('timeAgo', () => {
+  it('does not call a missing or unparseable date just now', () => {
+    expect(timeAgo('', l10n.en, 'short')).toBe('date unknown');
+    expect(timeAgo('not-a-date', l10n.en, 'long')).toBe('Update date unknown');
+  });
+
+  it('still calls a current date just now', () => {
+    expect(timeAgo(new Date(), l10n.en, 'short')).toBe('just now');
   });
 });

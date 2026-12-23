@@ -147,6 +147,24 @@ A gate without full evidence never passes. When there is no baseline yet, the be
 
 3. The report is in the run summary and in the `s25-gate-report` artifact.
 
+### Catalog check in GitHub Actions
+
+The same workflow runs the [catalog check](#catalog-check) when `suite` is
+`catalog`. It needs a self-hosted runner with the label `test-devices` that
+reaches the 3 test devices with adb. Without that runner the run waits, and the
+issue gets the note "device gate not run".
+
+1. In the runner's own environment set 1 variable per device to its adb serial: `ANDROID_SERIAL_PIXEL_10`, `ANDROID_SERIAL_GALAXY_A15` and `ANDROID_SERIAL_GALAXY_TAB_SM_X940`. Never write a serial or an address into the workflow or an input: the log is public.
+
+2. Start the workflow from the Actions tab. Pick `catalog`, the device, the category, the card and the APK source. `models` tests only the ids you name, for example `small-01,small-02`.
+
+3. The results are in the run summary, the records in the artifact `catalog-check-<device>`. Download the artifacts of the 3 devices into 1 folder, then run `catalog-evidence` on it.
+
+Each device runs 1 check at a time and 1 more can wait. A 3rd run for the same
+device replaces the waiting one, so put all cards of a device into 1 run. A new
+run starts without the records of the run before: name the models that are
+still missing.
+
 ### Long answers on an unattended device
 
 Build the arm64 test variant with the same engine as the release. Install it
@@ -159,14 +177,52 @@ staged model it marks in its private storage. An unrelated file stops the run.
 node scripts/s25/cli.ts verify-models --class small --device "$ANDROID_SERIAL" --resume
 ```
 
-Use `small`, `medium`, `large` or `all`. A 6 GiB emulator checks Small and an
-8 GiB emulator checks Small and Medium. Only the supported physical phone
-produces phone evidence. Optional flags include `--model small-01`, `--limit 1`
+Use `small`, `medium`, `large` or `all`. The command accepts 3 test devices:
+
+| Test device | Model code | Name in a result |
+| --- | --- | --- |
+| Pixel 10 | `Pixel 10` | `pixel-10` |
+| Galaxy A15 | `SM-A155…` or `SM-A156…` | `galaxy-a15` |
+| Samsung tablet | `SM-X940…` | `galaxy-tab-sm-x940` |
+
+Every other physical device ends with exit 2 and no result file, so a personal
+phone is never used. A 6 GiB and an 8 GiB emulator also run, but they produce
+no device evidence.
+
+A device below a card's memory mark skips that card. The marks are the app's
+own: 5 GB of reported memory for Small, 7 GB for Medium and 10 GB for Large.
+So a 6 GiB emulator checks Small and an 8 GiB emulator checks Small and Medium.
+
+Each result names the device, the app build and `engine`, the llama.rn version
+of that build. Optional flags include `--model small-01`, `--limit 1`
 for exclusive device scheduling, `--out` for a separate results directory and
 `--cache` for a local directory of files named by their SHA-256 plus `.gguf`.
 
 Keep the output directory private until validation. The default is
-`e2e/reports/verification`. Use a fresh directory for each build and device.
+`e2e/reports/verification`. Use a fresh directory for each build. Each device
+writes only into its own folder there, so several devices can run at the same
+time, and resume, with the same directory. 2 emulators of the same size share a
+name and need 2 directories. The catalog check needs its own directory too.
+
+| File | Content |
+| --- | --- |
+| `<results>/<device>/<id>.json` | The result of 1 model |
+| `<results>/<device>/summary.json` | 1 row per run: `date`, `seconds`, `attempted`, `passed` and `failed` |
+| `<results>/<device>/state.json` and `bench-config.json` | What `--resume` and the device need |
+
+Every run ends with its summary on the screen, also when an error stops it. The
+time includes downloads and waits for a lost connection. An example, not a
+measured result:
+
+```text
+galaxy-a15: 11 attempted, 10 passed, 1 failed in 9000 s
+```
+
+A model that was cut off counts as attempted only. `--resume` tests it again.
+
+A directory with results directly in it is in the old layout. The command
+refuses it with exit 2 and changes nothing there: choose a fresh one.
+
 The recorded revision is the checkout used to build and run the test.
 On a dropped connection the command retries every 60 s up to 30 times.
 It rechecks the interrupted model from the beginning. Exit 0 means the
@@ -175,11 +231,78 @@ run. Use the same options with `--resume` after restoring the connection.
 
 Each pass requires 3 independent answers of at least 5,000 visible characters,
 at least 60% distinct 5-word sequences per answer, matching file identity,
-the expected load settings and no process loss or new exit. The app takes
+the expected load settings and no process loss or new exit. The app asks with
+the sampling values of the model's maker, like a chat with that model. It takes
 60 s between prompts and stops at 6,000 visible characters. Reports contain
 measurements only. A limit records either the 6,000-character cutoff or the
 engine's token ceiling, identified by `tokenLimit`. Either requires at least
 5,000 visible characters. The test does not certify other device classes or files.
+
+A model that cannot run is a failure and the run goes on with the next one. Its
+result has `pass: false` and the reason in `stop`: `error:load` (the engine did
+not load the file), `error:answer` (an answer broke off) or `killed` (the app's
+process was lost).
+
+### Catalog check
+
+A catalog model is listed in the app only after it ran on the 3 test devices of
+the table above. 1 command tests the models of a card on 1 device, a 2nd one
+turns the results into the stars of `e2e/fixtures/verified-candidates.json`.
+Install the same arm64 test build as for the long answers first.
+
+```sh
+node scripts/s25/cli.ts catalog-check --device "$ANDROID_SERIAL" --category all --class small
+node scripts/s25/cli.ts catalog-evidence --from e2e/reports/catalog
+node scripts/s25/cli.ts catalog-evidence --from e2e/reports/catalog --write
+```
+
+`--category` is `censored`, `uncensored` or `all`, `--class` is `small`,
+`medium`, `large` or `all`. Optional: `--model small-01,small-02` tests only
+these models, `--resume` continues an interrupted run of the same commit,
+`--out` sets another results folder, `--cache` takes the model files from a
+local folder, named by their SHA-256 plus `.gguf`.
+
+The seats per category, card and kind (text, image, audio, omni) are in the
+catalog file. The run walks each group in rank order and stops when its seats
+have a pass, so a reserve is tested only when a higher rank fails.
+
+A model passes on a device when:
+
+- its files arrive with the pinned size and SHA-256, and it loads;
+
+- the text reply has at least 300 visible characters and runs at 4 (Small), 3 (Medium) or 2 (Large) tokens per second or faster;
+
+- the reply to each other kind it takes in holds the expected word;
+
+- its replies have 0 thinking tokens when the catalog says `none`, and more than 0 when it says `always`;
+
+- the app has 0 new process exits. A low-memory stop is 1 exit, and the record keeps the reason.
+
+The app downloads the pinned version of each file and asks with the sampling
+values of the model's maker, so a device tests what a user of the app gets.
+
+A device below a card's memory mark loads nothing. It writes a `below-band`
+record for every model of that card, and the card has no open seat on it.
+
+| Exit | Meaning of `catalog-check` |
+| --- | --- |
+| 0 | Every seat of the selection has a pass on this device |
+| 1 | Seats are open: the last lines name them |
+| 2 | The check could not run: a device outside the list, no test build, a lost connection, or an app that stopped at its config, media files, download or cleanup |
+
+After a failed download fix the cause and use `--resume`. The app cannot tell a
+network problem from a changed file, so the model gets no record.
+
+A record lies in `<results>/<device>/<id>.json`. It holds the pins, the device
+class, the app build, the engine and the counts, and no serial, address, path,
+question or answer. `catalog-evidence` checks each record again and refuses one
+that was edited or whose pins differ from the catalog file. A model is listed
+when each of the 3 devices has a record, each record is a pass or `below-band`,
+and at least 1 is a pass. Put the results of the 3 devices into 1 folder first.
+With `--write` it copies the valid records to
+`e2e/baselines/catalog/<device>/<id>.json` and sets `star` and `testedOn`. It
+prints every open seat and ends with exit 1 when a seat is left. Without
+`--write` it changes nothing.
 
 ### Aggregate desktop checks
 

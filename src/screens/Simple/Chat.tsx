@@ -19,14 +19,17 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
 import {MicButton} from '../../components/MicButton';
 import {VoiceRecordingBar} from '../../components/VoiceRecordingBar';
-import {useChatSession} from '../../hooks/useChatSession';
+import {useChatSession, type SendOptions} from '../../hooks/useChatSession';
 import {useVoiceCapture} from '../../hooks/useVoiceCapture';
+import {DocumentQuestionError} from '../../services/rag/cite';
 import {
   asrStore,
   chatSessionStore,
+  documentStore,
   modelStore,
   NEW_CHAT_DRAFT_KEY,
 } from '../../store';
+import {t} from '../../locales';
 import {L10nContext} from '../../utils';
 import {user, assistant} from '../../utils/chat';
 import {ROUTES} from '../../utils/navigationConstants';
@@ -36,6 +39,7 @@ import {openMicSettings} from '../../utils/asrMicPermission';
 import {MimirMark, IconAction} from './Controls';
 import {Conversation} from './Conversation';
 import {StartModel} from './Models';
+import {documentErrorText} from './documentList';
 import {isUncensoredModel, labelFor} from './library';
 import {useSimpleColors} from './theme';
 
@@ -75,6 +79,7 @@ function Welcome({
   const c = useSimpleColors();
   return (
     <ScrollView
+      scrollsChildToFocus={false}
       contentContainerStyle={styles.centered}
       keyboardShouldPersistTaps="handled">
       <View style={styles.welcome}>
@@ -103,7 +108,12 @@ function Welcome({
                 pressed && {backgroundColor: c.raised},
               ]}>
               <Icon name={icon} size={21} color={c.accent} />
-              <Text style={[styles.exampleText, {color: c.text}]}>{text}</Text>
+              <Text
+                adjustsFontSizeToFit
+                numberOfLines={1}
+                style={[styles.exampleText, {color: c.text}]}>
+                {text}
+              </Text>
               <Icon name="arrow-top-right" size={16} color={c.muted} />
             </Pressable>
           ))}
@@ -113,14 +123,50 @@ function Welcome({
   );
 }
 
+/** Says that the next question is about documents, and ends that. */
+const AskedDocuments = observer(({busy}: {busy: boolean}) => {
+  const c = useSimpleColors();
+  const {documentChat: copy} = useContext(L10nContext);
+  const {asked, isSearching} = documentStore;
+  if (asked.length === 0) {
+    return null;
+  }
+  return (
+    <View
+      testID="asked-documents"
+      style={[styles.asked, {backgroundColor: c.surface}]}>
+      <Icon name="file-document-outline" size={18} color={c.accent} />
+      <Text
+        accessibilityLiveRegion="polite"
+        numberOfLines={2}
+        style={[styles.askedText, {color: c.text}]}>
+        {busy && isSearching
+          ? copy.searching
+          : asked.length === 1
+            ? t(copy.askingOne, {name: asked[0].title})
+            : t(copy.asking, {count: asked.length})}
+      </Text>
+      <IconAction
+        name="close"
+        label={copy.stopAsking}
+        testID="documents-ask-end"
+        disabled={busy}
+        onPress={() => documentStore.setAsking(null)}
+      />
+    </View>
+  );
+});
+
 const Composer = observer(
   ({
     busy,
     send,
     stop,
     draftKey,
+    askDocuments,
   }: {
     busy: boolean;
+    askDocuments: () => void;
     send: (text: string) => void;
     stop: () => void;
     draftKey: string;
@@ -199,6 +245,15 @@ const Composer = observer(
           onChangeText={update}
           style={[styles.input, {color: c.text}]}
         />
+        {documentStore.asked.length === 0 && (
+          <IconAction
+            name="file-document-outline"
+            label={l10n.documentChat.ask}
+            testID="documents-ask"
+            disabled={busy}
+            onPress={askDocuments}
+          />
+        )}
         {asrStore.asrAvailable ? (
           <MicButton onStart={voice.start} style={styles.mic} />
         ) : (
@@ -232,6 +287,7 @@ export const SimpleChat = observer(() => {
   const {width} = useWindowDimensions();
   const wide = width >= 900;
   const c = useSimpleColors();
+  const {documentChat: copy, documents: documentCopy} = useContext(L10nContext);
   const current = useRef<{
     createdAt: number;
     id: string;
@@ -259,6 +315,56 @@ export const SimpleChat = observer(() => {
   const messages = chatSessionStore.currentSessionMessages.slice();
   const draftKey = chatSessionStore.activeSessionId ?? NEW_CHAT_DRAFT_KEY;
 
+  /** Searches the documents that the question was asked about. */
+  const promptFor = (text: string): SendOptions['preparePrompt'] => {
+    const documents = documentStore.asked;
+    if (documents.length === 0) {
+      return undefined;
+    }
+    return async room => {
+      try {
+        const {
+          text: prompt,
+          sources,
+          skipped,
+        } = await documentStore.prepareQuestion(text, documents, room);
+        return {
+          text: prompt,
+          metadata: {sources, ...(skipped && {skippedDocuments: skipped})},
+        };
+      } catch (error) {
+        console.warn('The documents were not searched:', error);
+        return {
+          notice:
+            error instanceof DocumentQuestionError
+              ? copy[error.reason]
+              : documentErrorText(error, documentCopy.errors, copy.failed),
+        };
+      }
+    };
+  };
+
+  const askDocuments = async () => {
+    try {
+      // The list is only read when it is needed, not at each start of the app.
+      if (
+        !documentStore.isLoaded ||
+        documentStore.searchModelState === 'checking'
+      ) {
+        await documentStore.open();
+      }
+    } catch {
+      Alert.alert(documentCopy.openFailed);
+      return;
+    }
+    if (documentStore.searchable.length > 0) {
+      documentStore.setAsking('all');
+    } else {
+      Keyboard.dismiss();
+      navigation.navigate(ROUTES.DOCUMENTS, undefined, {merge: true});
+    }
+  };
+
   const send = async (text: string) => {
     if (!ready || busy || sendingRef.current || !text.trim()) {
       return;
@@ -268,7 +374,11 @@ export const SimpleChat = observer(() => {
     Keyboard.dismiss();
     const from = chatSessionStore.activeSessionId;
     try {
-      await handleSendPress({type: 'text', text}, {localChatOnly: true});
+      const preparePrompt = promptFor(text);
+      await handleSendPress(
+        {type: 'text', text},
+        {localChatOnly: true, ...(preparePrompt && {preparePrompt})},
+      );
     } catch {
       chatSessionStore.restoreUnsentText(from, text);
       Alert.alert(
@@ -288,6 +398,7 @@ export const SimpleChat = observer(() => {
     chatSessionStore.resetActiveSession();
     // resetActiveSession preserves a previous Pal for the legacy interface.
     chatSessionStore.setActivePal(undefined);
+    documentStore.setAsking(null);
   };
 
   const modelName =
@@ -317,7 +428,10 @@ export const SimpleChat = observer(() => {
             }}
           />
           <Pressable
-            onPress={() => navigation.navigate(ROUTES.MODELS)}
+            onPress={() =>
+              // merge keeps the kind filter chosen on that page.
+              navigation.navigate(ROUTES.MODELS, undefined, {merge: true})
+            }
             accessibilityRole="button"
             accessibilityLabel={`Switch model, ${modelName}`}
             testID="switch-model"
@@ -343,7 +457,20 @@ export const SimpleChat = observer(() => {
           {paddingBottom: Math.max(insets.bottom, 8)},
         ]}>
         {messages.length ? (
-          <Conversation key={draftKey} messages={messages} generating={busy} />
+          <Conversation
+            key={draftKey}
+            messages={messages}
+            generating={busy}
+            compactHeight={wide && ready}
+            onOpenSource={({docId, page, charStart, charEnd}) =>
+              navigation.navigate(ROUTES.DOCUMENT, {
+                id: docId,
+                page,
+                charStart,
+                charEnd,
+              })
+            }
+          />
         ) : ready ? (
           <Welcome
             examples={
@@ -356,13 +483,17 @@ export const SimpleChat = observer(() => {
           />
         ) : null}
         {ready ? (
-          <Composer
-            key={draftKey}
-            busy={busy}
-            send={send}
-            stop={handleStopPress}
-            draftKey={draftKey}
-          />
+          <>
+            <AskedDocuments busy={busy} />
+            <Composer
+              key={draftKey}
+              busy={busy}
+              send={send}
+              stop={handleStopPress}
+              draftKey={draftKey}
+              askDocuments={askDocuments}
+            />
+          </>
         ) : (
           <View style={messages.length ? styles.reconnect : styles.setup}>
             <StartModel />
@@ -437,6 +568,16 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   exampleText: {flex: 1, fontSize: 16, lineHeight: 23},
+  asked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 12,
+    borderRadius: 12,
+    marginHorizontal: 12,
+    marginBottom: 8,
+  },
+  askedText: {flex: 1, fontSize: 14, lineHeight: 21},
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',

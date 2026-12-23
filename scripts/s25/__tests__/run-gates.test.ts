@@ -8,10 +8,17 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+const {bashPathList, resolveBash} = require('../../lib/bash');
+
+const BASH = resolveBash();
+
 const REPO = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(REPO, 'scripts/s25/run-gates.sh');
 const FIXTURES_FILE = path.join(REPO, 'e2e/fixtures/s25-models.json');
 const APP = 'com.example.app.e2e';
+// Stops a script that hangs. The full run starts Bash and node some hundred
+// times, which is slow on Windows: 419 s there, beside other work.
+const HANG_LIMIT_MS = process.platform === 'win32' ? 900_000 : 300_000;
 
 const tmpDirs: string[] = [];
 afterAll(() => {
@@ -38,9 +45,12 @@ function run(
   opts: {mode?: string; env?: Record<string, string>; adb?: boolean} = {},
 ) {
   const {dir, state} = setup();
-  const binPath = opts.adb === false ? '' : `${path.join(dir, 'bin')}:`;
   const env: Record<string, string> = {
-    PATH: `${binPath}${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+    PATH: bashPathList([
+      opts.adb === false ? '' : path.join(dir, 'bin'),
+      path.dirname(process.execPath),
+      '/usr/bin:/bin:/usr/sbin:/sbin',
+    ]),
     HOME: dir,
     FAKE_ADB_MODE: opts.mode ?? 'ok',
     FAKE_ADB_STATE: state,
@@ -56,11 +66,11 @@ function run(
     S25_DL_START_TIMEOUT_S: '5',
     ...opts.env,
   };
-  const res = spawnSync('bash', [SCRIPT, ...args], {
+  const res = spawnSync(BASH, [SCRIPT, ...args], {
     cwd: REPO,
     env,
     encoding: 'utf8',
-    timeout: 300_000,
+    timeout: HANG_LIMIT_MS,
   });
   const callsFile = path.join(state, 'calls.log');
   return {
@@ -198,7 +208,7 @@ describe('run-gates.sh full run', () => {
     // The phone's address never lands in the evidence.
     const env = fs.readFileSync(path.join(out, 'run.env'), 'utf8');
     expect(env).not.toMatch(/10\.0\.0\.2/);
-  }, 300_000);
+  }, 900_000);
 
   it('hashes visible downloads without handing shared paths to mutation gates', () => {
     const out = path.join(

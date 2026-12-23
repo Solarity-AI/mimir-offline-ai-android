@@ -1,0 +1,399 @@
+import * as RNFS from '@dr.pogodin/react-native-fs';
+import {v4 as uuidv4} from 'uuid';
+import 'react-native-get-random-values';
+
+import type {
+  DocumentRepository,
+  StoredDocument,
+} from '../../repositories/DocumentRepository';
+import type {Spec as VectorIndex} from '../../specs/NativeVectorIndex';
+import {
+  chunkPage,
+  DEFAULT_CHUNK_OVERLAP_TOKENS,
+  DEFAULT_CHUNK_TARGET_TOKENS,
+  type ChunkOptions,
+  type DocChunk,
+  type DocPage,
+} from './chunk';
+import type {EmbedderLoadOptions, LocalEmbedder} from './embed';
+import {retrieveChunks, type RetrievedChunk} from './retrieve';
+
+const DOCUMENTS_FOLDER = 'documents';
+/** The end of the name of a file that is still being copied. */
+const PART = '.part';
+
+/** The index files that `NativeVectorIndex` can't use: index the document again. */
+const BROKEN_INDEX_CODES = [
+  'E_VECTOR_MISSING',
+  'E_VECTOR_CORRUPT',
+  'E_VECTOR_DIMENSION',
+];
+
+/** A file as the document picker returns it. */
+export interface PickedDocument {
+  uri: string;
+  name: string;
+  mimeType: string;
+}
+
+export type SearchModel = EmbedderLoadOptions &
+  Required<Pick<EmbedderLoadOptions, 'candidateId'>>;
+
+/** Gets the finished part of a document, from 0 to 1. */
+export type IndexProgress = (done: number) => void;
+
+export interface DocumentMatches {
+  chunks: RetrievedChunk[];
+  /** The documents that could not be searched, for example without their file. */
+  skipped: string[];
+}
+
+export interface DocumentIndexerDeps {
+  repository: DocumentRepository;
+  vectorIndex: Pick<VectorIndex, 'deleteIndex' | 'search' | 'writeIndex'>;
+  embedder: Pick<
+    LocalEmbedder,
+    'activeCandidate' | 'embedPassage' | 'embedQuery' | 'load' | 'release'
+  >;
+  /** Every page of a file in order. `notice` tells the user why there is no text. */
+  readText(
+    path: string,
+    mimeType: string,
+  ): Promise<{pages: DocPage[]; notice?: string}>;
+}
+
+/** There is nothing to search in a document. The message is for the user. */
+export class EmptyDocumentError extends Error {
+  constructor(notice = '') {
+    super(notice);
+    this.name = 'EmptyDocumentError';
+  }
+}
+
+export const documentPath = ({filePath}: Pick<StoredDocument, 'filePath'>) =>
+  `${RNFS.DocumentDirectoryPath}/${filePath}`;
+
+const isBrokenIndex = (error: unknown) =>
+  BROKEN_INDEX_CODES.includes((error as {code?: string} | null)?.code ?? '');
+
+/** Vectors of another model give wrong matches without an error. */
+const isReady = (document: StoredDocument | null, model: SearchModel) =>
+  document?.status === 'ready' &&
+  document.embeddingModelId === model.candidateId;
+
+/** A page, or a part of it that starts at `charStart`. */
+type PagePart = DocPage & {charStart: number};
+
+const chunkPart = (
+  docId: string,
+  part: PagePart,
+  options?: ChunkOptions,
+): DocChunk[] =>
+  chunkPage(docId, part, options).map(chunk => ({
+    ...chunk,
+    charStart: part.charStart + chunk.charStart,
+    charEnd: part.charStart + chunk.charEnd,
+  }));
+
+/** Smaller parts of a chunk, mostly 2, with the usual overlap for their size. */
+function splitChunk(chunk: DocChunk): DocChunk[] {
+  const overlap = DEFAULT_CHUNK_OVERLAP_TOKENS / DEFAULT_CHUNK_TARGET_TOKENS;
+  const targetTokens = Math.min(
+    chunk.tokenCount - 1,
+    Math.ceil(chunk.tokenCount / (2 - overlap)),
+  );
+  return chunkPart(chunk.docId, chunk, {
+    targetTokens,
+    overlapTokens: targetTokens * overlap,
+  });
+}
+
+/**
+ * Imports documents, prepares their text for the search and finds the parts
+ * that answer a question. Everything stays on the phone.
+ */
+export class DocumentIndexer {
+  /** 1 document at a time: the next one waits for this. */
+  private lastIndex: Promise<unknown> = Promise.resolve();
+  /** 1 call to the model at a time: the engine refuses a 2nd one. */
+  private lastModelCall: Promise<unknown> = Promise.resolve();
+  private modelUsers = 0;
+
+  constructor(private readonly deps: DocumentIndexerDeps) {}
+
+  /**
+   * Copies a picked file into the app and indexes it. A document that can't be
+   * indexed is not kept, and the error says why. Null when it was deleted
+   * before it was ready. `onCreated` gets it as soon as it is in the list.
+   */
+  async importDocument(
+    file: PickedDocument,
+    model: SearchModel,
+    onProgress?: IndexProgress,
+    onCreated?: (document: StoredDocument) => void,
+  ): Promise<StoredDocument | null> {
+    const id = uuidv4();
+    // The type of a file with an extension comes from that, and a content URI
+    // has none.
+    const [extension = ''] = /\.[a-z0-9]{1,10}$/i.exec(file.name) ?? [];
+    // The row goes first: a copy that is cut short then belongs to a document
+    // that can be deleted, and does not fill the phone unseen.
+    const document = await this.deps.repository.createDocument({
+      id,
+      title: file.name.slice(0, file.name.length - extension.length),
+      filename: file.name,
+      mimeType: file.mimeType,
+      filePath: `${DOCUMENTS_FOLDER}/${id}${extension.toLowerCase()}`,
+    });
+    const path = documentPath(document);
+    let ready = false;
+    try {
+      onCreated?.(document);
+      await RNFS.mkdir(`${RNFS.DocumentDirectoryPath}/${DOCUMENTS_FOLDER}`);
+      // It gets its name when it is complete, so nothing indexes half a file.
+      await RNFS.copyFile(file.uri, `${path}${PART}`);
+      await RNFS.moveFile(`${path}${PART}`, path);
+      ready = await this.indexDocument(id, model, onProgress);
+    } catch (error) {
+      // Without a row the user deleted it in the meantime: no error then.
+      if (await this.deps.repository.deleteDocument(id)) {
+        throw error;
+      }
+    } finally {
+      if (!ready) {
+        await this.deleteFiles(document);
+      }
+    }
+    return this.deps.repository.getDocument(id);
+  }
+
+  /**
+   * Prepares the text of an imported document for the search with this model,
+   * if that is still to do. False when the document was deleted.
+   */
+  indexDocument(
+    id: string,
+    model: SearchModel,
+    onProgress?: IndexProgress,
+  ): Promise<boolean> {
+    const turn = this.lastIndex.then(
+      async () =>
+        // A job before this one can have done it.
+        isReady(await this.deps.repository.getDocument(id), model) ||
+        this.withModel(model, () => this.buildIndex(id, model, onProgress)),
+    );
+    this.lastIndex = turn.catch(() => {});
+    return turn;
+  }
+
+  /** Deletes a document with everything that was made from it. */
+  async deleteDocument(id: string): Promise<void> {
+    // The rows go first: a document without its files would look ready, files
+    // without a document are never read. A running index sees that it is gone.
+    const document = await this.deps.repository.deleteDocument(id);
+    if (document) {
+      await this.deleteFiles(document);
+    }
+  }
+
+  /** The parts of these documents that answer a question, best first. */
+  findChunks(
+    question: string,
+    docIds: readonly string[],
+    model: SearchModel,
+    onProgress?: IndexProgress,
+  ): Promise<DocumentMatches> {
+    return this.withModel(model, async () => {
+      const {repository, vectorIndex, embedder} = this.deps;
+      const usable = new Set<string>();
+      const prepare = async (id: string) => {
+        const document = await repository.getDocument(id);
+        const ready =
+          document &&
+          (isReady(document, model) ||
+            (await this.indexDocument(id, model, onProgress).catch(error => {
+              console.warn(`Document ${id} can't be searched:`, error);
+              return false;
+            })));
+        return ready ? usable.add(id) : usable.delete(id);
+      };
+      for (const id of docIds) {
+        await prepare(id);
+      }
+
+      let queryVector: number[] = [];
+      const search = () =>
+        retrieveChunks(question, [...usable], {
+          embedQuery: async text => {
+            queryVector = Array.from(
+              await this.callModel(model, () => embedder.embedQuery(text)),
+            );
+            return queryVector;
+          },
+          search: (ids, vector, topK) => vectorIndex.search(ids, vector, topK),
+          readChunks: keys => repository.readChunks(keys),
+        });
+
+      const chunks = await search().catch(async error => {
+        if (!isBrokenIndex(error)) {
+          throw error;
+        }
+        // The error does not say which document it is about, so ask for each.
+        for (const id of [...usable]) {
+          await vectorIndex.search([id], queryVector, 1).catch(async reason => {
+            if (!isBrokenIndex(reason)) {
+              throw reason;
+            }
+            await repository.setStatus(id, 'failed');
+            await prepare(id);
+          });
+        }
+        return search();
+      });
+      return {chunks, skipped: docIds.filter(id => !usable.has(id))};
+    });
+  }
+
+  private async deleteFiles(document: StoredDocument): Promise<void> {
+    const path = documentPath(document);
+    const results = await Promise.allSettled([
+      this.deps.vectorIndex.deleteIndex(document.id),
+      ...[path, `${path}${PART}`].map(async file => {
+        if (await RNFS.exists(file)) {
+          await RNFS.unlink(file);
+        }
+      }),
+    ]);
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        console.warn('A file of a document was not deleted:', result.reason);
+      }
+    }
+  }
+
+  private async buildIndex(
+    id: string,
+    model: SearchModel,
+    onProgress?: IndexProgress,
+  ): Promise<boolean> {
+    const {repository, vectorIndex, embedder} = this.deps;
+    const document = await repository.getDocument(id);
+    // Until the end this status keeps a new vector file from being read with
+    // the old chunks, also when the app is closed in between.
+    if (!document || !(await repository.setStatus(id, 'indexing'))) {
+      return false;
+    }
+    try {
+      const {parts, pageCount, notice} = await this.readParts(document);
+      const total = parts.reduce((sum, {text}) => sum + text.length, 0);
+      const chunks: DocChunk[] = [];
+      const vectors: number[] = [];
+      let before = 0;
+      for (const part of parts) {
+        const waiting = chunkPart(id, part);
+        for (let next = waiting.shift(); next; next = waiting.shift()) {
+          const chunk = next;
+          const vector = await this.callModel(model, () =>
+            embedder.embedPassage(chunk.text),
+          );
+          if (!(await repository.getDocument(id))) {
+            return false;
+          }
+          if (vector) {
+            chunks.push(chunk);
+            vectors.push(...vector);
+            onProgress?.((before + chunk.charEnd - part.charStart) / total);
+          } else if (chunk.tokenCount > 1) {
+            // Too long for the model. A single token always fits: it has 8
+            // characters at most.
+            waiting.unshift(...splitChunk(chunk));
+          }
+        }
+        before += part.text.length;
+      }
+      if (chunks.length === 0) {
+        throw new EmptyDocumentError(notice);
+      }
+      await vectorIndex.writeIndex(id, vectors.length / chunks.length, vectors);
+      const saved = await repository.saveIndex(id, {
+        pageCount,
+        embeddingModelId: model.candidateId,
+        chunks,
+      });
+      if (!saved) {
+        // Deleted while its vectors were written.
+        await vectorIndex.deleteIndex(id);
+      }
+      return saved;
+    } catch (error) {
+      if (await repository.setStatus(id, 'failed')) {
+        throw error;
+      }
+      // Deleted in the meantime, so its file was gone.
+      return false;
+    }
+  }
+
+  /**
+   * The pages of a document. Without its file, for example after a restored
+   * backup, the text that was saved from them.
+   */
+  private async readParts(
+    document: StoredDocument,
+  ): Promise<{parts: PagePart[]; pageCount: number; notice?: string}> {
+    const {repository, readText} = this.deps;
+    const path = documentPath(document);
+    try {
+      const {pages, notice} = await readText(path, document.mimeType);
+      return {
+        parts: pages.map(page => ({...page, charStart: 0})),
+        pageCount: pages.length,
+        notice,
+      };
+    } catch (error) {
+      const parts = await repository.readAllChunks(document.id);
+      if (parts.length === 0 || (await RNFS.exists(path))) {
+        throw error;
+      }
+      return {parts, pageCount: document.pageCount};
+    }
+  }
+
+  /** Loads the model for its 1st user and frees its memory after the last one. */
+  private async withModel<T>(
+    model: SearchModel,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const {embedder} = this.deps;
+    await this.inTurn(async () => {
+      await embedder.load(model);
+      this.modelUsers += 1;
+    });
+    try {
+      return await work();
+    } finally {
+      await this.inTurn(async () => {
+        this.modelUsers -= 1;
+        if (this.modelUsers === 0) {
+          await embedder.release();
+        }
+      });
+    }
+  }
+
+  private callModel<T>(model: SearchModel, call: () => Promise<T>): Promise<T> {
+    return this.inTurn(() => {
+      // Another model gives vectors of the same length but another meaning.
+      if (this.deps.embedder.activeCandidate?.id !== model.candidateId) {
+        throw new Error(`The search model ${model.candidateId} is not loaded`);
+      }
+      return call();
+    });
+  }
+
+  private inTurn<T>(task: () => Promise<T>): Promise<T> {
+    const turn = this.lastModelCall.then(task);
+    this.lastModelCall = turn.catch(() => {});
+    return turn;
+  }
+}

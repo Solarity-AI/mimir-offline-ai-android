@@ -73,6 +73,7 @@ With thinking on, reasoning counts against `max_tokens` and is returned in `reas
 These are rejected with `400` instead of being silently ignored:
 
 - `tools`, or a `tool_choice` other than `none`
+- the legacy `functions`, or a `function_call` other than `none`
 - image, audio or any other non-text content parts
 - `n` other than 1
 - `logprobs: true`

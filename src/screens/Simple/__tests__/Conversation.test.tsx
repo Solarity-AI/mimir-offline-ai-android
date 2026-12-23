@@ -1,9 +1,11 @@
 import React from 'react';
-import {FlatList, ScrollView, StyleSheet} from 'react-native';
+import {Alert, FlatList, Linking, ScrollView, StyleSheet} from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
 
 import {act, fireEvent, render} from '../../../../jest/test-utils';
 import {EMPTY_REPLY} from '../../../services/templates';
 import {assistant, user} from '../../../utils/chat';
+import {ANSWER_REPORT_URL} from '../../../utils/answerReport';
 import type {MessageType} from '../../../utils/types';
 import {Conversation} from '../Conversation';
 
@@ -77,9 +79,16 @@ const prompt: MessageType.Text = {
 };
 
 it.each([false, true])(
-  'keeps the reading offset across 50 streamed chunks (manually scrolled: %s)',
+  'keeps the reading offset on send and across 51 streamed chunks (manually scrolled: %s)',
   manual => {
-    const view = render(<Conversation messages={[prompt]} generating />);
+    const history = [
+      {
+        ...turn,
+        id: 'earlier',
+        steps: [{content: 'Earlier message. '.repeat(80)}],
+      },
+    ];
+    const view = render(<Conversation messages={history} generating={false} />);
     const list = () => view.UNSAFE_getByType(FlatList);
     const native = () =>
       view.UNSAFE_getByType(ScrollView).instance as React.ComponentRef<
@@ -117,12 +126,12 @@ it.each([false, true])(
           },
         ],
       };
-      view.rerender(<Conversation messages={[stream, prompt]} generating />);
+      view.rerender(
+        <Conversation messages={[stream, prompt, ...history]} generating />,
+      );
       layout();
     };
     layout();
-    height += 26;
-    renderChunk(1);
     if (manual) {
       act(() =>
         list().props.onScrollBeginDrag?.({
@@ -144,42 +153,33 @@ it.each([false, true])(
     const first = readingOffset();
     const calls = () =>
       scrollTo.mock.calls.length + scrollToEnd.mock.calls.length;
-    const initialCalls = calls();
-    expect(initialCalls).toBe(1);
+    view.rerender(<Conversation messages={[prompt, ...history]} generating />);
+    height += 50;
+    layout();
+    expect(readingOffset()).toBe(first);
+    height += 26;
+    renderChunk(1);
+    expect(readingOffset()).toBe(first);
+    expect(calls()).toBe(0);
     fireEvent.press(view.getByText('Thinking'));
     for (let chunk = 2; chunk <= 51; chunk++) {
       height += 26;
       renderChunk(chunk);
       // With a bottom origin an unchanged numeric offset still moves the text.
       expect(readingOffset()).toBe(first);
-      expect(calls()).toBe(initialCalls);
+      expect(calls()).toBe(0);
       expect(list().props.maintainVisibleContentPosition).toBeUndefined();
     }
     expect(view.getByText('Thinking line. '.repeat(51).trim())).toBeTruthy();
     expect(list().props.data.map((m: MessageType.Any) => m.id)).toEqual([
+      'earlier',
       'question',
       'turn',
     ]);
   },
 );
 
-it('cancels initial reply placement when the reader drags before its layout', () => {
-  const view = render(<Conversation messages={[prompt]} generating />);
-  const list = () => view.UNSAFE_getByType(FlatList);
-  const native = view.UNSAFE_getByType(ScrollView)
-    .instance as React.ComponentRef<typeof ScrollView>;
-  const end = jest.spyOn(native, 'scrollToEnd').mockClear();
-  const scroll = jest.spyOn(native, 'scrollTo').mockClear();
-  act(() =>
-    list().props.onScrollBeginDrag({nativeEvent: {contentOffset: {y: 32}}}),
-  );
-  view.rerender(<Conversation messages={[turn, prompt]} generating />);
-  act(() => list().props.onContentSizeChange(360, 1000));
-  expect(end).not.toHaveBeenCalled();
-  expect(scroll).not.toHaveBeenCalled();
-});
-
-it('opens a 200-turn history at its latest row and keeps the list chronological', () => {
+it('opens a 200-turn history without seeking and keeps the list chronological', () => {
   const rows = Array.from({length: 200}, (_, i) => [
     {...prompt, id: 'user-' + i},
     {...turn, id: 'reply-' + i},
@@ -188,7 +188,8 @@ it('opens a 200-turn history at its latest row and keeps the list chronological'
     .reverse();
   const view = render(<Conversation messages={rows} generating={false} />);
   const list = view.UNSAFE_getByType(FlatList);
-  expect(list.props.initialScrollIndex).toBe(399);
+  expect(list.props.scrollsChildToFocus).toBe(false);
+  expect(list.props.initialScrollIndex).toBeUndefined();
   expect(list.props.data[399].id).toBe('reply-199');
   expect(rows[0].id).toBe('reply-199');
   expect(
@@ -197,7 +198,7 @@ it('opens a 200-turn history at its latest row and keeps the list chronological'
   view.rerender(
     <Conversation messages={[{...prompt, id: 'next'}, ...rows]} generating />,
   );
-  expect(list.props.initialScrollIndex).toBe(399);
+  expect(list.props.initialScrollIndex).toBeUndefined();
 });
 
 it('mounts both rows without a virtual spacer when opening a short stream', () => {
@@ -205,4 +206,162 @@ it('mounts both rows without a virtual spacer when opening a short stream', () =
   const list = view.UNSAFE_getByType(FlatList);
   expect(list.props.initialScrollIndex).toBeUndefined();
   expect(list.props.data[0].id).toBe(prompt.id);
+});
+
+it('sizes a compact list to its messages and holds the 1st line while a reply streams', () => {
+  const list = (view: ReturnType<typeof render>) =>
+    view.UNSAFE_getByType(FlatList).props;
+  const plain = render(<Conversation messages={[prompt]} generating />);
+  expect(StyleSheet.flatten(list(plain).style)?.flexGrow).toBeUndefined();
+  expect(
+    StyleSheet.flatten(list(plain).contentContainerStyle).paddingTop,
+  ).toBeUndefined();
+  plain.unmount();
+
+  const view = render(
+    <Conversation messages={[prompt]} generating compactHeight />,
+  );
+  const native = view.UNSAFE_getByType(ScrollView)
+    .instance as React.ComponentRef<typeof ScrollView>;
+  const scrollTo = jest.spyOn(native, 'scrollTo');
+  const scrollToEnd = jest.spyOn(native, 'scrollToEnd');
+  // A list that shrinks still scrolls once the messages fill the screen.
+  expect(StyleSheet.flatten(list(view).style)).toMatchObject({
+    flexGrow: 0,
+    flexShrink: 1,
+  });
+  const top = StyleSheet.flatten(list(view).contentContainerStyle).paddingTop;
+  expect(top).toBeGreaterThan(12);
+  for (let chunk = 1; chunk <= 51; chunk++) {
+    const stream = {
+      ...turn,
+      steps: [{content: 'Answer line. '.repeat(chunk), partial: true}],
+    };
+    view.rerender(
+      <Conversation messages={[stream, prompt]} generating compactHeight />,
+    );
+    act(() => list(view).onContentSizeChange?.(760, 100 + 26 * chunk));
+    expect(
+      StyleSheet.flatten(list(view).contentContainerStyle).paddingTop,
+    ).toBe(top);
+  }
+  expect(scrollTo).not.toHaveBeenCalled();
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+describe('Report this answer', () => {
+  const press = (button: string) => {
+    const buttons = (Alert.alert as jest.Mock).mock.calls.at(-1)[2];
+    act(() => {
+      buttons.find((b: {text: string}) => b.text === button).onPress();
+    });
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    (Clipboard.setString as jest.Mock).mockClear();
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('copies the answer and opens the form only after confirmation', () => {
+    const view = render(<Conversation messages={[turn]} generating={false} />);
+    fireEvent.press(view.getByRole('button', {name: 'Report this answer'}));
+    expect(Clipboard.setString).not.toHaveBeenCalled();
+    expect(Linking.openURL).not.toHaveBeenCalled();
+    press('Copy and open form');
+    const copied = (Clipboard.setString as jest.Mock).mock.calls[0][0];
+    expect(copied).toContain('Paris.');
+    // Reasoning is not part of the reported answer.
+    expect(copied).not.toContain('Choose the capital.');
+    // Nothing from the conversation may travel in the address.
+    expect(Linking.openURL).toHaveBeenCalledWith(ANSWER_REPORT_URL);
+  });
+
+  it('says the answer is copied when the form cannot open', async () => {
+    (Linking.openURL as jest.Mock).mockRejectedValue(new Error('no browser'));
+    const view = render(<Conversation messages={[turn]} generating={false} />);
+    fireEvent.press(view.getByTestId('report-answer'));
+    press('Copy and open form');
+    await act(async () => {});
+    expect(Alert.alert).toHaveBeenLastCalledWith(
+      'Report this answer',
+      expect.stringContaining('The answer is copied'),
+    );
+  });
+
+  it('covers saved text replies, and skips prompts, notices, streams and empty replies', () => {
+    const saved: MessageType.Text = {
+      id: 'legacy',
+      author: assistant,
+      type: 'text',
+      text: 'Paris.',
+    };
+    const view = render(<Conversation messages={[saved]} generating={false} />);
+    expect(view.getByTestId('report-answer')).toBeTruthy();
+    for (const [message, generating] of [
+      [{...prompt}, false],
+      [{...saved, metadata: {system: true}}, false],
+      [{...turn, steps: [{content: 'Par', partial: true}]}, true],
+      [{...turn, steps: [{reasoningContent: 'Hm.'}]}, false],
+    ] as [MessageType.Any, boolean][]) {
+      view.rerender(
+        <Conversation messages={[message]} generating={generating} />,
+      );
+      expect(view.queryByTestId('report-answer')).toBeNull();
+    }
+  });
+});
+
+describe('sources of an answer about documents', () => {
+  const source = (index: number, page: number) => ({
+    index,
+    docId: 'bike',
+    title: 'Handbook',
+    page,
+    charStart: 5,
+    charEnd: 25,
+  });
+  const answer = (content: string, metadata = {}) => ({
+    ...turn,
+    steps: [{content}],
+    metadata: {sources: [source(1, 4), source(2, 7)], ...metadata},
+  });
+
+  it('opens the page that the answer names', () => {
+    const onOpenSource = jest.fn();
+    const view = render(
+      <Conversation
+        messages={[answer('230 kg [2]. See also [9].')]}
+        generating={false}
+        onOpenSource={onOpenSource}
+      />,
+    );
+    expect(view.getByText('[2] Handbook · page 7')).toBeTruthy();
+    expect(view.queryByTestId('answer-source-1')).toBeNull();
+    fireEvent.press(
+      view.getByRole('button', {name: 'Open source 2: Handbook, page 7'}),
+    );
+    expect(onOpenSource).toHaveBeenCalledWith(source(2, 7));
+  });
+
+  it('says when the answer names none, and when a document was left out', () => {
+    const view = render(
+      <Conversation
+        messages={[answer('230 kg.', {skippedDocuments: 1})]}
+        generating={false}
+      />,
+    );
+    expect(view.getByText(/^This answer names no source/)).toBeTruthy();
+    expect(view.getByText(/^1 document could not be searched/)).toBeTruthy();
+  });
+
+  it('shows nothing while the answer streams, or without documents', () => {
+    const view = render(
+      <Conversation messages={[answer('230 kg [1]')]} generating />,
+    );
+    expect(view.queryByTestId('answer-sources')).toBeNull();
+    view.rerender(<Conversation messages={[turn]} generating={false} />);
+    expect(view.queryByTestId('answer-sources')).toBeNull();
+  });
 });

@@ -104,4 +104,56 @@ describe('UsageStats Component', () => {
 
     expect(queryByTestId('memory-usage-tooltip')).toBeNull();
   });
+
+  it('keeps units and a finite percentage when memory values are edge cases', async () => {
+    (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValue(0);
+    (DeviceInfo.getUsedMemory as jest.Mock).mockResolvedValue(0.5);
+
+    const {getByText, getByTestId} = render(
+      <UsageStats width={100} height={50} />,
+    );
+
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+
+    const touchable = getByTestId('memory-usage-touchable') as any;
+    touchable._nativeTag = 'mock-tag';
+    touchable.measure = mockMeasure;
+
+    fireEvent.press(touchable, {
+      target: touchable,
+      nativeEvent: {pageX: 10, pageY: 20},
+    });
+
+    expect(getByText('Used: 0.5 Bytes')).toBeTruthy();
+    expect(getByText('Total: 0 Bytes')).toBeTruthy();
+    expect(getByText('Usage: 0.0%')).toBeTruthy();
+  });
+
+  it('clamps byte units when the value is at least 1e12', async () => {
+    (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValue(8e12);
+    (DeviceInfo.getUsedMemory as jest.Mock).mockResolvedValue(1e12);
+
+    const {getByText, getByTestId} = render(
+      <UsageStats width={100} height={50} />,
+    );
+
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+
+    const touchable = getByTestId('memory-usage-touchable') as any;
+    touchable._nativeTag = 'mock-tag';
+    touchable.measure = mockMeasure;
+
+    fireEvent.press(touchable, {
+      target: touchable,
+      nativeEvent: {pageX: 10, pageY: 20},
+    });
+
+    expect(getByText('Used: 1000 GB')).toBeTruthy();
+    expect(getByText('Total: 8000 GB')).toBeTruthy();
+    expect(getByText('Usage: 12.5%')).toBeTruthy();
+  });
 });

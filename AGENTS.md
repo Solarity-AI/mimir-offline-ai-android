@@ -26,9 +26,15 @@ These rules are for people and AI agents who pick up issues here.
 
 - A bug fix comes with a regression test that fails before the fix.
 
+- The `Fix proof` check runs the tests you add or change on the old and the new code. It refuses the pull request when all of them pass on the old code too, or when a bug fix has no test. Try it first: `node scripts/ci/fix-proof.js --base origin/main`.
+
+- If no test can show the change, or only a Kotlin test does (the check runs no Kotlin tests), say why in the pull request text: `No regression test: <reason>`.
+
 - Never claim a check you didn't run.
 
 - Data pages: a page whose list or table can grow past about 20 items ships with every data operation that fits its data: search, filters, sorting, grouping, paging or "show more", a count ("12 of 340"), bulk actions and filter state kept in the address; check this whenever such a page is built or changed.
+
+- Every new model goes into 1 of the 6 cards on the Models page (Uncensored or Censored × Small, Medium or Large); no model row appears outside them. `src/screens/Simple/__tests__/sizeCards.test.tsx` enforces it.
 
 ## New services the fork allows
 
@@ -46,6 +52,8 @@ The fork plan adds these modules; new code for them goes in their own folders:
 - An issue labeled `needs-device: s25` merges only with a Galaxy S25 gate report attached to the pull request (from `scripts/s25/run-gates.sh` or the `device-gates` workflow).
 
 - Without a paired phone, say "device gate not run" in the pull request; the gate is then recorded on the MVP device-gate issue.
+
+- An issue labeled `needs-device: test` runs only on the 3 test devices (Pixel 10, Galaxy A15, Samsung tablet SM-X940), never on a personal phone; `scripts/s25/devices.ts` holds the list. Without a reachable test device, write "device gate not run" on the issue and stop.
 
 ## Public repository rules
 

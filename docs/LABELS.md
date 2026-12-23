@@ -1,6 +1,6 @@
 # Labels
 
-Every issue gets 1 difficulty label, 1 or more area labels and, when it applies, the device label.
+Every issue gets 1 difficulty label, 1 or more area labels and, when it applies, a device label.
 
 ## Difficulty
 
@@ -29,6 +29,7 @@ Every issue gets 1 difficulty label, 1 or more area labels and, when it applies,
 | Label | Meaning |
 |---|---|
 | `needs-device: s25` | Must pass on the Galaxy S25 device runner before merge |
+| `needs-device: test` | Must run on a test device before merge: Pixel 10, Galaxy A15 or Samsung tablet SM-X940 |
 | `ai-ready` | The spec is complete and its dependencies are closed: an agent can pick it |
 
 ## Milestones

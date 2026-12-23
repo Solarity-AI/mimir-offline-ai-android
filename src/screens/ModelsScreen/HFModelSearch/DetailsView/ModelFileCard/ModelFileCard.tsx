@@ -24,6 +24,7 @@ import {
   isVisionRepo,
   evaluatePreDownloadFit,
   getModelFileTotalSize,
+  isModelFileSizeComplete,
   PreDownloadFitAssessment,
 } from '../../../../../utils';
 import {
@@ -180,6 +181,11 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
       convertedModel,
       projectionModelForCheck,
     );
+    // A split with a part of unknown size: `convertedModel.size` is only the
+    // known parts, and parts can differ in size. So when the check above finds
+    // nothing, that says nothing about the whole model.
+    const hasUnknownSize =
+      isModelInfoReady && !isModelFileSizeComplete(modelFile);
 
     const warnings = [
       willNotFit && {
@@ -215,6 +221,14 @@ export const ModelFileCard: FC<ModelFileCardProps> = observer(
           icon: 'memory',
           message: l10n.models.modelFile.warnings.memory.message,
           shortMessage: shortMemoryWarning,
+        },
+      !willNotFit &&
+        !shortMemoryWarning &&
+        hasUnknownSize && {
+          type: 'memory',
+          icon: 'memory',
+          message: l10n.models.modelFile.warnings.unknownSize.message,
+          shortMessage: l10n.models.modelFile.warnings.unknownSize.shortMessage,
         },
       multimodalWarning && {
         type: 'multimodal',

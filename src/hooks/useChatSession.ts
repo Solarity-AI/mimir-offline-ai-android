@@ -57,6 +57,7 @@ import {
 import {acquireKeepAwake} from '../utils/keepAwake';
 import {vtrace} from '../utils/voiceTrace';
 import {LLAMARN_ERROR_PATTERNS} from '../utils/llamaRnErrors';
+import {withMakerSampling} from '../utils/makerSampling';
 import {
   toApiCompletionParams,
   ApiCompletionParams,
@@ -226,6 +227,7 @@ const prepareCompletion = async ({
   spoken,
   localSettings,
   compaction,
+  turn,
 }: {
   imageUris: string[];
   message: MessageType.PartialText;
@@ -239,6 +241,8 @@ const prepareCompletion = async ({
   spoken: boolean;
   localSettings?: CompletionParams;
   compaction?: ContextCompactionDeps;
+  /** The chat the answer belongs to, when that can be another one by now. */
+  turn?: {sessionId: string; metadata: Record<string, unknown>};
 }) => {
   const sessionCompletionSettings =
     localSettings ?? (await chatSessionStore.getCurrentCompletionSettings());
@@ -343,7 +347,7 @@ const prepareCompletion = async ({
   seedReadUrlAllowlist(messages, localSettings ? [] : currentMessages);
 
   const completionParamsWithAppProps = {
-    ...sessionCompletionSettings,
+    ...withMakerSampling(sessionCompletionSettings, model),
     // A spoken reply must start talking at once, not after a reasoning pass.
     ...(spoken ? {enable_thinking: false, reasoning: {enabled: false}} : {}),
     messages,
@@ -432,15 +436,20 @@ const prepareCompletion = async ({
       // partial content.
       multimodal: hasImages,
       ...(spoken ? {spoken: true} : {}),
+      ...turn?.metadata,
     },
   };
 
-  await chatSessionStore.addMessageToCurrentSession(emptyTurn);
+  if (turn) {
+    await chatSessionStore.addMessageToSession(turn.sessionId, emptyTurn);
+  } else {
+    await chatSessionStore.addMessageToCurrentSession(emptyTurn);
+  }
 
   const messageInfo = {
     createdAt,
     id: emptyTurn.id, // set by addMessageToCurrentSession
-    sessionId: chatSessionStore.activeSessionId!,
+    sessionId: turn?.sessionId ?? chatSessionStore.activeSessionId!,
   };
 
   const contextSize = modelStore.activeModelCaps.effectiveContextLength;
@@ -847,6 +856,24 @@ export type UndoneSend = {
   sessionId: string;
 };
 
+/** What the model gets for a question, or why there is no answer to it. */
+export type PreparedPrompt =
+  | {text: string; metadata: Record<string, unknown>}
+  | {notice: string};
+
+/** Resolves to undefined as soon as the signal aborts. */
+const unlessAborted = <T>(work: Promise<T>, signal: AbortSignal) =>
+  new Promise<T | undefined>((resolve, reject) => {
+    const stop = () => resolve(undefined);
+    if (signal.aborted) {
+      stop();
+    }
+    signal.addEventListener('abort', stop);
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', stop));
+  });
+
 export type SendOptions = {
   /** Never restore a Pal, tool, remote engine or speech in local chat. */
   localChatOnly?: boolean;
@@ -855,6 +882,14 @@ export type SendOptions = {
   spoken?: boolean;
   /** Receives the assistant turn's id as soon as its row exists. */
   onTurnCreated?: (turnId: string) => void;
+  /**
+   * Local chat only: makes the text for the model from the question, which the
+   * chat shows and keeps as it is. The metadata goes to the answer.
+   */
+  preparePrompt?: (room: {
+    maxTokens: number;
+    countTokens: (text: string) => Promise<number>;
+  }) => Promise<PreparedPrompt>;
 };
 
 export const useChatSession = (
@@ -1061,6 +1096,40 @@ export const useChatSession = (
         ? palStore.pals.find(p => p.id === activeSession.activePalId)
         : null;
 
+    let modelMessage = message;
+    let turn:
+      | {sessionId: string; metadata: Record<string, unknown>}
+      | undefined;
+    if (localChatOnly && opts.preparePrompt && activeSession) {
+      const sessionId = activeSession.id;
+      const prepared = await unlessAborted(
+        opts.preparePrompt({
+          // The other half is for the system prompt, the chat and the answer.
+          maxTokens: Math.floor(localWindow() / 2),
+          countTokens: tokenCounterFor(modelStore.context).countText,
+        }),
+        lease.signal,
+      );
+      // The user can stop, open another chat or delete this one meanwhile.
+      if (
+        !prepared ||
+        lease.signal.aborted ||
+        !chatSessionStore.sessions.some(s => s.id === sessionId)
+      ) {
+        return;
+      }
+      if ('notice' in prepared) {
+        await chatSessionStore.addMessageToSession(
+          sessionId,
+          systemRow(prepared.notice),
+        );
+        AccessibilityInfo.announceForAccessibility(prepared.notice);
+        return;
+      }
+      modelMessage = {...message, text: prepared.text};
+      turn = {sessionId, metadata: prepared.metadata};
+    }
+
     const systemMessages = resolveSystemMessages({
       pal,
       model: modelStore.activeModel,
@@ -1081,7 +1150,8 @@ export const useChatSession = (
           }
         : undefined,
       imageUris: imageUris || [],
-      message,
+      message: modelMessage,
+      turn,
       systemMessages,
       contextId,
       assistant,
@@ -1497,6 +1567,13 @@ export const useChatSession = (
         );
       }
 
+      // The user can have another chat open by now.
+      const addNotice = (text: string) =>
+        chatSessionStore.addMessageToSession(
+          messageInfo.sessionId,
+          systemRow(text),
+        );
+
       if (turnAbsorbedError) {
         // Footer already surfaces interrupted / truncationLikely; nothing
         // more to add to chat.
@@ -1520,19 +1597,16 @@ export const useChatSession = (
           error.serverMessage,
           l10n,
         );
-        await chatSessionStore.addMessageToSession(
-          messageInfo.sessionId,
-          systemRow(text),
-        );
+        await addNotice(text);
         AccessibilityInfo.announceForAccessibility(text);
       } else if (errorMessage.includes('network')) {
-        await addSystemMessage(l10n.common.networkError);
+        await addNotice(l10n.common.networkError);
       } else if (isToolArgsParseError) {
         // No turn content to attach the hint to — fall back to a
         // friendly system message instead of the raw native error dump.
-        await addSystemMessage(l10n.chat.toolCallTruncated);
+        await addNotice(l10n.chat.toolCallTruncated);
       } else if (isSpeculativeInitError) {
-        await addSystemMessage(l10n.chat.speculativeInitFailed);
+        await addNotice(l10n.chat.speculativeInitFailed);
       } else if (isContextFullError) {
         // No turn to attach to; surface the banner via a store snapshot
         // rather than dumping the raw "Context is full" native error.
@@ -1542,7 +1616,7 @@ export const useChatSession = (
           isRemote: modelStore.activeModel?.origin === ModelOrigin.REMOTE,
         });
       } else {
-        await addSystemMessage(`${l10n.chat.completionFailed}${errorMessage}`);
+        await addNotice(`${l10n.chat.completionFailed}${errorMessage}`);
       }
     }
     return undone;

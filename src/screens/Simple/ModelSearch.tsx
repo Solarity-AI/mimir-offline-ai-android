@@ -8,10 +8,12 @@ import {
   View,
 } from 'react-native';
 import {observer} from 'mobx-react';
+import {t} from '../../locales';
 import {hfStore} from '../../store';
 import {hfRequestUrl, hfTokenFor, urls} from '../../config';
 import {
   L10nContext,
+  getLLMFiles,
   hfUserAgent,
   probeRemoteGGUFClassification,
 } from '../../utils';
@@ -19,22 +21,48 @@ import type {HuggingFaceModel, ModelFile} from '../../utils/types';
 import {Action, styles} from './Layout';
 import {IconAction} from './Controls';
 import {useSimpleColors} from './theme';
+import {hasUncensoredMarker} from './library';
 
-async function inspect(model: HuggingFaceModel, file: ModelFile) {
-  if (file.ggufRole) {
-    return file;
-  }
-  const url = hfRequestUrl(
-    file.url || urls.modelDownloadFile(model.id, file.rfilename),
-  );
+function requestHeaders(url: string) {
   const token = hfTokenFor(
     url,
     hfStore.shouldUseToken ? hfStore.hfToken : null,
   );
   const headers: Record<string, string> = {'User-Agent': hfUserAgent()};
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+async function readCardMarker(model: HuggingFaceModel) {
+  if (hasUncensoredMarker([], model)) return true;
+  const url = hfRequestUrl(urls.modelDownloadFile(model.id, 'README.md'));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(url, {
+      headers: {...requestHeaders(url), Range: 'bytes=0-65535'},
+      signal: controller.signal,
+    });
+    const bytes = Number(response.headers.get('Content-Length'));
+    if (
+      !response.ok ||
+      (response.status !== 206 && !(bytes > 0 && bytes <= 65536))
+    )
+      return false;
+    return hasUncensoredMarker([(await response.text()).slice(0, 65536)]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function inspect(model: HuggingFaceModel, file: ModelFile) {
+  if (file.ggufRole) return file;
+  const url = hfRequestUrl(
+    file.url || urls.modelDownloadFile(model.id, file.rfilename),
+  );
+  const headers = requestHeaders(url);
   const probe = await probeRemoteGGUFClassification(url, {
     filename: file.rfilename,
     headers,
@@ -49,24 +77,24 @@ async function inspect(model: HuggingFaceModel, file: ModelFile) {
 }
 
 type SearchProps = {
-  renderFiles: (repo: HuggingFaceModel) => React.ReactNode;
+  repo?: HuggingFaceModel;
+  onSelectRepo: (repo?: HuggingFaceModel) => void;
   onQueryChange: (text: string) => void;
   count: string;
 };
 
 export const ModelSearch = observer((props: SearchProps) => {
-  const {renderFiles, onQueryChange, count} = props;
+  const {repo, onSelectRepo, onQueryChange, count} = props;
   const copy = React.useContext(L10nContext).models.library;
   const c = useSimpleColors();
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [loading, setLoading] = useState(false);
-  const [repo, setRepo] = useState<HuggingFaceModel>();
   const search = async () => {
     if (!query.trim() || loading || hfStore.isLoading) {
       return;
     }
-    setRepo(undefined);
+    onSelectRepo(undefined);
     setSubmitted(query.trim());
     hfStore.setSearchQuery(query.trim());
     await hfStore.fetchModels();
@@ -81,14 +109,20 @@ export const ModelSearch = observer((props: SearchProps) => {
         return;
       }
       // Apply the same header-first classification and bounded probes as the full catalog.
-      const siblings = await Promise.all(
-        model.siblings.map((file, i) => (i < 8 ? inspect(model, file) : file)),
-      );
-      setRepo({...model, siblings});
+      const [siblings, uncensoredModelCard] = await Promise.all([
+        Promise.all(
+          model.siblings.map((file, i) =>
+            i < 8 ? inspect(model, file) : file,
+          ),
+        ),
+        readCardMarker(model),
+      ]);
+      onSelectRepo({...model, siblings, uncensoredModelCard});
     } finally {
       setLoading(false);
     }
   };
+  const files = repo ? getLLMFiles(repo.siblings).length : 0;
   const busy = loading || hfStore.isLoading;
   return (
     <View style={local.group}>
@@ -108,7 +142,7 @@ export const ModelSearch = observer((props: SearchProps) => {
             setQuery(s);
             onQueryChange(s);
             setSubmitted('');
-            setRepo(undefined);
+            onSelectRepo(undefined);
           }}
         />
         <IconAction
@@ -119,6 +153,7 @@ export const ModelSearch = observer((props: SearchProps) => {
         />
       </View>
       <Text
+        testID="library-count"
         accessibilityLiveRegion="polite"
         style={[styles.meta, {color: c.muted}]}>
         {count}
@@ -132,14 +167,26 @@ export const ModelSearch = observer((props: SearchProps) => {
               Could not reach these models. Try the search again.
             </Text>
           ) : repo ? (
-            <>
+            <View
+              testID="selected-repo"
+              style={[
+                styles.panel,
+                local.selected,
+                {backgroundColor: c.surface, borderColor: c.accent},
+              ]}>
+              <Text
+                accessibilityRole="header"
+                style={[styles.body, local.selectedName, {color: c.text}]}>
+                {repo.id}
+              </Text>
+              <Text style={[styles.meta, {color: c.muted}]}>
+                {t(files === 1 ? copy.file : copy.files, {count: files})}
+              </Text>
               <Action
                 label="Back to results"
-                onPress={() => setRepo(undefined)}
+                onPress={() => onSelectRepo(undefined)}
               />
-              <Text style={[styles.meta, {color: c.muted}]}>{repo.id}</Text>
-              {renderFiles(repo)}
-            </>
+            </View>
           ) : (
             <>
               {!hfStore.models.length && (
@@ -170,11 +217,8 @@ export const ModelSearch = observer((props: SearchProps) => {
   );
 });
 const local = StyleSheet.create({
-  group: {
-    gap: 8,
-    width: '100%',
-    maxWidth: 760,
-    alignSelf: 'center',
-  },
+  group: {gap: 8, width: '100%'},
   search: {minHeight: 48, borderRadius: 12, paddingLeft: 16, paddingRight: 4},
+  selected: {borderWidth: 1.5},
+  selectedName: {fontWeight: '600'},
 });

@@ -52,7 +52,8 @@ export const SimpleHistory = observer(
 
     const navigate = (route: string) => {
       Keyboard.dismiss();
-      navigation.navigate(route);
+      // merge keeps the page's own parameters, such as the Models kind filter.
+      navigation.navigate(route, undefined, {merge: true});
       navigation.closeDrawer();
     };
     const open = async (session: SessionMetaData) => {
@@ -106,12 +107,14 @@ export const SimpleHistory = observer(
           <Text style={[styles.brandName, {color: c.text}]}>Mimir</Text>
           <View style={styles.buildInfo}>
             <Text
+              adjustsFontSizeToFit
               numberOfLines={1}
               style={[styles.buildText, {color: c.muted}]}>
               v{DeviceInfo.getVersion()}
             </Text>
             {updatedAt > 0 && (
               <Text
+                adjustsFontSizeToFit
                 numberOfLines={1}
                 style={[styles.buildText, {color: c.muted}]}>
                 installed {dayjs(updatedAt).format('YYYY-MM-DD HH:mm')}
@@ -140,6 +143,7 @@ export const SimpleHistory = observer(
           />
         </View>
         <FlatList
+          scrollsChildToFocus={false}
           data={sessions}
           keyExtractor={item => item.id}
           style={width >= 1440 ? styles.wideList : styles.list}
@@ -184,6 +188,7 @@ export const SimpleHistory = observer(
         <View style={[styles.links, {borderColor: c.raised}]}>
           {[
             {name: ROUTES.MODELS, icon: 'layers-outline'},
+            {name: ROUTES.DOCUMENTS, icon: 'file-document-outline'},
             {name: ROUTES.SETTINGS, icon: 'cog-outline'},
           ].map(link => (
             <Pressable

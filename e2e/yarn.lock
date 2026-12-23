@@ -4751,6 +4751,11 @@ onetime@^5.1.0:
   dependencies:
     mimic-fn "^2.1.0"
 
+openai@^7.82.0:
+  version "7.82.0"
+  resolved "https://registry.yarnpkg.com/openai/-/openai-7.82.0.tgz#3de2272277cdf158564e1e18d9d8c8af6512a74f"
+  integrity sha512-52uEk4JHJ7TVb9+JvnKzv4sTjfODAd+mCXlmsdckQBgPqdkDiTPzIjKU5XwnLRHF8iJmvsAxj5MQnB6Ii5yKQg==
+
 ora@5.4.1:
   version "5.4.1"
   resolved "https://registry.yarnpkg.com/ora/-/ora-5.4.1.tgz#1b2678426af4ac4a509008e5e4ac9e9959db9e18"

@@ -14,6 +14,7 @@ describe('on-device llama.rn embedder (#30)', () => {
     embedding: jest.Mock;
     release: jest.Mock;
   } => ({
+    tokenize: async text => ({tokens: text.split(' ').map((_, i) => i)}),
     embedding: jest.fn(async () => ({embedding: vector})),
     release: jest.fn(async () => undefined),
   });
@@ -87,16 +88,41 @@ describe('on-device llama.rn embedder (#30)', () => {
     expect(ctx.embedding).toHaveBeenCalledWith('query: battery life');
     expect(q[1]).toBeCloseTo(1, 5);
 
-    const [p1, p2] = await embedder.embedPassages(['chunk one', 'chunk two']);
+    const p = await embedder.embedPassage('chunk one');
     expect(ctx.embedding).toHaveBeenCalledWith('passage: chunk one');
-    expect(ctx.embedding).toHaveBeenCalledWith('passage: chunk two');
-    expect(p1).toBeInstanceOf(Float32Array);
-    expect(p2).toBeInstanceOf(Float32Array);
+    expect(p).toBeInstanceOf(Float32Array);
 
     await embedder.release();
     expect(ctx.release).toHaveBeenCalledTimes(1);
     expect(embedder.isLoaded).toBe(false);
     expect(embedder.residentBytes).toBe(0);
+  });
+
+  it('gives the engine no text that is too long for the model', async () => {
+    const ctx = makeMockContext([1, 0]);
+    const embedder = new LocalEmbedder({
+      initContext: async () => ctx,
+      checkMemory: async () => ({kind: 'unknown'}) as any,
+    });
+    await embedder.load({
+      modelPath: '/models/multilingual-e5-small-q8_0.gguf',
+      candidateId: 'multilingual-e5-small',
+    });
+    const words = (count: number) => Array(count).fill('word').join(' ');
+
+    // 512 places: the prefix has 1 token here, the start and the end 1 each,
+    // and the engine wants 1 place more.
+    expect(await embedder.embedPassage(words(508))).toBeInstanceOf(
+      Float32Array,
+    );
+    expect(await embedder.embedPassage(words(509))).toBeNull();
+    expect(ctx.embedding).toHaveBeenCalledTimes(1);
+
+    await embedder.embedQuery(words(5000));
+    const [question] = ctx.embedding.mock.calls[1];
+    expect(question).toMatch(/^query: word word/);
+    expect(question.split(' ').length).toBeLessThanOrEqual(509);
+    expect(question.split(' ').length).toBeGreaterThan(450);
   });
 
   it('blocks loading before calling initLlama when memory planner says wont_fit or tight', async () => {

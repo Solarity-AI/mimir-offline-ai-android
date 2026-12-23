@@ -1,10 +1,11 @@
 // Guards the product name Mimir (issue #49).
 //
-// The launcher shows the short name, stores and releases the full name, and
-// no user-visible string calls the app by the upstream name. The upstream
+// The launcher shows the short name, stores and release notes the full name,
+// and no user-visible string calls the app by the upstream name. The upstream
 // credit is the one string allowed to name PocketPal AI.
 const fs = require('fs');
 const path = require('path');
+const {buildNotes} = require('../release/nightly');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SHORT_NAME = 'Mimir';
@@ -54,12 +55,16 @@ describe('product name', () => {
     expect(e2e.description).not.toMatch(UPSTREAM_NAME);
   });
 
-  it('gives the store listing and releases the full name', () => {
+  it('gives the store listing and the release notes the full name', () => {
     expect(read('fastlane/metadata/android/en-US/title.txt').trim()).toBe(
       FULL_NAME,
     );
+    expect(buildNotes('v0.1.17', [])).toContain(`# ${FULL_NAME} v0.1.17`);
+  });
+
+  it('titles a release with its tag and the Dallas date (#306)', () => {
     expect(read('.github/workflows/release.yml')).toContain(
-      `--title "${FULL_NAME} $TAG"`,
+      '--title "$TAG · $(TZ=America/Chicago date +%F)"',
     );
   });
 

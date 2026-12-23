@@ -881,6 +881,30 @@ function residentPeakOf(input: MemoryPlanInput, state: PlanState): number {
   );
 }
 
+/**
+ * Weights a loaded model keeps in clean file-backed page cache: memory-mapped,
+ * not repacked, not locked and not offloaded. The OS already counts these
+ * pages as available memory, so releasing the model frees none of them.
+ */
+export function cleanMappedWeightBytes(
+  input: Pick<
+    MemoryPlanInput,
+    | 'weightsBytes'
+    | 'metadata'
+    | 'nGpuLayers'
+    | 'backend'
+    | 'useMmap'
+    | 'useMlock'
+    | 'repack'
+  >,
+): number {
+  if (!input.useMmap || input.repack || input.useMlock) {
+    return 0;
+  }
+  const share = offloadedShare(input as MemoryPlanInput, input.nGpuLayers);
+  return input.weightsBytes * (1 - share);
+}
+
 /** Live memory the phone can give the load: available now plus cached apps. */
 const residentBudgetOf = (input: MemoryPlanInput): number | undefined =>
   input.availableBytes === undefined

@@ -116,6 +116,13 @@ export function timeAgo(
 ): string {
   const inputDate =
     typeof dateValue === 'string' ? new Date(dateValue) : new Date(dateValue);
+  if (Number.isNaN(inputDate.getTime())) {
+    return format === 'short'
+      ? l10nData.models.search.modelUpdatedUnknownShort ||
+          l10n.en.models.search.modelUpdatedUnknownShort
+      : l10nData.models.search.modelUpdatedUnknownLong ||
+          l10n.en.models.search.modelUpdatedUnknownLong;
+  }
   const now = new Date();
 
   const seconds = Math.floor((now.getTime() - inputDate.getTime()) / 1000);

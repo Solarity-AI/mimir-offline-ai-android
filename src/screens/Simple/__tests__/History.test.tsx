@@ -10,6 +10,7 @@ import {SimpleHistory} from '../History';
 const Drawer = createDrawerNavigator();
 const Chat = () => <Text>Current conversation</Text>;
 const Models = () => <Text>Local models</Text>;
+const Documents = () => <Text>Imported files</Text>;
 const Settings = () => <Text>App preferences</Text>;
 
 function renderDrawer() {
@@ -20,6 +21,7 @@ function renderDrawer() {
       drawerContent={props => <SimpleHistory {...props} />}>
       <Drawer.Screen name="Chat" component={Chat} />
       <Drawer.Screen name="Models" component={Models} />
+      <Drawer.Screen name="Documents" component={Documents} />
       <Drawer.Screen name="Settings" component={Settings} />
     </Drawer.Navigator>,
     {withSafeArea: true, withNavigation: true},
@@ -55,8 +57,11 @@ it('shows the installed version and the package update time in local 24-hour for
   jest.spyOn(DeviceInfo, 'getLastUpdateTimeSync').mockReturnValue(lastUpdate);
   const view = renderDrawer();
   expect(view.getByText('Mimir')).toBeTruthy();
-  expect(view.getByText('v0.1.0-mvp.12')).toBeTruthy();
-  expect(view.getByText('installed 2026-12-17 21:04')).toBeTruthy();
+  for (const label of ['v0.1.0-mvp.12', 'installed 2026-12-17 21:04']) {
+    const line = view.getByText(label);
+    expect(line.props.numberOfLines).toBe(1);
+    expect(line.props.adjustsFontSizeToFit).toBe(true);
+  }
 });
 
 it('omits an unavailable update time instead of showing an epoch date', () => {
@@ -90,7 +95,7 @@ it('switches to the selected conversation from Models', async () => {
   expect(chatSessionStore.setActiveSession).toHaveBeenCalledWith('tide');
 });
 
-it('exposes Models and Settings as its only destinations', async () => {
+it('exposes Models, Documents and Settings as its only destinations', async () => {
   const view = renderDrawer();
   for (const label of [
     'Benchmark',
@@ -102,6 +107,8 @@ it('exposes Models and Settings as its only destinations', async () => {
   ]) {
     expect(view.queryByText(label)).toBeNull();
   }
+  fireEvent.press(view.getByTestId('drawer-item-documents'));
+  await waitFor(() => expect(view.getByText('Imported files')).toBeTruthy());
   fireEvent.press(view.getByText('Settings'));
   await waitFor(() => expect(view.getByText('App preferences')).toBeTruthy());
 });

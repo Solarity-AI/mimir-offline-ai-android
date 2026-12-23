@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +11,7 @@ import {
 } from 'react-native';
 import {observer} from 'mobx-react';
 import {useIsFocused} from '@react-navigation/native';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {
   useDownloadMemory,
@@ -31,11 +33,18 @@ import {
   type RecommendedModelTier,
 } from '../../utils/recommendedModels';
 import {MimirMark} from './Controls';
-import {Action, MoveProgress, Progress, styles} from './Layout';
+import {
+  Action,
+  LARGE_DISPLAY_WIDTH,
+  MoveProgress,
+  Progress,
+  styles,
+} from './Layout';
 import {
   activate,
   download,
   fitFor,
+  isReady,
   isRecommended,
   labelFor,
   matchesRecommended,
@@ -74,17 +83,19 @@ const fitOfRecommended = (
   evaluatePreDownloadFit(item.modelFile, item.hfModel, {
     ...memory,
     contextInitParams: modelStore.contextInitParams,
-    includeVisionProjector: false,
+    includeVisionProjector: true,
   });
 
 const RecommendedPicker = observer(
   ({
     compact,
     wide,
+    large,
     memory,
   }: {
     compact: boolean;
     wide: boolean;
+    large: boolean;
     memory?: DownloadMemory;
   }) => {
     const c = useSimpleColors();
@@ -132,7 +143,7 @@ const RecommendedPicker = observer(
       visibleModels[0];
     const selectedFit = fitOfRecommended(selectedItem, memory);
     const fitsStorage = canFitInStorage(
-      selectedItem.entry.sizeBytes,
+      selectedFit.totalDownloadBytes,
       free ?? undefined,
     );
     const activeJob = modelStore.activeDownloads.find(d =>
@@ -161,12 +172,20 @@ const RecommendedPicker = observer(
     };
 
     return (
-      <View style={[local.pickerGroup, compact && local.pickerGroupCompact]}>
+      <View
+        testID="recommended-picker"
+        style={[
+          local.pickerGroup,
+          compact && local.pickerGroupCompact,
+          wide && local.pickerGroupWide,
+          wide && {borderColor: c.border},
+        ]}>
         <View
           style={[
             local.optionList,
             compact && local.optionListCompact,
             wide && local.optionRowWide,
+            large && local.optionRowLarge,
           ]}>
           {visibleModels.map(item => {
             const fit = fitOfRecommended(item, memory);
@@ -243,12 +262,28 @@ const RecommendedPicker = observer(
             />
           </View>
         ) : (
-          <View style={wide ? local.ctaWide : local.ctaPhone}>
-            <Text style={[styles.meta, {color: c.muted}]}>
-              {unverified.title}
-              {'\n'}
-              {spaceLabel(selectedItem.entry.sizeBytes, free)}
-            </Text>
+          <View
+            testID="download-actions"
+            style={wide ? local.ctaWide : local.ctaPhone}>
+            <View style={[local.ctaFacts, wide && styles.grow]}>
+              <View
+                testID="unverified-badge"
+                style={[local.unverified, {borderColor: c.muted}]}>
+                <Icon
+                  name="alert-circle-outline"
+                  size={18}
+                  color={c.text}
+                  accessible={false}
+                />
+                <Text
+                  style={[styles.meta, local.unverifiedLabel, {color: c.text}]}>
+                  {unverified.title}
+                </Text>
+              </View>
+              <Text style={[styles.meta, {color: c.muted}]}>
+                {spaceLabel(selectedFit.totalDownloadBytes, free)}
+              </Text>
+            </View>
             <Action
               primary
               label={starting ? 'Starting download…' : 'Download and start'}
@@ -276,10 +311,11 @@ export const StartModel = observer(() => {
   const {width, height} = useWindowDimensions();
   const compact = height < 820;
   const wide = width >= 900;
+  const large = width >= LARGE_DISPLAY_WIDTH;
   const models = onPhone();
   const memory = useDownloadMemory();
   const eligible = models.filter(m => {
-    if (!memory?.deviceMemoryBytes) {
+    if (!memory?.deviceMemoryBytes || !isReady(m)) {
       return false;
     }
     const fit = fitFor(m, memory);
@@ -314,6 +350,7 @@ export const StartModel = observer(() => {
   const job = modelStore.activeDownloads[0];
   return (
     <ScrollView
+      scrollsChildToFocus={false}
       contentContainerStyle={[
         local.setup,
         compact && local.setupCompact,
@@ -325,6 +362,7 @@ export const StartModel = observer(() => {
           local.startColumn,
           compact && local.startColumnCompact,
           wide && local.startColumnWide,
+          large && local.startColumnLarge,
         ]}>
         <MimirMark size={compact ? 44 : 64} />
         <Text
@@ -359,6 +397,7 @@ export const StartModel = observer(() => {
               <RecommendedPicker
                 compact={compact}
                 wide={wide}
+                large={large}
                 memory={memory}
               />
             </>
@@ -372,6 +411,20 @@ export const StartModel = observer(() => {
 
 export const SimpleModels = observer(() => {
   const memory = useDownloadMemory();
+  const focused = useIsFocused();
+  const ready = modelStore.libraryReady;
+  useEffect(() => {
+    if (!focused || !ready) return;
+    const refresh = () =>
+      modelStore.rescanModelFolder({importForeign: 'models'}).catch(() => {
+        // A busy or unavailable folder retains the current library.
+      });
+    refresh();
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+    });
+    return () => listener.remove();
+  }, [focused, ready]);
   return (
     <ModelLibrary memory={memory}>
       <Failure />
@@ -391,14 +444,17 @@ const local = StyleSheet.create({
   startColumn: {gap: 14, width: '100%', maxWidth: 460, alignItems: 'center'},
   startColumnCompact: {gap: 8},
   startColumnWide: {maxWidth: 760},
+  startColumnLarge: {maxWidth: 1040},
   stretch: {width: '100%', gap: 14},
   stretchCompact: {gap: 8},
   intro: {textAlign: 'center', paddingHorizontal: 12},
   pickerGroup: {gap: 14},
   pickerGroupCompact: {gap: 8},
+  pickerGroupWide: {borderWidth: 1, borderRadius: 16, padding: 16},
   optionList: {gap: 12},
   optionListCompact: {gap: 8},
   optionRowWide: {flexDirection: 'row', justifyContent: 'center', gap: 14},
+  optionRowLarge: {alignItems: 'flex-start'},
   optionCard: {borderWidth: 1.5},
   optionCardCompact: {gap: 3, paddingVertical: 9, paddingHorizontal: 14},
   optionCardWide: {flex: 1, maxWidth: 460, justifyContent: 'space-between'},
@@ -412,7 +468,27 @@ const local = StyleSheet.create({
   optionTitle: {flexShrink: 1},
   optionTitleCompact: {fontSize: 16, lineHeight: 22},
   ctaPhone: {gap: 8, marginTop: 6},
-  ctaWide: {width: '100%', maxWidth: 460, alignSelf: 'center', gap: 8},
+  ctaWide: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  ctaFacts: {gap: 8},
+  unverified: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  unverifiedLabel: {flexShrink: 1, fontWeight: '600'},
   radioOuter: {
     width: 20,
     height: 20,

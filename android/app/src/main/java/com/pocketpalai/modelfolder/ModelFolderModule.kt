@@ -1,7 +1,6 @@
 package com.pocketpal.modelfolder
 
 import android.app.Activity
-import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -61,7 +60,13 @@ class ModelFolderModule(private val reactContext: ReactApplicationContext) :
             putBoolean("supported", isSupported())
             putString("path", root().path)
             putString("relativePath", ModelFolderFiles.RELATIVE_PATH)
-            putBoolean("folderGranted", grantedTree() != null)
+            val tree = grantedTree()
+            putBoolean("folderGranted", tree != null)
+            putBoolean(
+                "modelsFolderGranted",
+                tree?.authority == EXTERNAL_STORAGE_AUTHORITY &&
+                    DocumentsContract.getTreeDocumentId(tree) == FOLDER_DOC_ID,
+            )
         }
         promise.resolve(info)
     }
@@ -209,21 +214,7 @@ class ModelFolderModule(private val reactContext: ReactApplicationContext) :
 
     override fun openFolder(promise: Promise) {
         val activity = reactContext.currentActivity ?: return promise.resolve(false)
-        root().mkdirs()
-        val folder = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(folderDocumentUri(), DocumentsContract.Document.MIME_TYPE_DIR)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val downloads = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
-        for (intent in listOf(folder, downloads)) {
-            try {
-                activity.startActivity(intent)
-                return promise.resolve(true)
-            } catch (_: ActivityNotFoundException) {
-            } catch (_: SecurityException) {
-            }
-        }
-        promise.resolve(false)
+        promise.resolve(openModelFolder(root(), activity::startActivity))
     }
 
     override fun shareFile(path: String, title: String, promise: Promise) {
@@ -262,8 +253,6 @@ class ModelFolderModule(private val reactContext: ReactApplicationContext) :
         val rootPath = root().canonicalPath + File.separator
         require(file.canonicalPath.startsWith(rootPath)) { "Not in the models folder" }
     }
-
-    private fun folderDocumentUri(): Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, FOLDER_DOC_ID)
 
     private fun grantedTree(): Uri? {
         val stored = prefs.getString(TREE_KEY, null)?.let(Uri::parse) ?: return null
@@ -372,5 +361,32 @@ class ModelFolderModule(private val reactContext: ReactApplicationContext) :
         const val PROGRESS_EVENT = "onModelFolderProgress"
         private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
         private const val FOLDER_DOC_ID = "primary:${ModelFolderFiles.RELATIVE_PATH}"
+
+        private fun folderDocumentUri(): Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, FOLDER_DOC_ID)
+
+        internal fun openModelFolder(root: File, launch: (Intent) -> Unit): Boolean {
+            try {
+                if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) return false
+            } catch (_: SecurityException) {
+                return false
+            }
+            // Android Files already has provider access. Mimir may have no URI
+            // grant to delegate, even when it owns the files by path.
+            val directory = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(folderDocumentUri(), DocumentsContract.Document.MIME_TYPE_DIR)
+                // Files otherwise restores its last location after Back, even for the same URI.
+                addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            }
+            // Prefer system Files. Other file managers must receive the same exact URI.
+            for (handler in listOf("com.google.android.documentsui", "com.android.documentsui", null)) {
+                try {
+                    launch(Intent(directory).setPackage(handler))
+                    return true
+                } catch (_: ActivityNotFoundException) {
+                } catch (_: SecurityException) {
+                }
+            }
+            return false
+        }
     }
 }

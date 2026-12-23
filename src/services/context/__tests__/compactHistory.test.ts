@@ -6,7 +6,13 @@ import {
   type SummaryRequest,
 } from '../compactHistory';
 import {historyMessages} from '../chatHistory';
-import {SUMMARY_HEADING, buildSummaryMessages, summaryBlock} from '../summary';
+import {DEFAULT_CONTEXT_POLICY} from '../policy';
+import {
+  SUMMARY_HEADING,
+  SUMMARY_REQUEST_OVERHEAD_TOKENS,
+  buildSummaryMessages,
+  summaryBlock,
+} from '../summary';
 import {createTokenCounter, estimateTokens} from '../tokens';
 
 // Text of exactly `n` estimated tokens ("ab " is 3 ASCII characters).
@@ -121,6 +127,30 @@ describe('compactHistory', () => {
     expect(transcript).toContain('User: ab');
     expect(transcript.split('\n').pop()).toMatch(/^Assistant: ab/);
     expect(result.promptTokens).toBeLessThanOrEqual(Math.floor(2048 * 0.5));
+  });
+
+  it('keeps the start of a dropped line larger than the summary budget (#295)', async () => {
+    // A long tool result at a 4,096-token context: the newest dropped line
+    // alone is over the budget, which used to leave an empty transcript. It
+    // would still fit the context, so a cut at that limit leaves it whole.
+    const nCtx = 4096;
+    const budget =
+      nCtx -
+      DEFAULT_CONTEXT_POLICY.summaryMaxTokens -
+      SUMMARY_REQUEST_OVERHEAD_TOKENS;
+    const entries = [
+      ...history(2),
+      ...turnEntries(2, 50, 3800),
+      ...turnEntries(3, 50, 150),
+    ] as HistoryEntry[];
+    const summarize = jest.fn(async (_: SummaryRequest) => 'Long answer.');
+    const result = await run(entries, {summarize, nCtx});
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(result.action).toBe('summarized');
+    const transcript = summarize.mock.calls[0][0].transcript;
+    expect(transcript).toMatch(/^Assistant: ab ab/);
+    expect(estimateTokens(transcript)).toBeLessThan(budget);
+    expect(transcript.endsWith(' …')).toBe(true);
   });
 
   it('slides when the summary fails', async () => {

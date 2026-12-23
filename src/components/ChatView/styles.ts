@@ -7,8 +7,7 @@ export const createStyles = ({theme}: {theme: Theme}) =>
       flex: 1,
     },
     flatList: {
-      height: '100%',
-      // flex: 1,
+      flex: 1,
     },
     flatListContentContainer: {
       flexGrow: 1,
@@ -27,24 +26,6 @@ export const createStyles = ({theme}: {theme: Theme}) =>
     },
     menu: {
       width: 170,
-    },
-    scrollToBottomButton: {
-      position: 'absolute',
-      right: 16,
-      backgroundColor: theme.colors.primary,
-      width: 35,
-      height: 35,
-      borderRadius: 20,
-      justifyContent: 'center',
-      alignItems: 'center',
-      shadowColor: '#000',
-      shadowOffset: {
-        width: 0,
-        height: 2,
-      },
-      shadowOpacity: 0.25,
-      shadowRadius: 3.84,
-      elevation: 5,
     },
     suggestedPromptsOverlay: {
       position: 'absolute',

@@ -47,6 +47,11 @@ jobs:
       - name: Write placeholder build config
         run: scripts/ci/write-placeholder-config.sh
 
+      # The Gradle wrapper downloads Gradle with a single try, so 1 bad answer
+      # from its server failed a release (#303). Fetch it here with retries.
+      - name: Download Gradle
+        run: bash scripts/ci/fetch-gradle.sh
+
       - name: Build the debug APK
         working-directory: android
         run: |

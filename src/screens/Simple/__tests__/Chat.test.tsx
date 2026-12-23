@@ -5,10 +5,20 @@ import {createDrawerNavigator} from '@react-navigation/drawer';
 
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {modelsList} from '../../../../jest/fixtures/models';
-import {asrStore, chatSessionStore, modelStore} from '../../../store';
+import {DocumentQuestionError} from '../../../services/rag/cite';
+import {
+  asrStore,
+  chatSessionStore,
+  documentStore,
+  modelStore,
+} from '../../../store';
 import {ModelOrigin} from '../../../utils/types';
 import {RECOMMENDED_DEFAULT_MODELS} from '../../../utils/recommendedModels';
+import type {StoredDocument} from '../../../repositories/DocumentRepository';
+import {assistant, user} from '../../../utils/chat';
+import type {MessageType} from '../../../utils/types';
 import {SimpleChat} from '../Chat';
+import {Conversation} from '../Conversation';
 import {isUncensoredModel} from '../library';
 
 const mockSend = jest.fn().mockResolvedValue(undefined);
@@ -27,8 +37,23 @@ jest.mock('../../../hooks/useVoiceCapture', () => ({
   }),
 }));
 
+const mockWindow = jest.fn(() => ({
+  width: 360,
+  height: 780,
+  scale: 1,
+  fontScale: 1,
+}));
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockWindow(),
+}));
+
 const Drawer = createDrawerNavigator();
 const Models = () => <Text>Choose a downloaded model</Text>;
+const Documents = () => <Text>Imported files</Text>;
+const Reader = ({route}: {route: {params?: object}}) => (
+  <Text>{JSON.stringify(route.params)}</Text>
+);
 const testModel = {...modelsList[0], name: 'Local model', isDownloaded: true};
 
 function renderChat() {
@@ -36,6 +61,8 @@ function renderChat() {
     <Drawer.Navigator screenOptions={{headerShown: false}}>
       <Drawer.Screen name="Chat" component={SimpleChat} />
       <Drawer.Screen name="Models" component={Models} />
+      <Drawer.Screen name="Documents" component={Documents} />
+      <Drawer.Screen name="Document" component={Reader} />
     </Drawer.Navigator>,
     {withSafeArea: true, withNavigation: true, withBottomSheetProvider: true},
   );
@@ -115,7 +142,9 @@ it('cycles through 9 short, tappable starters for a curated uncensored model', a
       await act(async () => fireEvent.press(button));
       const [{text}, options] =
         mockSend.mock.calls[mockSend.mock.calls.length - 1];
-      expect(view.getByText(text)).toBeTruthy();
+      const label = view.getByText(text);
+      expect(label.props.numberOfLines).toBe(1);
+      expect(label.props.adjustsFontSizeToFit).toBe(true);
       expect(options).toEqual({localChatOnly: true});
       expect(text.split(/\s+/).length).toBeLessThanOrEqual(7);
       seen.add(text);
@@ -196,4 +225,162 @@ it('keeps the composer usable after a full reply without sending the reader away
       chatSessionStore.lastCompletionResult = undefined;
     });
   }
+});
+
+describe('short conversation layout', () => {
+  const messages: MessageType.Any[] = [
+    {id: 'reply', author: assistant, type: 'text', text: 'Paris.'},
+    {id: 'question', author: user, type: 'text', text: 'Which city?'},
+  ];
+  let saved: jest.SpyInstance;
+
+  beforeEach(() => {
+    saved = jest
+      .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+      .mockReturnValue(messages);
+  });
+  afterEach(() => {
+    mockWindow.mockReturnValue({
+      width: 360,
+      height: 780,
+      scale: 1,
+      fontScale: 1,
+    });
+    saved.mockRestore();
+  });
+
+  it.each([
+    [360, 780, true, false],
+    [1536, 960, true, true],
+    [2560, 1440, true, true],
+    // A saved chat that waits for its model keeps the reconnect layout.
+    [1536, 960, false, false],
+  ])(
+    'at %i × %i with a ready model %s keeps the composer beside the messages: %s',
+    (width, height, ready, compact) => {
+      mockWindow.mockReturnValue({width, height, scale: 1, fontScale: 1});
+      if (!ready) {
+        runInAction(() => {
+          modelStore.engine = undefined;
+        });
+      }
+      const view = renderChat();
+      expect(view.UNSAFE_getByType(Conversation).props.compactHeight).toBe(
+        compact,
+      );
+      expect(Boolean(view.queryByTestId('chat-input'))).toBe(ready);
+      expect(Boolean(view.queryByTestId('model-start'))).toBe(!ready);
+    },
+  );
+});
+
+describe('asking documents', () => {
+  const store = jest.mocked(documentStore);
+  const bike = {id: 'bike', title: 'Handbook'} as StoredDocument;
+  const room = {maxTokens: 1000, countTokens: async () => 1};
+  let messages: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    runInAction(() => {
+      store.searchable = [bike];
+      store.asked = [];
+    });
+    messages = jest
+      .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+      .mockReturnValue([]);
+    store.setAsking.mockImplementation(value =>
+      runInAction(() => {
+        store.asked = value ? [bike] : [];
+      }),
+    );
+  });
+  afterEach(() => {
+    messages.mockRestore();
+    runInAction(() => {
+      store.searchable = [];
+      store.asked = [];
+    });
+  });
+
+  const sendOne = async () => {
+    const view = renderChat();
+    await act(async () => fireEvent.press(view.getByTestId('documents-ask')));
+    expect(view.getByText('Your question goes to Handbook')).toBeTruthy();
+    await act(async () =>
+      fireEvent.press(view.getByText('Explain how tides work')),
+    );
+    return {view, prepare: mockSend.mock.calls[0][1].preparePrompt};
+  };
+
+  it('sends the next question with the parts of the documents until it is ended', async () => {
+    const {view, prepare} = await sendOne();
+    const sources = [{index: 1}];
+    store.prepareQuestion.mockResolvedValue({
+      text: 'Excerpts',
+      sources,
+      skipped: 0,
+    } as never);
+    expect(await prepare(room)).toEqual({
+      text: 'Excerpts',
+      metadata: {sources},
+    });
+    expect(store.prepareQuestion).toHaveBeenCalledWith(
+      'Explain how tides work',
+      [bike],
+      room,
+    );
+
+    fireEvent.press(view.getByTestId('documents-ask-end'));
+    expect(view.queryByTestId('asked-documents')).toBeNull();
+    await act(async () =>
+      fireEvent.press(view.getByText('Explain how tides work')),
+    );
+    expect(mockSend.mock.calls[1][1]).toEqual({localChatOnly: true});
+  });
+
+  it('says in the chat why the documents gave no answer', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const {prepare} = await sendOne();
+    store.prepareQuestion.mockRejectedValueOnce(
+      new DocumentQuestionError('noRoom'),
+    );
+    expect((await prepare(room)).notice).toMatch(/too little room/);
+    store.prepareQuestion.mockRejectedValueOnce(new Error('native'));
+    expect((await prepare(room)).notice).toBe(
+      'Could not search your documents. Try again.',
+    );
+  });
+
+  it('leads to the Documents page when none is ready', async () => {
+    runInAction(() => {
+      store.searchable = [];
+    });
+    const view = renderChat();
+    await act(async () => fireEvent.press(view.getByTestId('documents-ask')));
+    expect(store.setAsking).not.toHaveBeenCalled();
+    await waitFor(() => expect(view.getByText('Imported files')).toBeTruthy());
+  });
+
+  it('opens the cited page from an answer', async () => {
+    const place = {page: 4, charStart: 5, charEnd: 25};
+    messages.mockReturnValue([
+      {
+        id: 'answer',
+        author: assistant,
+        type: 'assistant_turn',
+        steps: [{content: '230 kg [1]'}],
+        metadata: {
+          sources: [{index: 1, docId: 'bike', title: 'Handbook', ...place}],
+        },
+      },
+    ]);
+    const view = renderChat();
+    fireEvent.press(view.getByTestId('answer-source-1'));
+    await waitFor(() =>
+      expect(
+        view.getByText(JSON.stringify({id: 'bike', ...place})),
+      ).toBeTruthy(),
+    );
+  });
 });

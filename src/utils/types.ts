@@ -673,6 +673,16 @@ export type DraftConfig =
 export type RootDrawerParamList = {
   Chat: undefined;
   Models: undefined;
+  Documents: undefined;
+  /** The reader. The place `[charStart, charEnd)` is in the text of the page. */
+  Document: {
+    id: string;
+    page?: number;
+    charStart?: number;
+    charEnd?: number;
+    /** The page to go back to, if it is not the chat. */
+    from?: 'Documents';
+  };
   Settings: undefined;
 };
 
@@ -696,6 +706,8 @@ export interface ModelFile {
     pointerSize: number;
   };
   canFitInStorage?: boolean;
+  /** True for a catalog file: the download must match `lfs.oid`, never a newer hash of the server. */
+  pinned?: boolean;
   /** Logical parts when a GGUF model is split across multiple shards (00001-of-0000N). */
   splitParts?: ModelFile[];
   /** Total shard count declared by the split filename (e.g. 2 for 00001-of-00002). */
@@ -730,6 +742,8 @@ export interface HuggingFaceModel {
   siblings: ModelFile[];
   url?: string;
   specs?: GGUFSpecs;
+  cardData?: {model_name?: string; tags?: string[]; description?: string};
+  uncensoredModelCard?: boolean;
 }
 
 export interface HuggingFaceModelsResponse {

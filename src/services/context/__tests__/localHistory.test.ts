@@ -1,7 +1,10 @@
+import {Template} from '@huggingface/jinja';
+
 import {assistant, user} from '../../../utils/chat';
 import type {MessageType} from '../../../utils/types';
 import type {CompletionEngine} from '../../../utils/completionTypes';
 import {GenerationSlot} from '../../../store/generationLease';
+import {loadTemplateFixtures} from '../../templates/__tests__/fixtures';
 import {localHistory, advanceSummary} from '../localHistory';
 import {afterAnswer, cancelIdleChat} from '../idleChat';
 import {createTokenCounter} from '../tokens';
@@ -93,7 +96,7 @@ it('preserves a bounded prompt when summarization fails or a previous answer alo
   expect(result.promptTokens).toBeGreaterThanOrEqual(
     64 + (await counter.countText(summaryBlock(result.summary))),
   );
-  expect(result.promptTokens).toBeLessThan(nCtx);
+  expect(result.promptTokens).toBeLessThanOrEqual(nCtx * 0.67);
   expect(rows).toHaveLength(2);
 });
 
@@ -103,6 +106,41 @@ it('does not reuse memory after an edit removes its boundary', async () => {
   expect(
     (await localHistory({rows, nCtx, counter, fixedTokens: 64})).summary,
   ).toBe('');
+});
+
+describe('a question without an answer', () => {
+  const [a1, u1] = pair(1);
+  const [, u2] = pair(2);
+  const [a3, u3] = pair(3);
+  const [, u4] = pair(4);
+  const history = (rows: MessageType.Any[]) =>
+    localHistory({rows, nCtx, counter, fixedTokens: 88});
+
+  it('is left out, so questions and answers alternate', async () => {
+    const {entries} = await history([u4, a3, u3, u2, a1, u1]);
+    expect(entries.map(({id}) => id)).toEqual(['u1', 'a1', 'u3', 'a3']);
+  });
+
+  it.each(['gemma3', 'mistral'])(
+    'does not break the next question with the chat template of %s',
+    async family => {
+      const {chatTemplate, bosToken, eosToken} = loadTemplateFixtures().find(
+        fixture => fixture.family === family,
+      )!;
+      const {entries} = await history([u2, a1, u1]);
+      const prompt = new Template(chatTemplate).render({
+        messages: [
+          ...entries.flatMap(({messages}) => messages),
+          {role: 'user', content: 'And now?'},
+        ],
+        bos_token: bosToken,
+        eos_token: eosToken,
+        add_generation_prompt: true,
+      });
+      expect(prompt).toContain('mango');
+      expect(prompt).toContain('And now?');
+    },
+  );
 });
 
 describe('idle model work', () => {

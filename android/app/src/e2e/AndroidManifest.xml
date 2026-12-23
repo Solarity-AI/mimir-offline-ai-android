@@ -15,7 +15,20 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <application>
+        <!-- Only the isolated test app runs the long-answer inference benchmark.
+             Older Android versions and ordinary proof requests still use dataSync. -->
+        <service
+            android:name="com.pocketpal.testmode.BackgroundProofService"
+            android:foregroundServiceType="dataSync|specialUse"
+            tools:replace="android:foregroundServiceType">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Operator-started offline AI inference benchmark measuring answer quality and memory use on a physical device." />
+        </service>
+
         <activity
             android:name=".MainActivity"
             tools:node="merge">

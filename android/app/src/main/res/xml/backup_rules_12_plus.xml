@@ -6,6 +6,15 @@
         <exclude domain="file" path="tts/"/>
         <!-- Whisper ASR model files (up to ~547 MB) live under files/asr/ -->
         <exclude domain="file" path="asr/"/>
+        <!-- Imported documents: the files, their text (documents.db) and their vectors (files/rag/).
+         They can push the app over the 25mb cloud backup limit, and then Android saves no chats.
+         WatermelonDB keeps its databases in the root folder, not in databases/ -->
+        <exclude domain="file" path="documents/"/>
+        <exclude domain="file" path="rag/"/>
+        <exclude domain="root" path="documents.db"/>
+        <exclude domain="root" path="documents.db-wal"/>
+        <exclude domain="root" path="documents.db-shm"/>
+        <exclude domain="root" path="documents.db-journal"/>
         <!-- only created in debuggable builds, but can be large and exceed
          25mb cloud backup limit which makes dev testing difficult -->
         <exclude domain="file" path="BridgeReactNativeDevBundle.js"/>

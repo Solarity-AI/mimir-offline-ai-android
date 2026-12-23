@@ -10,6 +10,8 @@ export interface ModelFolderInfo {
   relativePath: string;
   /** True when the user granted the folder, so files copied in from a PC can be imported. */
   folderGranted: boolean;
+  /** Automatic imports may only use the visible models directory. */
+  modelsFolderGranted?: boolean;
 }
 
 export interface MigrationItem {

@@ -8,23 +8,34 @@
 
 import {urls} from '../config';
 import en from '../locales/en.json';
-import {canFitInStorage, MAX_FILE_BYTES} from './modelStorage';
+import type {
+  ModelKind,
+  ModelSampler,
+  ProjectorFile,
+  TestedOn,
+  ThinkingMode,
+} from './modelKinds';
+import {
+  canFitInStorage,
+  MAX_FILE_BYTES,
+  RAM_12GB_THRESHOLD_BYTES,
+  sizeClassForDevice,
+} from './modelStorage';
 import {VERIFIED_MODELS} from './verifiedModels';
-import type {HuggingFaceModel, ModelFile} from './types';
+import type {HuggingFaceModel, Model, ModelFile} from './types';
 
 export {
   canFitInStorage,
   requiredStorageBytes,
   MAX_FILE_BYTES,
+  RAM_12GB_THRESHOLD_BYTES,
+  RAM_8GB_THRESHOLD_BYTES,
+  RAM_6GB_THRESHOLD_BYTES,
+  RAM_4GB_THRESHOLD_BYTES,
+  sizeClassForDevice,
 } from './modelStorage';
 export {VERIFIED_MODELS} from './verifiedModels';
 export {candidateDetails} from './modelDescriptions';
-
-/** 12 GB class phones report ~11.4–12.0 GB usable physical RAM (e.g. 11.65 GB on Galaxy S25 Ultra). */
-export const RAM_12GB_THRESHOLD_BYTES = 10 * 1e9;
-export const RAM_8GB_THRESHOLD_BYTES = 7e9;
-export const RAM_6GB_THRESHOLD_BYTES = 5e9;
-export const RAM_4GB_THRESHOLD_BYTES = 3e9;
 
 export type RecommendedModelTier = 'small' | 'medium' | 'large';
 
@@ -46,6 +57,15 @@ export interface RecommendedModelEntry {
   summary: string;
   description: string;
   cardUrl: string;
+  kindsIn?: readonly ModelKind[];
+  kindsOut?: readonly ModelKind[];
+  thinking?: ThinkingMode;
+  tools?: boolean;
+  sampler?: ModelSampler;
+  projector?: ProjectorFile | null;
+  /** The commit of `hfRepo` that holds the pinned file. */
+  revision?: string;
+  testedOn?: readonly TestedOn[];
 }
 
 export interface VerifiedModelEntry extends RecommendedModelEntry {
@@ -150,21 +170,6 @@ export const is12GbClassDevice = (totalMemoryBytes?: number): boolean =>
   Number.isFinite(totalMemoryBytes) &&
   totalMemoryBytes >= RAM_12GB_THRESHOLD_BYTES;
 
-export function sizeClassForDevice(
-  bytes?: number,
-): keyof typeof MAX_FILE_BYTES | null {
-  if (
-    typeof bytes !== 'number' ||
-    !Number.isFinite(bytes) ||
-    bytes < RAM_4GB_THRESHOLD_BYTES
-  ) {
-    return null;
-  }
-  if (bytes < RAM_6GB_THRESHOLD_BYTES) return 'small-light';
-  if (bytes < RAM_8GB_THRESHOLD_BYTES) return 'small';
-  return bytes < RAM_12GB_THRESHOLD_BYTES ? 'medium' : 'large';
-}
-
 export function isTooLargeForDevice(
   entry: VerifiedModelEntry,
   totalRamBytes?: number,
@@ -227,6 +232,105 @@ export const getRecommendedModelsForDevice = (
     : list.filter(m => canFitInStorage(m.sizeBytes, freeStorageBytes));
 };
 
+/** The bytes 1 tap downloads: the chat file and, when the entry has one, its projector. */
+export const downloadBytes = (entry: RecommendedModelEntry) =>
+  entry.sizeBytes + (entry.projector?.size ?? 0);
+
+/** A catalog model comes with its projector; a search result stays 1 file. */
+export const isCatalogPair = (
+  hfModel?: Pick<HuggingFaceModel, 'siblings'>,
+  modelFile?: ModelFile,
+) =>
+  Boolean(
+    modelFile?.pinned &&
+      hfModel?.siblings?.some(file => file.ggufRole === 'projector'),
+  );
+
+/** The projector a catalog model starts with; a model of 1 file has none. */
+export const projectorIdOf = (model: Model) =>
+  model.visionEnabled !== false &&
+  isCatalogPair(model.hfModel, model.hfModelFile)
+    ? model.defaultProjectionModel
+    : undefined;
+
+/** A model is ready when every file it starts with is on the phone. */
+export const isPairComplete = (model: Model, models: readonly Model[]) => {
+  const projectorId = projectorIdOf(model);
+  return (
+    model.isDownloaded &&
+    (!projectorId ||
+      models.some(file => file.id === projectorId && file.isDownloaded))
+  );
+};
+
+export interface ActiveDownload {
+  modelId: string;
+  model: Model;
+  progress: number;
+  bytesDownloaded: number;
+  bytesTotal: number;
+  speedLabel: string;
+  etaLabel: string;
+}
+
+/** The 2 files of a pair become 1 download of its chat model, by bytes. */
+export function joinPairDownloads(
+  downloads: ActiveDownload[],
+  models: readonly Model[],
+): ActiveDownload[] {
+  const running = new Map(downloads.map(item => [item.modelId, item]));
+  const joined = new Map<string, ActiveDownload>();
+  for (const download of downloads) {
+    const users = models.filter(m => projectorIdOf(m) === download.modelId);
+    const waiting = users.filter(m => m.isDownloaded || running.has(m.id));
+    // Without its chat file (that download failed) the projector still belongs
+    // to a model the user knows by name.
+    const owners = waiting.length ? waiting : users.slice(0, 1);
+    for (const model of owners.length ? owners : [download.model]) {
+      const projectorId = projectorIdOf(model);
+      const projector = models.find(m => m.id === projectorId);
+      if (!projector) {
+        joined.set(download.modelId, download);
+        continue;
+      }
+      const done = (file: Model) =>
+        file.isDownloaded
+          ? file.size
+          : Math.min(running.get(file.id)?.bytesDownloaded ?? 0, file.size);
+      const bytesTotal = model.size + projector.size;
+      const bytesDownloaded = done(model) + done(projector);
+      joined.set(model.id, {
+        ...(running.get(model.id) ?? download),
+        modelId: model.id,
+        model,
+        bytesDownloaded,
+        bytesTotal,
+        progress: bytesTotal ? (100 * bytesDownloaded) / bytesTotal : 0,
+      });
+    }
+  }
+  return [...joined.values()];
+}
+
+function toProjectorFile(
+  projector: ProjectorFile,
+  freeStorageBytes?: number,
+): ModelFile {
+  return {
+    rfilename: projector.hfFilename,
+    size: projector.size,
+    url: urls.modelDownloadFile(
+      projector.hfRepo,
+      projector.hfFilename.split('/').map(encodeURIComponent).join('/'),
+      projector.revision,
+    ),
+    lfs: {oid: projector.sha256, size: projector.size, pointerSize: 135},
+    pinned: true,
+    canFitInStorage: canFitInStorage(projector.size, freeStorageBytes),
+    ggufRole: 'projector',
+  };
+}
+
 /**
  * Builds the `{hfModel, modelFile}` pair needed by `modelStore.downloadHFModel`
  * without requiring an extra Hugging Face API round-trip.
@@ -244,13 +348,15 @@ export function toRecommendedDownloadPair(
     url: urls.modelDownloadFile(
       entry.hfRepo,
       entry.hfFilename.split('/').map(encodeURIComponent).join('/'),
+      entry.revision,
     ),
     lfs: {
       oid: entry.sha256,
       size: entry.sizeBytes,
       pointerSize: 135,
     },
-    canFitInStorage: canFitInStorage(entry.sizeBytes, freeStorageBytes),
+    pinned: true,
+    canFitInStorage: canFitInStorage(downloadBytes(entry), freeStorageBytes),
     ggufRole: 'chat',
   };
 
@@ -280,7 +386,9 @@ export function toRecommendedDownloadPair(
         context_length: 4096,
       },
     },
-    siblings: [modelFile],
+    siblings: entry.projector
+      ? [modelFile, toProjectorFile(entry.projector, freeStorageBytes)]
+      : [modelFile],
   };
 
   return {hfModel, modelFile};

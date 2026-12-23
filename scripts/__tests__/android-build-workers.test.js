@@ -8,13 +8,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
-const BASH =
-  process.platform === 'win32'
-    ? fs.existsSync(GIT_BASH)
-      ? GIT_BASH
-      : 'bash'
-    : 'bash';
+const {resolveBash} = require('../lib/bash');
+
+const BASH = resolveBash();
 
 const CONTAINER_ENV_KEYS = [
   'RELEASE_CONTAINER_DEFAULT_CPUS',
@@ -25,6 +21,7 @@ const CONTAINER_ENV_KEYS = [
   'ANDROID_NDK_MAX_JOBS',
   'ANDROID_NDK_LINK_JOBS',
   'CMAKE_BUILD_PARALLEL_LEVEL',
+  'METRO_MAX_WORKERS',
   'DOCKER_BIN',
 ];
 
@@ -108,6 +105,8 @@ describe('Android build worker and container processor caps', () => {
     expect(defaults.stdout).toMatch(/--pids-limit 1024\b/);
     expect(defaults.stdout).toContain('CMAKE_BUILD_PARALLEL_LEVEL=2');
     expect(defaults.stdout).toContain('GRADLE_MAX_WORKERS=3');
+    // #276: Metro's pool follows host cores, not --cpus; keep it at 1.
+    expect(defaults.stdout).toContain('METRO_MAX_WORKERS=1');
 
     const tenCores = spawnSync(
       BASH,
@@ -134,6 +133,7 @@ describe('Android build worker and container processor caps', () => {
           ANDROID_NDK_MAX_JOBS: '10',
           ANDROID_NDK_LINK_JOBS: '4',
           CMAKE_BUILD_PARALLEL_LEVEL: '8',
+          METRO_MAX_WORKERS: '3',
         }),
       },
     );
@@ -145,6 +145,7 @@ describe('Android build worker and container processor caps', () => {
     expect(hostOverrides.stdout).toContain('ANDROID_NDK_MAX_JOBS=10');
     expect(hostOverrides.stdout).toContain('ANDROID_NDK_LINK_JOBS=4');
     expect(hostOverrides.stdout).toContain('CMAKE_BUILD_PARALLEL_LEVEL=8');
+    expect(hostOverrides.stdout).toContain('METRO_MAX_WORKERS=3');
 
     const capped = spawnSync(
       BASH,

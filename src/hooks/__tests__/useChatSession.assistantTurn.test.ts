@@ -211,9 +211,9 @@ describe('useChatSession — AssistantTurn integration', () => {
     // When the turn carries the failure context via its own metadata,
     // the legacy `Completion failed: …` system-message dump is
     // suppressed to avoid duplicating the same signal in two places.
-    const sysCall = (
-      chatSessionStore.addMessageToCurrentSession as jest.Mock
-    ).mock.calls.find(c => c[0]?.metadata?.system === true);
+    const sysCall = jest
+      .mocked(chatSessionStore.addMessageToSession)
+      .mock.calls.find(([, row]) => row.metadata?.system === true);
     expect(sysCall).toBeUndefined();
 
     errSpy.mockRestore();
@@ -283,9 +283,9 @@ describe('useChatSession — AssistantTurn integration', () => {
     expect(interruptedCall![2].metadata.truncationLikely).toBe(true);
     expect(interruptedCall![2].metadata.copyable).toBe(true);
 
-    const sysCall = (
-      chatSessionStore.addMessageToCurrentSession as jest.Mock
-    ).mock.calls.find(c => c[0]?.metadata?.system === true);
+    const sysCall = jest
+      .mocked(chatSessionStore.addMessageToSession)
+      .mock.calls.find(([, row]) => row.metadata?.system === true);
     expect(sysCall).toBeUndefined();
 
     errSpy.mockRestore();
@@ -347,9 +347,9 @@ describe('useChatSession — AssistantTurn integration', () => {
     expect(snapCall).toBeDefined();
 
     // No raw "Completion failed: …" system-message dump.
-    const sysCall = (
-      chatSessionStore.addMessageToCurrentSession as jest.Mock
-    ).mock.calls.find(c => c[0]?.metadata?.system === true);
+    const sysCall = jest
+      .mocked(chatSessionStore.addMessageToSession)
+      .mock.calls.find(([, row]) => row.metadata?.system === true);
     expect(sysCall).toBeUndefined();
 
     errSpy.mockRestore();
@@ -1303,9 +1303,9 @@ describe('useChatSession — AssistantTurn integration', () => {
 
     // A system message about the failure is added to surface the
     // error to the user.
-    const sysCall = (
-      chatSessionStore.addMessageToCurrentSession as jest.Mock
-    ).mock.calls.find(c => c[0]?.metadata?.system === true);
+    const sysCall = jest
+      .mocked(chatSessionStore.addMessageToSession)
+      .mock.calls.find(([, row]) => row.metadata?.system === true);
     expect(sysCall).toBeDefined();
 
     deleteMessageSpy.mockReset();

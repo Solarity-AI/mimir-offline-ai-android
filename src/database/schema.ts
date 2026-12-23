@@ -1,7 +1,7 @@
 import {appSchema, tableSchema} from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 8,
+  version: 9,
   tables: [
     tableSchema({
       name: 'chat_sessions',
@@ -129,6 +129,34 @@ export default appSchema({
         {name: 'greeting', type: 'string', isOptional: true}, // JSON stringified Pal['greeting']
         {name: 'created_at', type: 'number'},
         {name: 'updated_at', type: 'number'},
+      ],
+    }),
+    // Released in version 9, so they stay, but empty: see documentsSchema.ts
+    tableSchema({
+      name: 'documents',
+      columns: [
+        {name: 'title', type: 'string'},
+        {name: 'filename', type: 'string'},
+        {name: 'mime_type', type: 'string'},
+        {name: 'file_path', type: 'string'},
+        {name: 'page_count', type: 'number'},
+        {name: 'chunk_count', type: 'number'},
+        {name: 'embedding_model_id', type: 'string', isOptional: true},
+        {name: 'status', type: 'string'},
+        {name: 'created_at', type: 'number'},
+        {name: 'updated_at', type: 'number'},
+      ],
+    }),
+    tableSchema({
+      name: 'doc_chunks',
+      columns: [
+        {name: 'document_id', type: 'string', isIndexed: true},
+        {name: 'page', type: 'number'},
+        {name: 'chunk_index', type: 'number'}, // Row of the chunk in the document's vector file
+        {name: 'char_start', type: 'number'},
+        {name: 'char_end', type: 'number'},
+        {name: 'text', type: 'string'},
+        {name: 'created_at', type: 'number'},
       ],
     }),
   ],

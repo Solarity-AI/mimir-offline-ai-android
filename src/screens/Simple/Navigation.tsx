@@ -6,6 +6,8 @@ import {
 } from '@react-navigation/drawer';
 import {ROUTES} from '../../utils/navigationConstants';
 import {SimpleChat} from './Chat';
+import {SimpleDocumentReader} from './DocumentReader';
+import {SimpleDocuments} from './Documents';
 import {SimpleHistory} from './History';
 import {SimpleModels} from './Models';
 import {SimpleSettings} from './Settings';
@@ -44,6 +46,11 @@ export function SimpleNavigation({
           }}>
           <Drawer.Screen name={ROUTES.CHAT} component={SimpleChat} />
           <Drawer.Screen name={ROUTES.MODELS} component={SimpleModels} />
+          <Drawer.Screen name={ROUTES.DOCUMENTS} component={SimpleDocuments} />
+          <Drawer.Screen
+            name={ROUTES.DOCUMENT}
+            component={SimpleDocumentReader}
+          />
           <Drawer.Screen name={ROUTES.SETTINGS} component={SimpleSettings} />
           {testRunner && (
             <Drawer.Screen

@@ -1,4 +1,4 @@
-import {Q} from '@nozbe/watermelondb';
+import {Model, Q} from '@nozbe/watermelondb';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import {
@@ -45,6 +45,11 @@ const setRecordId = (record: any, id: string) => {
   record.id = id;
 };
 
+// Global setting committed in the same batch as the JSON migration's rows: the
+// chats are in. The flag file says more: the old settings are settled too, so
+// no later launch looks again.
+const JSON_MIGRATION_MARKER_KEY = 'jsonMigrationComplete';
+
 class ChatSessionRepository {
   // Check if we need to migrate from JSON files
   async checkAndMigrateFromJSON(): Promise<boolean> {
@@ -70,36 +75,69 @@ class ChatSessionRepository {
 
       console.log('Starting migration from JSON to WatermelonDB...');
 
-      // Read old data
-      const jsonData = await RNFS.readFile(oldDataPath);
-      const sessions: SessionMetaData[] = JSON.parse(jsonData);
+      // The old settings for new chats must not keep the chats out. A broken
+      // file only costs those defaults. A file that cannot be read now may be
+      // fine at the next launch, so it is tried again there.
+      const globalSettingsPath = `${RNFS.DocumentDirectoryPath}/global-completion-settings.json`;
+      let globalSettings: CompletionParams | undefined;
+      let retrySettings = false;
+      try {
+        if (await RNFS.exists(globalSettingsPath)) {
+          const settingsJson = await RNFS.readFile(globalSettingsPath);
+          try {
+            globalSettings = JSON.parse(settingsJson);
+          } catch (error) {
+            console.error('The old global settings are broken:', error);
+          }
+        }
+      } catch (error) {
+        retrySettings = true;
+        console.error('Could not read the old global settings:', error);
+      }
 
-      // Begin database transaction for atomic migration
-      await database.write(async () => {
-        // Migrate each session
+      // `database.write` is only a lock: every `create` inside it commits on
+      // its own, so an app killed half way would keep some chats without the
+      // marker and import them again at the next launch. Prepare every row and
+      // commit them with the marker in 1 batch, which saves all of them or none.
+      const imported = await database.write(async () => {
+        // The marker is the real record, because the flag file is written after
+        // the commit and can fail (disk full). Look for it behind the lock: a
+        // 2nd call may have waited here while the 1st one imported the chats.
+        const marker = await database.collections
+          .get('global_settings')
+          .query(Q.where('key', JSON_MIGRATION_MARKER_KEY))
+          .fetch();
+        const chatsImported = marker.length > 0;
+
+        // Read old data. A launch that only tries the settings again skips it.
+        const sessions: SessionMetaData[] = chatsImported
+          ? []
+          : JSON.parse(await RNFS.readFile(oldDataPath));
+
+        const rows: Model[] = [];
+        const prepare = (table: string, build: (record: any) => void) => {
+          const row = database.collections.get(table).prepareCreate(build);
+          rows.push(row);
+          return row;
+        };
+
         for (const session of sessions) {
-          // Create session record
-          const newSession = await database.collections
-            .get('chat_sessions')
-            .create((record: any) => {
-              record.title = session.title;
-              record.date = session.date;
-              if (session.activePalId) {
-                record.activePalId = session.activePalId;
-              }
-            });
+          const newSession = prepare('chat_sessions', record => {
+            record.title = session.title;
+            record.date = session.date;
+            if (session.activePalId) {
+              record.activePalId = session.activePalId;
+            }
+          });
 
           // Ensure the completion settings have a version
           const migratedSettings = migrateCompletionSettings(
             session.completionSettings,
           );
-
-          await database.collections
-            .get('completion_settings')
-            .create((record: any) => {
-              record.sessionId = newSession.id;
-              record.settings = JSON.stringify(migratedSettings);
-            });
+          prepare('completion_settings', record => {
+            record.sessionId = newSession.id;
+            record.settings = JSON.stringify(migratedSettings);
+          });
 
           for (let i = 0; i < session.messages.length; i++) {
             const msg = session.messages[i];
@@ -128,61 +166,69 @@ class ChatSessionRepository {
               }
             }
 
-            try {
-              // Check if createdAt is valid
-              if (!msg.createdAt) {
-                console.warn(
-                  'Message has no createdAt timestamp, using current time',
-                );
-              }
-
-              await database.collections
-                .get('messages')
-                .create((record: any) => {
-                  record.sessionId = newSession.id; // Use sessionId (JavaScript property), not session_id (DB column)
-                  record.author = authorId;
-                  if (msg.type === 'text') {
-                    record.text = msg.text;
-                  }
-                  record.type = msg.type;
-                  record.metadata = JSON.stringify(metadata);
-                  record.position = session.messages.length - i; // Reverse order for correct sorting
-                  record.createdAt = msg.createdAt || Date.now(); // Use createdAt, not created_at
-                });
-            } catch (error) {
-              console.error('Error creating message record:', error);
-              throw error; // Re-throw to stop the migration
+            // Check if createdAt is valid
+            if (!msg.createdAt) {
+              console.warn(
+                'Message has no createdAt timestamp, using current time',
+              );
             }
+
+            prepare('messages', record => {
+              record.sessionId = newSession.id; // Use sessionId (JavaScript property), not session_id (DB column)
+              record.author = authorId;
+              if (msg.type === 'text') {
+                record.text = msg.text;
+              }
+              record.type = msg.type;
+              record.metadata = JSON.stringify(metadata);
+              record.position = session.messages.length - i; // Reverse order for correct sorting
+              record.createdAt = msg.createdAt || Date.now(); // Use createdAt, not created_at
+            });
           }
         }
 
-        // Migrate global settings if they exist
-        const globalSettingsPath = `${RNFS.DocumentDirectoryPath}/global-completion-settings.json`;
-        const globalSettingsExist = await RNFS.exists(globalSettingsPath);
-
-        if (globalSettingsExist) {
-          const globalSettingsData = await RNFS.readFile(globalSettingsPath);
-          const globalSettings: CompletionParams =
-            JSON.parse(globalSettingsData);
-
+        // Migrate global settings if they exist, but never over newer ones the
+        // user has saved since an earlier launch.
+        const savedSettings = await database.collections
+          .get('global_settings')
+          .query(Q.where('key', 'newChatCompletionSettings'))
+          .fetch();
+        if (savedSettings.length > 0) {
+          retrySettings = false;
+        } else if (globalSettings) {
           // Ensure the global settings have a version
           const migratedGlobalSettings =
             migrateCompletionSettings(globalSettings);
-
-          await database.collections
-            .get('global_settings')
-            .create((record: any) => {
-              record.key = 'newChatCompletionSettings';
-              record.value = JSON.stringify(migratedGlobalSettings);
-            });
+          prepare('global_settings', record => {
+            record.key = 'newChatCompletionSettings';
+            record.value = JSON.stringify(migratedGlobalSettings);
+          });
         }
+
+        // Committed with the chats, so a failed flag file write below cannot
+        // make the next launch import every chat again.
+        if (!chatsImported) {
+          prepare('global_settings', record => {
+            record.key = JSON_MIGRATION_MARKER_KEY;
+            record.value = 'true';
+          });
+        }
+
+        await database.batch(rows);
+        return !chatsImported;
       });
 
       // Mark migration as complete
-      await RNFS.writeFile(migrationFlagPath, 'true');
-      console.log('Migration from JSON to WatermelonDB completed successfully');
+      if (!retrySettings) {
+        await RNFS.writeFile(migrationFlagPath, 'true');
+      }
+      console.log(
+        imported
+          ? 'Migration from JSON to WatermelonDB completed successfully'
+          : 'Database migration already completed (marker)',
+      );
 
-      return true;
+      return imported;
     } catch (error) {
       console.error('Error during migration:', error);
       return false;

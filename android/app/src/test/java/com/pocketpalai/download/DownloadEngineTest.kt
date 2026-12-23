@@ -81,12 +81,13 @@ class DownloadEngineTest {
         createdAt: Long = 1,
         stalledRuns: Int = 0,
         sha256: String? = null,
+        pinned: Boolean = false,
     ) = runBlocking {
         dao.insertDownload(
             downloadRow(
                 id, destination.path, status, url = server.url(RESOLVE_PATH).toString(),
                 totalBytes = totalBytes, createdAt = createdAt, etag = etag, stalledRuns = stalledRuns,
-                expectedSha256 = sha256,
+                expectedSha256 = sha256, pinned = pinned,
             )
         )
     }
@@ -973,6 +974,44 @@ class DownloadEngineTest {
         serve({ cdn() }, linkedSize = content.size)
 
         run()
+
+        assertCompleted()
+        assertEquals(sha(content), row().expectedSha256)
+    }
+
+    @Test
+    fun pinnedDownloadFailsAndKeepsNoFileWhenTheServerNamesAnotherHash() {
+        val pinned = sha(content.reversedArray())
+        insert(sha256 = pinned, pinned = true)
+        serve({ cdn() }, linkedSize = content.size)
+
+        assertEquals(Outcome.DONE, run())
+
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+        assertEquals(pinned, row().expectedSha256)
+        assertEquals(0L, row().downloadedBytes)
+    }
+
+    @Test
+    fun pinnedResumeFailsAndDeletesThePartWhenTheServerNamesAnotherHash() {
+        val pinned = sha(content.reversedArray())
+        insert(totalBytes = content.size.toLong(), etag = HF_ETAG, sha256 = pinned, pinned = true)
+        writePart(100_000)
+        serve(honest(etag = HF_ETAG), linkedSize = content.size)
+
+        assertEquals(Outcome.DONE, run())
+
+        assertEquals("bytes=100000-", cdnRequests().single().getHeader("Range"))
+        assertFailedAndGone(DownloadEngine.HASH_MISMATCH_ERROR)
+        assertEquals(pinned, row().expectedSha256)
+    }
+
+    @Test
+    fun pinnedDownloadCompletesWhenTheServerNamesItsHash() {
+        insert(sha256 = sha(content), pinned = true)
+        serve({ cdn() }, linkedSize = content.size)
+
+        assertEquals(Outcome.DONE, run())
 
         assertCompleted()
         assertEquals(sha(content), row().expectedSha256)

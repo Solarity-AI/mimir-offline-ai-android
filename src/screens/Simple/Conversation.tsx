@@ -1,9 +1,25 @@
-import React, {useRef, useState} from 'react';
-import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import React, {useContext, useState} from 'react';
+import {
+  Alert,
+  FlatList,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {observer} from 'mobx-react';
+import Clipboard from '@react-native-clipboard/clipboard';
+import DeviceInfo from 'react-native-device-info';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
-import {readChatReply} from '../../services/templates';
+import {citationsIn, type AnswerSource} from '../../services/rag/cite';
+import {EMPTY_REPLY, readChatReply} from '../../services/templates';
+import {t} from '../../locales';
+import {modelStore} from '../../store';
+import {L10nContext} from '../../utils';
+import {ANSWER_REPORT_URL, formatAnswerReport} from '../../utils/answerReport';
 import {userId, visibleStepContent} from '../../utils/chat';
 import {MessageType} from '../../utils/types';
 import {useSimpleColors} from './theme';
@@ -72,8 +88,111 @@ const Reply = ({
   );
 };
 
+type OpenSource = (source: AnswerSource) => void;
+
+/** The places in the documents that an answer names, each 1 tap away. */
+const Sources = ({
+  replies,
+  metadata,
+  onOpen,
+}: {
+  replies: {content: string}[];
+  metadata: MessageType.Any['metadata'];
+  onOpen?: OpenSource;
+}) => {
+  const c = useSimpleColors();
+  const {documentChat: copy} = useContext(L10nContext);
+  const sources: AnswerSource[] = metadata?.sources ?? [];
+  const answer = replies.map(reply => reply.content).join('\n\n');
+  if (!sources.length || !answer || answer === EMPTY_REPLY) {
+    return null;
+  }
+  const cited = citationsIn(answer, sources);
+  const skipped: number = metadata?.skippedDocuments ?? 0;
+  const note = {color: c.muted};
+  return (
+    <View testID="answer-sources">
+      {cited.length === 0 && (
+        <Text style={[styles.label, note]}>{copy.noSource}</Text>
+      )}
+      {cited.map(source => {
+        const {index, title, page} = source;
+        return (
+          <Pressable
+            key={index}
+            testID={`answer-source-${index}`}
+            accessibilityRole="button"
+            accessibilityLabel={t(copy.openSource, {index, title, page})}
+            onPress={() => onOpen?.(source)}
+            style={styles.source}>
+            <Icon name="file-document-outline" size={18} color={c.accent} />
+            <Text
+              numberOfLines={2}
+              style={[styles.label, styles.sourceText, {color: c.accent}]}>
+              {t(copy.source, {index, title, page})}
+            </Text>
+          </Pressable>
+        );
+      })}
+      {skipped > 0 && (
+        <Text style={[styles.label, note]}>
+          {skipped === 1 ? copy.skippedOne : t(copy.skipped, {count: skipped})}
+        </Text>
+      )}
+    </View>
+  );
+};
+
+const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
+  const c = useSimpleColors();
+  const l10n = useContext(L10nContext);
+  const copy = l10n.components.answerReport;
+  const answer = replies
+    .map(reply => reply.content)
+    .filter(content => content && content !== EMPTY_REPLY)
+    .join('\n\n');
+  if (!answer) {
+    return null;
+  }
+  const report = () => {
+    Clipboard.setString(
+      formatAnswerReport({
+        answer,
+        appVersion: DeviceInfo.getVersion(),
+        loadedModel: modelStore.activeModel?.name,
+      }),
+    );
+    Linking.openURL(ANSWER_REPORT_URL).catch(() =>
+      Alert.alert(copy.action, copy.openFailed),
+    );
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      testID="report-answer"
+      onPress={() =>
+        Alert.alert(copy.action, copy.message, [
+          {text: l10n.common.cancel, style: 'cancel'},
+          {text: copy.confirm, onPress: report},
+        ])
+      }
+      style={styles.disclosure}>
+      <Icon name="flag-outline" size={18} color={c.muted} />
+      <Text style={[styles.label, {color: c.muted}]}>{copy.action}</Text>
+    </Pressable>
+  );
+};
+
 const MessageRow = observer(
-  ({message, generating}: {message: MessageType.Any; generating: boolean}) => {
+  ({
+    message,
+    generating,
+    onOpenSource,
+  }: {
+    message: MessageType.Any;
+    generating: boolean;
+    onOpenSource?: OpenSource;
+  }) => {
     const c = useSimpleColors();
 
     if (message.type === 'assistant_turn') {
@@ -85,18 +204,31 @@ const MessageRow = observer(
           visibleStepContent(step) ||
           step.reasoningContent,
       );
+      const replies = (visible.length ? visible : [{}]).map(step => {
+        const partial =
+          generating && (step.partial === true || steps.length === 0);
+        return {
+          ...readChatReply({
+            content: visibleStepContent(step),
+            reasoningContent: step.reasoningContent,
+            partial,
+          }),
+          partial,
+        };
+      });
       return (
         <View testID="ai-message" style={styles.response}>
-          {(visible.length ? visible : [{}]).map((step, i) => {
-            const partial =
-              generating && (step.partial === true || steps.length === 0);
-            const reply = readChatReply({
-              content: visibleStepContent(step),
-              reasoningContent: step.reasoningContent,
-              partial,
-            });
-            return <Reply key={i} {...reply} partial={partial} />;
-          })}
+          {replies.map((reply, i) => (
+            <Reply key={i} {...reply} />
+          ))}
+          {!generating && (
+            <Sources
+              replies={replies}
+              metadata={message.metadata}
+              onOpen={onOpenSource}
+            />
+          )}
+          {!generating && <ReportAnswer replies={replies} />}
         </View>
       );
     }
@@ -111,6 +243,7 @@ const MessageRow = observer(
         return (
           <View testID="ai-message" style={styles.response}>
             <Reply {...reply} />
+            {!generating && <ReportAnswer replies={[reply]} />}
           </View>
         );
       }
@@ -139,88 +272,41 @@ const MessageRow = observer(
 export function Conversation({
   messages,
   generating,
+  compactHeight = false,
+  onOpenSource,
 }: {
   messages: MessageType.Any[];
   generating: boolean;
+  /** Size the list to its messages, so a short chat ends at the composer. */
+  compactHeight?: boolean;
+  /** Opens the place in a document that an answer names. */
+  onOpenSource?: OpenSource;
 }) {
-  const list = useRef<FlatList<MessageType.Any>>(null);
+  const {height} = useWindowDimensions();
   const latest = messages[0];
-  const questionId = messages.find(row => row.author.id === userId)?.id;
-  // Mount the newest row when reopening a long chat. Keep this index fixed
-  // as new rows arrive so virtualized history can still be read normally.
-  const [initialIndex] = useState(() =>
-    messages.length > 10 ? messages.length - 1 : undefined,
-  );
-  // A short list already mounts all its rows. A nonzero initial index
-  // would insert an estimated spacer as tall as the streaming reply.
-  const revealSavedEnd = useRef(
-    initialIndex === undefined && messages.length > 1 && !generating,
-  );
-  const handledQuestion = useRef(
-    generating && latest?.id === questionId ? undefined : questionId,
-  );
-  const dragged = useRef(false);
-  const questionLayout = useRef<{id: string; height: number} | undefined>(
-    undefined,
-  );
-  const showEnd = () => {
-    list.current?.getNativeScrollRef()?.scrollToEnd({animated: false});
-  };
+  // New tokens grow below the existing rows. Only a drag moves the viewport.
   return (
     <FlatList
-      ref={list}
+      scrollsChildToFocus={false}
       data={[...messages].reverse()}
-      initialScrollIndex={initialIndex}
-      onScrollToIndexFailed={() => {
-        // Row heights vary. The native view knows its laid-out end even
-        // when the list has not yet measured the exact reopening index.
-        if (!dragged.current) {
-          showEnd();
-        }
-      }}
+      keyboardDismissMode="none"
+      scrollsToTop={false}
       keyExtractor={message => message.id}
-      contentContainerStyle={styles.messages}
+      style={compactHeight && styles.compactList}
+      // The space scrolls away with a long chat and never depends on the
+      // messages, so the 1st line stays in place while a reply grows.
+      contentContainerStyle={[
+        styles.messages,
+        compactHeight && {
+          paddingTop: Math.min(Math.round(height * 0.12), 140),
+        },
+      ]}
       keyboardShouldPersistTaps="handled"
-      onScrollBeginDrag={() => {
-        dragged.current = true;
-        handledQuestion.current = questionId;
-      }}
-      onContentSizeChange={(_, height) => {
-        if (revealSavedEnd.current) {
-          revealSavedEnd.current = false;
-          if (!dragged.current && !generating) {
-            showEnd();
-          }
-        }
-        if (latest && latest.id === questionId) {
-          questionLayout.current = {id: questionId, height};
-        }
-        if (
-          generating &&
-          latest?.type === 'assistant_turn' &&
-          questionId &&
-          handledQuestion.current !== questionId
-        ) {
-          // Reveal the new reply once. Later text and expanded thinking
-          // grow below a top-origin viewport without moving the reader.
-          handledQuestion.current = questionId;
-          const previous = questionLayout.current;
-          if (previous?.id === questionId) {
-            // The end of the question precedes the start of this answer,
-            // including when the first delivered chunk fills several screens.
-            list.current?.scrollToOffset({
-              offset: previous.height,
-              animated: false,
-            });
-          } else {
-            showEnd();
-          }
-        }
-      }}
       renderItem={({item}) => (
         <MessageRow
           message={item}
           generating={generating && item.id === latest?.id}
+          onOpenSource={onOpenSource}
         />
       )}
     />
@@ -228,6 +314,7 @@ export function Conversation({
 }
 
 const styles = StyleSheet.create({
+  compactList: {flexGrow: 0, flexShrink: 1},
   messages: {paddingVertical: 12, paddingHorizontal: 16},
   outgoing: {
     alignSelf: 'flex-end',
@@ -255,6 +342,14 @@ const styles = StyleSheet.create({
     gap: 4,
     alignItems: 'center',
   },
+  source: {
+    alignSelf: 'flex-start',
+    minHeight: 48,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  sourceText: {flexShrink: 1},
   reasoning: {
     fontSize: 15,
     lineHeight: 23,

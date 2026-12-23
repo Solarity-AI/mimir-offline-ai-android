@@ -4,8 +4,6 @@ import {
   TouchableOpacity,
   Animated,
   Easing,
-  ScrollView,
-  type ScrollViewInstance,
   LayoutAnimation,
   Platform,
   UIManager,
@@ -81,9 +79,6 @@ export const ThinkingBubble: React.FC<ThinkingBubbleProps> = ({
   }, [autoCollapse]);
 
   const chevronRotation = useRef(new Animated.Value(0)).current;
-
-  // Reference to the ScrollView for auto-scrolling
-  const scrollViewRef = useRef<ScrollViewInstance>(null);
 
   const toggleState = () => {
     const isCollapsingTransition =
@@ -202,23 +197,12 @@ export const ThinkingBubble: React.FC<ThinkingBubbleProps> = ({
     bubbleState === BubbleState.EXPANDED && {},
   ];
 
-  const isScrollable = bubbleState === BubbleState.PARTIAL;
+  const isPartial = bubbleState === BubbleState.PARTIAL;
 
   const isContentVisible = bubbleState !== BubbleState.COLLAPSED;
 
   // Scale animation for chevron on tap
   const chevronScale = useRef(new Animated.Value(1)).current;
-
-  // Auto-scroll to the bottom when content changes
-  useEffect(() => {
-    // Only auto-scroll if we're in the partial state (scrollable)
-    if (isScrollable && scrollViewRef.current) {
-      // Use setTimeout to ensure the content has been rendered
-      setTimeout(() => {
-        scrollViewRef.current?.scrollToEnd({animated: true});
-      }, 100);
-    }
-  }, [children, isScrollable]); // Re-run when children or scrollable state changes
 
   // Animate chevron scale on state change
   const animateChevronScale = () => {
@@ -336,19 +320,9 @@ export const ThinkingBubble: React.FC<ThinkingBubbleProps> = ({
         {isContentVisible && (
           <>
             {/* When animating from collapsed to partial, use a simpler view for better performance */}
-            {isScrollable && isAnimating ? (
-              // Simple ScrollView without MaskedView during animation for better performance
-              <ScrollView
-                ref={scrollViewRef}
-                style={styles.contentContainer}
-                scrollEnabled={false}
-                showsVerticalScrollIndicator={false}
-                onContentSizeChange={() =>
-                  scrollViewRef.current?.scrollToEnd({animated: true})
-                }>
-                {children}
-              </ScrollView>
-            ) : isScrollable ? (
+            {isPartial && isAnimating ? (
+              <View style={styles.contentContainer}>{children}</View>
+            ) : isPartial ? (
               // Use MaskedView only when not animating from collapsed to partial
               <MaskedView
                 testID="masked-view"
@@ -366,16 +340,7 @@ export const ThinkingBubble: React.FC<ThinkingBubbleProps> = ({
                   </View>
                 }>
                 {/* The actual content that will be masked */}
-                <ScrollView
-                  ref={scrollViewRef}
-                  style={styles.contentContainer}
-                  scrollEnabled={false}
-                  showsVerticalScrollIndicator={false}
-                  onContentSizeChange={() =>
-                    scrollViewRef.current?.scrollToEnd({animated: true})
-                  }>
-                  {children}
-                </ScrollView>
+                <View style={styles.contentContainer}>{children}</View>
               </MaskedView>
             ) : (
               <View style={styles.contentContainer}>{children}</View>

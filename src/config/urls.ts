@@ -116,8 +116,8 @@ export const urls = {
 
   // Stored identity of a model file, always on the official site; the
   // download request goes through hfRequestUrl.
-  modelDownloadFile: (modelId: string, filename: string) =>
-    `${HF_DOMAIN}/${modelId}/resolve/main/${filename}`,
+  modelDownloadFile: (modelId: string, filename: string, revision = 'main') =>
+    `${HF_DOMAIN}/${modelId}/resolve/${revision}/${filename}`,
   // Web page link, opened in the browser; stays on the official site.
   modelWebPage: (modelId: string) => `${HF_DOMAIN}/${modelId}`,
 };

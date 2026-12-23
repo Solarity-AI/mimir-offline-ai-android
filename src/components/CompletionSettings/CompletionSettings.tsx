@@ -28,6 +28,8 @@ interface Props {
   onChange: (name: string, value: any) => void;
   disabled?: boolean;
   serverDefaults?: Samplers;
+  /** What the model's maker recommends, for each value the user left alone. */
+  makerValues?: Samplers;
 }
 
 export const CompletionSettings: React.FC<Props> = ({
@@ -35,6 +37,7 @@ export const CompletionSettings: React.FC<Props> = ({
   onChange,
   disabled = false,
   serverDefaults,
+  makerValues,
 }) => {
   const theme = useTheme();
   const styles = createStyles(theme);
@@ -96,6 +99,23 @@ export const CompletionSettings: React.FC<Props> = ({
     }
   };
 
+  const renderMakerValue = (name: SamplerParam) => {
+    const value = makerValues?.[name];
+    if (value === undefined) {
+      return null;
+    }
+    return (
+      <Text
+        variant="labelSmall"
+        style={styles.serverDefault}
+        testID={`${name}-maker-value`}>
+        {t(l10n.components.completionSettings.usingMakerValue, {
+          value: String(value),
+        })}
+      </Text>
+    );
+  };
+
   const renderSlider = ({name}: {name: SamplerParam}) => {
     const metadata = COMPLETION_PARAMS_METADATA[name];
     const range =
@@ -119,6 +139,7 @@ export const CompletionSettings: React.FC<Props> = ({
           disabled={disabled}
         />
         {renderServerDefault(name)}
+        {renderMakerValue(name)}
       </View>
     );
   };

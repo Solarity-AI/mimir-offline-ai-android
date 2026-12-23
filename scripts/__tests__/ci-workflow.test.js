@@ -10,13 +10,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
-const BASH =
-  process.platform === 'win32'
-    ? fs.existsSync(GIT_BASH)
-      ? GIT_BASH
-      : 'bash'
-    : 'bash';
+const {resolveBash} = require('../lib/bash');
+
+const BASH = resolveBash();
 
 describe('CI workflow native artifact skipping', () => {
   it('sets RNLLAMA_SKIP_POSTINSTALL=1 on Install dependencies in ci.yml', () => {

@@ -1,5 +1,5 @@
 import {makeAutoObservable, runInAction} from 'mobx';
-import {isToday, isYesterday} from 'date-fns';
+import {differenceInCalendarDays, isToday, isYesterday} from 'date-fns';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import {
@@ -1179,9 +1179,9 @@ class ChatSessionStore {
         const date = new Date(session.date);
         let dateKey: string;
         const today = new Date();
-        const daysAgo = Math.ceil(
-          (today.getTime() - date.getTime()) / (1000 * 3600 * 24),
-        );
+        // Calendar days, not elapsed hours: a chat from 6 days ago at an
+        // earlier hour must stay in the same bucket as one later that day.
+        const daysAgo = differenceInCalendarDays(today, date);
 
         if (isToday(date)) {
           dateKey = this.dateGroupNames.today;

@@ -5,12 +5,15 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
+import com.pocketpal.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -31,8 +34,29 @@ class BackgroundProofServiceTest {
     }
 
     @Test
-    fun theServiceRunsAsADataSyncForegroundService() {
-        assertTrue(serviceInfo().foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC != 0)
+    fun onlyTheIsolatedInferenceBenchmarkUsesSpecialUseOnAndroid14AndLater() {
+        val sync = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        val isolated = BuildConfig.FLAVOR == "e2e"
+        assertEquals(if (isolated) sync or special else sync, serviceInfo().foregroundServiceType)
+        val permissions = context.packageManager.getPackageInfo(
+            context.packageName, PackageManager.GET_PERMISSIONS,
+        ).requestedPermissions.orEmpty()
+        assertEquals(isolated, "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" in permissions)
+        for (run in listOf("mimir-long-answer", "mimir-catalog-check")) {
+            assertEquals(if (isolated) special else sync, proofForegroundType(run))
+            assertEquals(sync, proofForegroundType(run, 33))
+            assertEquals(0, proofForegroundType(run, 28))
+        }
+        assertEquals(sync, proofForegroundType("a downloaded model"))
+        assertEquals(sync, proofForegroundType(null))
+    }
+
+    @Test
+    fun aPlatformTimeoutStopsTheService() {
+        val service = Robolectric.buildService(BackgroundProofService::class.java).create().get()
+        service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        assertTrue(shadowOf(service).isStoppedBySelf)
     }
 
     @Test

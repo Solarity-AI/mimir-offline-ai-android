@@ -1,18 +1,34 @@
 name: Release APK
 
 # Builds a signed arm64 release APK and publishes it as a GitHub release.
-# Manual only: a maintainer starts it from the Actions tab or with
-# `gh workflow run release.yml -f tag=v0.1.0-mvp.1 -f prerelease=true`.
+# Started by hand from the Actions tab or with
+# `gh workflow run release.yml -f tag=v0.1.18`,
+# or by nightly-release.yml at 00:00 Dallas time when main changed (#291).
+# A release is a real release marked Latest; add `-f prerelease=true` only
+# for a test build that phones should not pick up as the newest (#304).
+# Tag v<major>.<minor>.<patch>, title "<tag> · <Dallas date>" (#306).
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to create, e.g. v0.1.0-mvp.1
+        description: Release tag to create, e.g. v0.1.18
         required: true
       prerelease:
-        description: Mark as a pre-release
+        description: Mark as a pre-release (test build, not Latest)
         type: boolean
-        default: true
+        default: false
+      dry_run:
+        description: Build and sign but do not publish
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      prerelease:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,11 +43,11 @@ jobs:
     # Signed builds come only from main, never from a branch a pull request
     # could have changed.
     if: github.ref == 'refs/heads/main'
-    # The signing key must never reach a machine that ran other jobs. Releases
-    # run only on a runner with its own label, registered as an ephemeral
-    # (single-job) runner on a fresh machine or OS user just before a release
-    # and removed after it. Until one is registered this job waits in the queue.
-    runs-on: [self-hosted, pocketpal-release]
+    # The signing key must never reach a machine that ran other jobs. A
+    # GitHub-hosted runner is a fresh single-use VM for every job, so no
+    # pull-request code ran on it and nobody has to register a runner for the
+    # nightly release (#291).
+    runs-on: ubuntu-latest
     # The signing secrets live only in the `release` environment, which only
     # the main branch may deploy to.
     environment: release
@@ -50,6 +66,8 @@ jobs:
           # Dependency install and build scripts must not find a write token
           # in .git/config; only the publish step gets one, as GH_TOKEN.
           persist-credentials: false
+          # Tags and history for the release notes.
+          fetch-depth: 0
 
       # React Native ships a prebuilt Hermes compiler only for Linux x86_64,
       # macOS and Windows. On any other host the JS bundle task fails with
@@ -62,11 +80,41 @@ jobs:
             *) echo "::error::release runner is $HOST; React Native has no Hermes compiler for it. Register the pocketpal-release runner on a Linux x86_64 or macOS host."; exit 1 ;;
           esac
 
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Set up Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # A tag without a hand-written notes file (the nightly release) gets
+      # notes generated from the pull requests merged since the last release.
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES="docs/release-notes/$TAG.md"
+          if [ ! -f "$NOTES" ]; then
+            PREV="$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName')"
+            node scripts/release/nightly.js notes "$PREV" "$GITHUB_SHA" "$NOTES" "$TAG"
+            echo "Generated $NOTES from pull requests merged since $PREV."
+          fi
+          # versionCode 160 + N for v0.1.N, so every tag installs over the last.
+          node scripts/release/nightly.js version "$TAG" > "$RUNNER_TEMP/version.txt"
+          echo "MIMIR_VERSION_CODE=$(sed -n 's/^code=//p' "$RUNNER_TEMP/version.txt")" >> "$GITHUB_ENV"
+          echo "MIMIR_VERSION_NAME=$(sed -n 's/^name=//p' "$RUNNER_TEMP/version.txt")" >> "$GITHUB_ENV"
+
       - name: Check the tag
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::tag must look like v1.2.3 or v1.2.3-mvp.1"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must look like v1.2.3"; exit 1; }
           # An existing tag must point at the commit being built, so the tag
           # and the APK always name the same source.
           git fetch --quiet --tags origin
@@ -83,6 +131,11 @@ jobs:
           echo "GRADLE_USER_HOME=$RUNNER_TEMP/release-gradle" >> "$GITHUB_ENV"
           echo "YARN_CACHE_FOLDER=$RUNNER_TEMP/release-yarn" >> "$GITHUB_ENV"
 
+      # The Gradle wrapper downloads Gradle with a single try, so 1 bad answer
+      # from its server failed a release (#303). Fetch it here with retries.
+      - name: Download Gradle
+        run: bash scripts/ci/fetch-gradle.sh
+
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
@@ -91,6 +144,10 @@ jobs:
 
       - name: Write placeholder build config
         run: scripts/ci/write-placeholder-config.sh
+
+      # The release commit itself must pass the checks, before the key exists.
+      - name: Lint, typecheck and unit tests
+        run: yarn lint && yarn typecheck && yarn test
 
       - name: Write the signing key
         env:
@@ -115,7 +172,14 @@ jobs:
           export ANDROID_NDK_MAX_JOBS="${ANDROID_NDK_MAX_JOBS:-2}"
           export ANDROID_NDK_LINK_JOBS="${ANDROID_NDK_LINK_JOBS:-1}"
           export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$ANDROID_NDK_MAX_JOBS}"
-          ./gradlew --no-daemon --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdRelease
+          # Every Metro transform worker inherits that heap ceiling, and Metro
+          # sizes its pool from the host's cores, not the container's CPU cap.
+          # Several 4 GB workers next to Gradle's JVM got the bundle step
+          # SIGKILLed (exit 137) by the 8g container (#276).
+          export METRO_MAX_WORKERS="${METRO_MAX_WORKERS:-1}"
+          ./gradlew --no-daemon --max-workers="${GRADLE_MAX_WORKERS:-3}" \
+            -PmimirVersionCode="$MIMIR_VERSION_CODE" -PmimirVersionName="$MIMIR_VERSION_NAME" \
+            assembleProdRelease
 
       - name: Remove the signing key and release caches
         if: always()
@@ -124,6 +188,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/release-gradle" "$RUNNER_TEMP/release-yarn"
 
       - name: Publish the release
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -141,6 +206,8 @@ jobs:
           OUT="mimir-${TAG}-arm64.apk"
           cp "$APK_DIR/app-prod-release.apk" "$OUT"
           shasum -a 256 "$OUT" > "$OUT.sha256"
-          FLAG=""
-          [ "$PRERELEASE" = "true" ] && FLAG="--prerelease"
-          gh release create "$TAG" "$OUT" "$OUT.sha256" --target "$GITHUB_SHA" --title "Mimir · Offline AI $TAG" $FLAG --notes-file docs/release-notes/"$TAG".md
+          # Real release marked Latest by default; a pre-release only when
+          # asked for, and never Latest (#304).
+          FLAG="--latest"
+          [ "$PRERELEASE" = "true" ] && FLAG="--prerelease --latest=false"
+          gh release create "$TAG" "$OUT" "$OUT.sha256" --target "$GITHUB_SHA" --title "$TAG · $(TZ=America/Chicago date +%F)" $FLAG --notes-file docs/release-notes/"$TAG".md

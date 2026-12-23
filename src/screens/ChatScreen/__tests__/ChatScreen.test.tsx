@@ -141,7 +141,8 @@ describe('ChatScreen', () => {
       fireEvent.press(sendButton);
     });
 
-    expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledWith(
+    expect(chatSessionStore.addMessageToSession).toHaveBeenCalledWith(
+      chatSessionStore.activeSessionId,
       expect.objectContaining({
         author: expect.objectContaining({id: 'h3o3lc5xj'}),
         text: 'Completion failed: Completion failed',

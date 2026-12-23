@@ -251,13 +251,8 @@ describe('CLI output path and threshold validation', () => {
 describe('e2e/scripts/memory-profile.sh CLI exit codes', () => {
   const ROOT = path.join(__dirname, '..', '..');
   const SCRIPT = path.join(ROOT, 'e2e', 'scripts', 'memory-profile.sh');
-  const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
-  const BASH =
-    process.platform === 'win32'
-      ? fs.existsSync(GIT_BASH)
-        ? GIT_BASH
-        : 'bash'
-      : 'bash';
+  const {resolveBash} = require('../lib/bash');
+  const BASH = resolveBash();
 
   it('exits 0 on --help and exits 2 on unknown option or missing --platform', () => {
     expect(fs.readFileSync(SCRIPT).includes(13)).toBe(false);

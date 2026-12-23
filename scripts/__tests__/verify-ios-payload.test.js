@@ -3,6 +3,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const {bashPathList, resolveBash} = require('../lib/bash');
+
+const BASH = resolveBash();
+
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'verify-ios-payload.sh');
 const CHECKS = {
@@ -55,11 +59,11 @@ function makeApp(name = 'PocketPal.app') {
 function run(args, {otool = OTOOL_CLEAN, nm = NM_MARKED, env = {}} = {}) {
   fs.writeFileSync(path.join(tmp, 'otool.out'), otool);
   fs.writeFileSync(path.join(tmp, 'nm.out'), nm);
-  const result = spawnSync('bash', [SCRIPT, ...args], {
+  const result = spawnSync(BASH, [SCRIPT, ...args], {
     encoding: 'utf-8',
     env: {
       ...process.env,
-      PATH: `${path.join(tmp, 'bin')}:${process.env.PATH}`,
+      PATH: bashPathList([path.join(tmp, 'bin'), process.env.PATH]),
       STUB_OTOOL_OUT: path.join(tmp, 'otool.out'),
       STUB_NM_OUT: path.join(tmp, 'nm.out'),
       ...env,

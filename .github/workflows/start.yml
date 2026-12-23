@@ -1,0 +1,34 @@
+name: Start command
+
+# Runs ./start.sh of the README when the script or the packages change, on the
+# repository's own self-hosted runner. Pull requests from forks never run here.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - start.sh
+      - package.json
+      - yarn.lock
+      - .github/workflows/start.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  start:
+    name: Start command
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, pocketpal-ci]
+    timeout-minutes: 15
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Run the start command
+        run: ./start.sh

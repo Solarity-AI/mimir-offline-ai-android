@@ -1,5 +1,5 @@
 import React from 'react';
-import {Platform} from 'react-native';
+import {Dimensions, Platform, StyleSheet} from 'react-native';
 import {act} from 'react-test-renderer';
 
 import {fireEvent, render, waitFor} from '../../../../jest/test-utils';
@@ -210,6 +210,42 @@ describe('BenchmarkRunnerScreen', () => {
       expect(view.getByLabelText('running:long-answer')).toBeTruthy();
       expect(view.queryByTestId('bench-reset-button')).toBeNull();
     });
+
+    it.each([
+      [360, 780, undefined, 520],
+      [2560, 1440, 'row', 960],
+    ])(
+      'keeps margins around the progress card at %i × %i',
+      async (width, height, flexDirection, maxWidth) => {
+        const before = Dimensions.get('window');
+        const size = {width, height, scale: 1, fontScale: 1};
+        act(() => Dimensions.set({window: size, screen: size}));
+        try {
+          const view = render(
+            <BenchmarkRunnerScreen
+              __runner={jest.fn(async (_, show) => show('running:long-answer'))}
+              __loadConfig={jest.fn().mockResolvedValue(VALID_CONFIG)}
+            />,
+          );
+          await act(async () => {
+            fireEvent.press(view.getByTestId('bench-run-button'));
+          });
+          const canvas = view.getByTestId('bench-runner-screen').props
+            .contentContainerStyle;
+          expect(StyleSheet.flatten(canvas)).toMatchObject({
+            paddingHorizontal: 16,
+            paddingVertical: 24,
+          });
+          const card = StyleSheet.flatten(
+            view.getByTestId('bench-runner-trial').props.style,
+          );
+          expect(card.maxWidth).toBe(maxWidth);
+          expect(card.flexDirection).toBe(flexDirection);
+        } finally {
+          act(() => Dimensions.set({window: before, screen: before}));
+        }
+      },
+    );
 
     it('reset returns status to idle', async () => {
       const runner = jest.fn(async (_cfg, setStatus) => {
