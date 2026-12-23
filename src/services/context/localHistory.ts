@@ -111,7 +111,10 @@ export async function localHistory({
   let committed = promptTokens;
   for (let i = 0; i < end; i++) {
     const message = messageFor(rows[i]);
-    if (!message) {
+    const newer = entries[entries.length - 1]?.messages[0].role;
+    // A question without an answer, for example after Stop, stays out: strict
+    // chat templates refuse 2 user turns in a row.
+    if (!message || (message.role === 'user' && newer !== 'assistant')) {
       continue;
     }
     const cost = await counter.countMessage(message);

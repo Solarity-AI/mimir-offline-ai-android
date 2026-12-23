@@ -27,7 +27,7 @@ import {
 
 import {l10n} from '../../locales';
 import {assistant} from '../../utils/chat';
-import {ModelOrigin} from '../../utils/types';
+import {ModelOrigin, type MessageType} from '../../utils/types';
 import {
   RemoteModelNotReadyError,
   RemoteModelRequestWithdrawnError,
@@ -246,13 +246,41 @@ describe('useChatSession', () => {
       await result.current.handleSendPress(textMessage);
     });
 
-    expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledWith(
+    expect(chatSessionStore.addMessageToSession).toHaveBeenCalledWith(
+      'session-1',
       expect.objectContaining({
         text: `Completion failed: ${errorMessage}`,
         author: assistant,
       }),
     );
   });
+
+  it.each([
+    ['another chat', 'session-2'],
+    ['the page of a new chat', null],
+  ])(
+    'keeps an error in the chat of its question when %s is open by then',
+    async (_, openChat) => {
+      modelStore.context!.completion = jest.fn(async () => {
+        chatSessionStore.activeSessionId = openChat;
+        throw new Error('Some general error');
+      });
+      const {result} = renderHook(() =>
+        useChatSession({current: null}, textMessage.author, mockAssistant),
+      );
+      await act(async () => {
+        await result.current.handleSendPress(textMessage);
+      });
+      const text = 'Completion failed: Some general error';
+      expect(chatSessionStore.addMessageToSession).toHaveBeenCalledWith(
+        'session-1',
+        expect.objectContaining({text}),
+      );
+      expect(
+        chatSessionStore.addMessageToCurrentSession,
+      ).not.toHaveBeenCalledWith(expect.objectContaining({text}));
+    },
+  );
 
   it('maps the speculative draft-context failure to friendly copy', async () => {
     // Low-RAM devices throw this at first completion; the raw native string
@@ -271,7 +299,8 @@ describe('useChatSession', () => {
       await result.current.handleSendPress(textMessage);
     });
 
-    expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledWith(
+    expect(chatSessionStore.addMessageToSession).toHaveBeenCalledWith(
+      'session-1',
       expect.objectContaining({
         text: l10n.en.chat.speculativeInitFailed,
         author: assistant,
@@ -298,9 +327,9 @@ describe('useChatSession', () => {
       await result.current.handleSendPress(textMessage);
     });
 
-    const texts = (
-      chatSessionStore.addMessageToCurrentSession as jest.Mock
-    ).mock.calls.map(call => call[0]?.text);
+    const texts = jest
+      .mocked(chatSessionStore.addMessageToSession)
+      .mock.calls.map(([, row]) => (row as MessageType.Text).text);
     expect(texts).toContain(l10n.en.chat.toolCallTruncated);
     expect(
       texts.filter(text => text?.startsWith(l10n.en.chat.completionFailed)),
