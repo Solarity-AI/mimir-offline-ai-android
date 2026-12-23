@@ -1,5 +1,6 @@
 // Reachable only in an E2E bundle. Both the screen and the shell-only
 // foreground service run the same 3 fresh turns, without a chat database.
+// catalogCheck.ts shares the staging, the load, the reply and the cleanup.
 import * as fs from '@dr.pogodin/react-native-fs';
 import {
   initLlama,
@@ -38,21 +39,30 @@ const settings = {
 };
 let running = false;
 
+/** 1 pinned file on Hugging Face. */
+export type PinnedFile = {
+  hfModelId: string;
+  filename: string;
+  size: number;
+  sha256: string;
+};
+
 // Only the E2E app writes the private marker. Never touch unmarked files or
 // the normal ModelStore destination, which can be shared with production.
 async function clearOwned() {
   if (await fs.exists(owner)) {
-    const hash = await fs.readFile(owner, 'utf8');
-    if (!/^[a-f0-9]{64}$/.test(hash)) {
+    // 1 hash per line: the chat file, then its projector when it has one.
+    const hashes = (await fs.readFile(owner, 'utf8')).split('\n');
+    if (!hashes.every(hash => /^[a-f0-9]{64}$/.test(hash))) {
       throw new Error('bad-marker');
     }
-    const target = `${folder}/${hash}.gguf`;
+    const targets = hashes.map(hash => `${folder}/${hash}.gguf`);
     for (const job of await downloads.getActiveDownloads()) {
-      if (job.destination === target) {
+      if (targets.includes(job.destination)) {
         await downloads.cancelDownload(job.id);
       }
     }
-    for (const file of [target, target + '.part']) {
+    for (const file of targets.flatMap(target => [target, target + '.part'])) {
       if (await fs.exists(file)) {
         if (!(await fs.stat(file)).isFile()) {
           throw new Error('unexpected-directory');
@@ -67,14 +77,29 @@ async function clearOwned() {
   }
 }
 
-async function stage(model: (typeof models)[number], config: BenchConfig) {
-  const {size, sha256, hfModelId, filename} = model;
-  const destination = `${folder}/${sha256}.gguf`;
+// Marks every file as owned before the first one arrives, so a stopped run
+// leaves nothing behind that the next one cannot remove.
+async function stage(files: readonly PinnedFile[], config: ProofConfig) {
   await fs.mkdir(folder);
   await clearOwned();
-  await fs.writeFile(owner, sha256, 'utf8');
-  if (config.preseeded === true) {
-    const source = `${dir}/bench-source-${config.runId}.gguf`;
+  await fs.writeFile(owner, files.map(f => f.sha256).join('\n'), 'utf8');
+  const paths: string[] = [];
+  for (const [i, file] of files.entries()) {
+    const name = `bench-source-${config.runId}${i ? '-projector' : ''}.gguf`;
+    paths.push(
+      await place(file, config.preseeded === true ? `${dir}/${name}` : null),
+    );
+  }
+  if ((await fs.readDir(folder)).length !== files.length) {
+    throw new Error('unexpected-download');
+  }
+  return paths;
+}
+
+async function place(file: PinnedFile, source: string | null) {
+  const {size, sha256, hfModelId, filename} = file;
+  const destination = `${folder}/${sha256}.gguf`;
+  if (source) {
     const stat = await fs.stat(source);
     if (
       !stat.isFile() ||
@@ -112,17 +137,23 @@ async function stage(model: (typeof models)[number], config: BenchConfig) {
       throw new Error('checksum');
     }
   }
-  if (
-    Number((await fs.stat(destination)).size) !== size ||
-    (await fs.readDir(folder)).length !== 1
-  ) {
+  if (Number((await fs.stat(destination)).size) !== size) {
     throw new Error('unexpected-download');
   }
   return destination;
 }
 
-async function answer(ctx: LlamaContext, index: number, max: number) {
-  const prompt = LONG_ANSWER_PROMPTS[index];
+type Ask = {
+  prompt: string;
+  /** Token cap of a model that cannot think, and of one that can. */
+  maxTokens: number;
+  maxTokensThinking: number;
+  stopAtChars: number;
+};
+
+/** 1 fresh chat turn. Returns counts only, never the prompt or the answer. */
+export async function reply(ctx: LlamaContext, ask: Ask) {
+  const {prompt, maxTokens, maxTokensThinking, stopAtChars} = ask;
   const draft = localChatParams(prompt, undefined, settings.n_ctx, undefined);
   const template = (await ctx.getFormattedChat(
     draft.messages ?? [],
@@ -144,7 +175,7 @@ async function answer(ctx: LlamaContext, index: number, max: number) {
   const mayThink = !!(
     template.thinking_start_tag || template.thinking_forced_open
   );
-  const cap = mayThink ? max : 2400;
+  const cap = mayThink ? maxTokensThinking : maxTokens;
   const stop = () => native.stopCompletion();
   const start = Date.now();
   let last = start;
@@ -192,8 +223,8 @@ async function answer(ctx: LlamaContext, index: number, max: number) {
       reasoning = data.reasoning_content ?? reasoning;
       answerText = data.content ?? answerText;
       if (
-        answerText.length >= 6000 &&
-        Array.from(visibleText(answerText)).length >= 6000
+        answerText.length >= stopAtChars &&
+        Array.from(visibleText(answerText)).length >= stopAtChars
       ) {
         limit = true;
         stopQuietly(stop);
@@ -204,14 +235,13 @@ async function answer(ctx: LlamaContext, index: number, max: number) {
     }
     const text = Array.from(
       visibleText(limit ? answerText : (result.content ?? answerText)),
-    ).slice(0, 6000);
+    ).slice(0, stopAtChars);
     // Prompt evaluation can emit a token that the timing counter excludes.
     const tokenLimit =
       !result.interrupted && result.stopped_limit ? cap : undefined;
     const ended =
       !result.interrupted && (result.stopped_eos || result.stopped_word);
     return {
-      prompt: PROMPT_IDS[index],
       chars: text.length,
       tokenLimit,
       unique5: unique5(text.join('')),
@@ -234,11 +264,46 @@ async function answer(ctx: LlamaContext, index: number, max: number) {
   }
 }
 
-export async function runLongAnswer(
-  config: BenchConfig,
-  onTurn?: (count: number) => void,
+export type ProofConfig = Pick<
+  BenchConfig,
+  'runId' | 'preseeded' | 'models' | 'backends'
+>;
+
+/** The catalog entry a config names. Refuses a config with any other pin. */
+export function pinnedEntry({models: asked, backends}: ProofConfig) {
+  const model = asked[0];
+  const file = model?.quants?.[0];
+  const pin = models.find(m => m.id === model?.id && !m.excluded);
+  if (
+    !pin ||
+    asked.length !== 1 ||
+    model.quants.length !== 1 ||
+    model.hfModelId !== pin.hfModelId ||
+    file.filename !== pin.filename ||
+    file.sha256 !== pin.sha256 ||
+    file.size !== pin.size ||
+    file.quant !== pin.quant ||
+    backends?.length !== 1 ||
+    backends[0] !== 'cpu'
+  ) {
+    throw new Error('invalid-config');
+  }
+  return pin;
+}
+
+/**
+ * 1 proof run: checks the config, stages the pinned files, loads the model on
+ * the processor and asks. The report is rewritten after each step. The staged
+ * files are removed whatever happens.
+ */
+export async function runProof(
+  config: ProofConfig,
+  rows: Record<string, unknown[]>,
+  // Throws on a refused config, else returns the entry and its files.
+  check: () => {id: string; files: PinnedFile[]},
+  ask: (ctx: LlamaContext, save: () => Promise<void>) => Promise<void>,
 ) {
-  const {runId, maxTokens, prompts} = config;
+  const {runId} = config;
   if (
     running ||
     typeof runId !== 'string' ||
@@ -248,43 +313,21 @@ export async function runLongAnswer(
     throw new Error('invalid-run');
   }
   const path = `${dir}/benchmark-report-${runId}.json`;
-  const runs: Awaited<ReturnType<typeof answer>>[] = [];
-  const report: Record<string, unknown> = {runId, runs, cleanup: false};
+  const report: Record<string, unknown> = {runId, ...rows, cleanup: false};
   const save = () => fs.writeFile(path, JSON.stringify(report), 'utf8');
   let phase = 'config';
   let entered = false;
   let ctx: LlamaContext | undefined;
   running = true;
   try {
-    const model = config.models[0];
-    const file = model?.quants?.[0];
-    const pin = models.find(m => m.id === model?.id && !m.excluded);
-    if (
-      !pin ||
-      config.mode !== 'long_answer' ||
-      config.models.length !== 1 ||
-      model.quants.length !== 1 ||
-      model.hfModelId !== pin.hfModelId ||
-      file.filename !== pin.filename ||
-      file.sha256 !== pin.sha256 ||
-      file.size !== pin.size ||
-      file.quant !== pin.quant ||
-      config.backends?.length !== 1 ||
-      config.backends[0] !== 'cpu' ||
-      (maxTokens !== 2400 && maxTokens !== 3200) ||
-      config.stopAtChars !== 6000 ||
-      JSON.stringify(prompts) !== JSON.stringify(LONG_ANSWER_PROMPTS)
-    ) {
-      throw new Error('invalid-config');
-    }
-    const {id, hfModelId, filename, size, sha256} = pin;
+    const {id, files} = check();
+    const {hfModelId, filename, size, sha256} = files[0];
     Object.assign(report, {id, hfModelId, filename, size, sha256});
-    onTurn?.(0);
     await save();
     phase = 'download';
     await modelStore.enterBenchmarkMode();
     entered = true;
-    const target = await stage(pin, config);
+    const [target] = await stage(files, config);
     phase = 'load';
     const start = Date.now();
     ctx = await initLlama({
@@ -296,18 +339,7 @@ export async function runLongAnswer(
     report.load = {...settings, seconds: (Date.now() - start) / 1000};
     await save();
     phase = 'answer';
-    for (let i = 0; i < 3; i++) {
-      if (i) {
-        await wait(60000);
-      }
-      const row = await answer(ctx, i, maxTokens);
-      runs.push(row);
-      onTurn?.(runs.length);
-      await save();
-      if (row.stop === 'error' || row.stop === 'stalled') {
-        throw new Error(row.stop);
-      }
-    }
+    await ask(ctx, save);
     phase = 'complete';
   } catch {
     // Keep error text and all generated text off disk.
@@ -337,15 +369,70 @@ export async function runLongAnswer(
   }
 }
 
-export async function runHeadless(runId: string) {
+/** Refuses a turn that broke off, after its counts are saved. */
+export function requireFinished(row: {stop: string}) {
+  if (row.stop === 'error' || row.stop === 'stalled') {
+    throw new Error(row.stop);
+  }
+}
+
+export async function runLongAnswer(
+  config: BenchConfig,
+  onTurn?: (count: number) => void,
+) {
+  const {maxTokens, prompts} = config;
+  const runs: object[] = [];
+  await runProof(
+    config,
+    {runs},
+    () => {
+      const pin = pinnedEntry(config);
+      if (
+        config.mode !== 'long_answer' ||
+        (maxTokens !== 2400 && maxTokens !== 3200) ||
+        config.stopAtChars !== 6000 ||
+        JSON.stringify(prompts) !== JSON.stringify(LONG_ANSWER_PROMPTS)
+      ) {
+        throw new Error('invalid-config');
+      }
+      onTurn?.(0);
+      return {id: pin.id, files: [pin]};
+    },
+    async (ctx, save) => {
+      for (let i = 0; i < 3; i++) {
+        if (i) {
+          await wait(60000);
+        }
+        const row = await reply(ctx, {
+          prompt: LONG_ANSWER_PROMPTS[i],
+          maxTokens: 2400,
+          maxTokensThinking: maxTokens!,
+          stopAtChars: 6000,
+        });
+        runs.push({prompt: PROMPT_IDS[i], ...row});
+        onTurn?.(runs.length);
+        await save();
+        requireFinished(row);
+      }
+    },
+  );
+}
+
+/** The pushed config, when it belongs to the run the adb shell named. */
+export async function runNamed<T extends {runId?: string}>(
+  runId: string,
+  run: (config: T) => Promise<void>,
+) {
   try {
     const config = JSON.parse(
       await fs.readFile(`${dir}/bench-config.json`, 'utf8'),
     );
     if (config.runId === runId) {
-      await runLongAnswer(config);
+      await run(config);
     }
   } catch {
     // Missing config or mismatched run ID must never trigger a stale test.
   }
 }
+
+export const runHeadless = (runId: string) => runNamed(runId, runLongAnswer);
