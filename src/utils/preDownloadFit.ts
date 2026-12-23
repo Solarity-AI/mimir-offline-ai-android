@@ -35,10 +35,7 @@ import {
 } from './types';
 
 export type PreDownloadFitKind =
-  | 'fits'
-  | 'fits_smaller_context'
-  | 'will_not_fit'
-  | 'unknown';
+  'fits' | 'fits_smaller_context' | 'will_not_fit' | 'unknown';
 
 export interface PreDownloadFitAssessment {
   kind: PreDownloadFitKind;

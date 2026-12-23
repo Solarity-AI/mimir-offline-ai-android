@@ -46,7 +46,7 @@ export function tokenizeWithSpans(text: string): TokenSpan[] {
     if (raw.length <= MAX_CHARS_PER_SUBTOKEN) {
       spans.push({start, end: start + raw.length});
     } else {
-      for (let offset = 0; offset < raw.length; ) {
+      for (let offset = 0; offset < raw.length;) {
         let subEnd = Math.min(offset + MAX_CHARS_PER_SUBTOKEN, raw.length);
         if (subEnd < raw.length) {
           const prev = raw.charCodeAt(subEnd - 1);

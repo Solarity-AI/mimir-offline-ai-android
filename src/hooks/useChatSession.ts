@@ -858,8 +858,7 @@ export type UndoneSend = {
 
 /** What the model gets for a question, or why there is no answer to it. */
 export type PreparedPrompt =
-  | {text: string; metadata: Record<string, unknown>}
-  | {notice: string};
+  {text: string; metadata: Record<string, unknown>} | {notice: string};
 
 /** Resolves to undefined as soon as the signal aborts. */
 const unlessAborted = <T>(work: Promise<T>, signal: AbortSignal) =>
@@ -1102,8 +1101,7 @@ export const useChatSession = (
 
     let modelMessage = message;
     let turn:
-      | {sessionId: string; metadata: Record<string, unknown>}
-      | undefined;
+      {sessionId: string; metadata: Record<string, unknown>} | undefined;
     if (localChatOnly && opts.preparePrompt && activeSession) {
       const sessionId = activeSession.id;
       const prepared = await unlessAborted(

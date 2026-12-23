@@ -7,11 +7,7 @@ const EXPIRED_TOKEN_RE =
   /\b(expired|revoked)\b|invalid\s+(or\s+expired\s+)?token|token\s+(is\s+)?(invalid|expired|revoked)/i;
 
 export type HfAccessErrorKind =
-  | 'missingToken'
-  | 'tokenDisabled'
-  | 'expiredToken'
-  | 'forbidden'
-  | 'other';
+  'missingToken' | 'tokenDisabled' | 'expiredToken' | 'forbidden' | 'other';
 
 export interface HfModelLinkSource {
   hfUrl?: string;

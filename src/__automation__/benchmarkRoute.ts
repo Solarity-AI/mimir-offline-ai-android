@@ -5,7 +5,7 @@
 // Lives under src/__automation__/ so the automation protocol stays inside
 // the same boundary as the runner screen and the dispatch helpers. The two
 // allow-listed prod-reachable mount points (App.tsx and src/hooks/
-// useDeepLinking.ts; see the no-restricted-imports allow-list in .eslintrc)
+// useDeepLinking.ts; see the no-restricted-imports allow-list in eslint.config.js)
 // are the only places outside this folder that may import from here.
 //
 // Pure module: no side effects, no logging, no navigation. The helpers

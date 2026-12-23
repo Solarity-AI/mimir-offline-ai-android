@@ -151,15 +151,13 @@ function passingGates(): Record<string, GateFiles> {
     models: {
       lines: [
         ['1', 'provision', 'complete', '1-provision.json'],
-        ...provisioned.map(
-          (m, i): Line => [
-            String(i + 2),
-            `model:${m.key}`,
-            'done',
-            '-',
-            m.sha256,
-          ],
-        ),
+        ...provisioned.map((m, i): Line => [
+          String(i + 2),
+          `model:${m.key}`,
+          'done',
+          '-',
+          m.sha256,
+        ]),
       ],
       reports: {
         '1-provision.json': report(provisioned.map(m => row(m, 'cpu'))),

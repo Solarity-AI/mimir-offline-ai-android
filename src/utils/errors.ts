@@ -125,9 +125,7 @@ export function createErrorState(
   if (axios.isAxiosError(error)) {
     const statusCode = error.response?.status;
     const responseBody = error.response?.data as
-      | {error?: string; message?: string}
-      | string
-      | undefined;
+      {error?: string; message?: string} | string | undefined;
     const responseText =
       typeof responseBody === 'string'
         ? responseBody

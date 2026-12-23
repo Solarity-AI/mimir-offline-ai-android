@@ -145,8 +145,8 @@ function catalogRow(entry: Entry, memory?: DownloadMemory): Row {
       fit.kind === 'will_not_fit' ||
       Boolean(
         proof &&
-          memory?.deviceMemoryBytes &&
-          isTooLargeForDevice(proof, memory.deviceMemoryBytes),
+        memory?.deviceMemoryBytes &&
+        isTooLargeForDevice(proof, memory.deviceMemoryBytes),
       ),
   };
 }
