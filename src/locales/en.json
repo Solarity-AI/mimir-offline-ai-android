@@ -534,6 +534,9 @@
       "title": "Not verified with Mimir",
       "body": "It may not load or may stop early on this phone."
     },
+    "tested": {
+      "line": "Tested on {{device}} · {{date}} · {{speed}} tokens/s"
+    },
     "kinds": {
       "text": "Text",
       "image": "Image",
