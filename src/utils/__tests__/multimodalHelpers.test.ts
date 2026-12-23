@@ -6,6 +6,7 @@ import {
   getLLMFiles,
 } from '../multimodalHelpers';
 import {ModelFile} from '../types';
+import verified from '../../../e2e/fixtures/verified-candidates.json';
 
 describe('multimodalHelpers', () => {
   // Test data for model files
@@ -118,6 +119,20 @@ describe('multimodalHelpers', () => {
 
     it('returns empty array for empty input', () => {
       expect(getMmprojFiles([])).toEqual([]);
+    });
+
+    it('finds a projector whose name ends in mmproj', () => {
+      const chat = {rfilename: 'gemma-4-E2B-it-Q4_0.gguf'};
+      const projector = {rfilename: 'gemma-4-E2B-it-mmproj.gguf'};
+      expect(getMmprojFiles([chat, projector])).toEqual([projector]);
+      expect(isVisionRepo([chat, projector])).toBe(true);
+    });
+
+    it('knows every projector file of the catalog', () => {
+      const projectors = (
+        verified.models as {projector?: {hfFilename: string}}[]
+      ).flatMap(({projector}) => projector?.hfFilename ?? []);
+      expect(projectors.filter(name => !isProjectionModel(name))).toEqual([]);
     });
   });
 
