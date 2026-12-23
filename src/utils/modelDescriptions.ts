@@ -200,6 +200,51 @@ const sources: Record<
     displayName: 'Qwen2.5 7B Instruct',
     cardUrl: 'https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF',
   },
+  '7bbd90384d3deffe4c646ec9643b212802d32d4ce417c90a1ec9282100650062': {
+    key: 'c-small-02',
+    displayName: 'LFM2.5 230M',
+    cardUrl: 'https://huggingface.co/LiquidAI/LFM2.5-230M-GGUF',
+  },
+  '8ccc5cd1f1b3602548715ae25a66ed73fd5dc68a210412eea643eb20eb75a135': {
+    key: 'c-small-03',
+    displayName: 'Gemma 3 1B',
+    cardUrl: 'https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF',
+  },
+  d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5: {
+    key: 'c-small-04',
+    displayName: 'Qwen3 1.7B',
+    cardUrl: 'https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF',
+  },
+  dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699: {
+    key: 'c-small-05',
+    displayName: 'Hy-MT2 1.8B',
+    cardUrl: 'https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF',
+  },
+  bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517: {
+    key: 'c-small-06',
+    displayName: 'Qwen3.5 0.8B',
+    cardUrl: 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF',
+  },
+  f18f594747e5317ab490cff9c06339c9cfb89acbe2f02ebc48a4e167bc23576d: {
+    key: 'c-small-07',
+    displayName: 'OpenBMB MiniCPM-V 4.7 1B',
+    cardUrl: 'https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf',
+  },
+  '0cf76814555b8665149075b74ab6b5c1d428ea1d3d01c1918c12012e8d7c9f58': {
+    key: 'c-small-08',
+    displayName: 'SmolVLM2 2.2B',
+    cardUrl: 'https://huggingface.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF',
+  },
+  '991fec0d553b78b9ecac53f87fa6081eaabcbcf6a0a32b5db6e67ef3da48b869': {
+    key: 'c-small-09',
+    displayName: 'Qwen3-VL 2B Thinking',
+    cardUrl: 'https://huggingface.co/Qwen/Qwen3-VL-2B-Thinking-GGUF',
+  },
+  aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223: {
+    key: 'c-small-10',
+    displayName: 'Qwen3.5 2B',
+    cardUrl: 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF',
+  },
 };
 
 // The key is the entry's id in the catalog file. Censored ids start with "c-".

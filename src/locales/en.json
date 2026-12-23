@@ -476,7 +476,16 @@
       "large-10": "Try this for conversations that draw on a long passage of text. It uses NVIDIA’s Nemotron model and takes less storage than Gemma 4 E4B Aggressive, making it the smallest Large download.",
       "c-small-01": "The smallest Qwen2.5 choice here. Try it for short questions and rewrites when space is limited.",
       "c-medium-01": "A middle option for drafting and summarizing. It needs less storage than Qwen2.5 7B.",
-      "c-large-01": "The largest Qwen2.5 choice here. This more compressed version fits in 1 file for offline chat."
+      "c-large-01": "The largest Qwen2.5 choice here. This more compressed version fits in 1 file for offline chat.",
+      "c-small-02": "Try this for pulling facts out of short texts when space is very limited. Its maker calls it its most compact model yet and lists 10 languages, including English, Arabic and Spanish.",
+      "c-small-03": "Try this for summaries, short drafts and everyday questions in a small download. Google built it from the same research as its Gemini models and sized it for devices with limited resources.",
+      "c-small-04": "Try this when you want to choose between a quick answer and one that thinks first. Its maker built both ways into 1 model and lists support for more than 100 languages.",
+      "c-small-05": "Try this for translating text between 33 languages. It is made for translation, and it also follows instructions about how to translate.",
+      "c-small-06": "Try this for quick questions about a picture when space is limited. Its maker lists support for 201 languages and dialects and means it for trying out ideas.",
+      "c-small-07": "Try this for questions about 1 picture, several pictures or a video. Its maker designed it for devices with limited resources, and this file answers without thinking first.",
+      "c-small-08": "Try this for describing pictures, comparing them or reading the text in them. Its maker designed it to analyze videos and kept it small for devices with limited resources.",
+      "c-small-09": "Try this for questions about a picture that take several steps to answer. It always thinks before it answers, and its maker lists text recognition in 32 languages.",
+      "c-small-10": "Try this for longer chats about pictures and text. Its maker lists support for 201 languages and dialects, and you can choose whether it thinks before it answers."
     },
     "verified": {
       "title": "Verified models",
