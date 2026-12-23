@@ -933,6 +933,14 @@ export const useChatSession = (
   /** The run that the user stopped. The app stops one too, in the background. */
   const stoppedLeaseRef = useRef<GenerationLease | null>(null);
   const stopsBeforeLease = useRef(0);
+  /**
+   * The last question of a chat that got no answer from the app, and its rows.
+   * Its text is back in the field. The rows stay until it is sent again: the
+   * text in the field is lost when Android ends the app.
+   */
+  const unansweredRef = useRef(
+    new Map<string, {text: string; rows: string[]}>(),
+  );
 
   const addMessage = async (message: MessageType.Any) => {
     await chatSessionStore.addMessageToCurrentSession(message);
@@ -949,6 +957,17 @@ export const useChatSession = (
 
   const addSystemMessage = async (text: string, metadata = {}) => {
     await addMessage(systemRow(text, metadata));
+  };
+
+  /** No model is loaded. The question has no row yet, so its text goes back. */
+  const refuseSend = async (text: string) => {
+    const sentFrom = chatSessionStore.activeSessionId;
+    await addSystemMessage(l10n.chat.modelNotLoaded);
+    // In a new chat the notice makes the chat.
+    chatSessionStore.restoreUnsentText(
+      sentFrom ?? chatSessionStore.activeSessionId,
+      text,
+    );
   };
 
   const handleSendPress = async (
@@ -969,7 +988,7 @@ export const useChatSession = (
       return;
     }
     if (!lease) {
-      await addSystemMessage(l10n.chat.modelNotLoaded);
+      await refuseSend(message.text);
       return;
     }
     leaseRef.current = lease;
@@ -1033,18 +1052,24 @@ export const useChatSession = (
   ): Promise<UndoneSend | undefined> => {
     const engine = lease.engine;
     const localChatOnly = !EXTENDED_UI || !!opts.localChatOnly;
+    const stoppedByApp = () =>
+      lease.signal.aborted && stoppedLeaseRef.current !== lease;
+    const giveBack = (sessionId: string, rows: string[]) => {
+      unansweredRef.current.set(sessionId, {text: message.text, rows});
+      chatSessionStore.restoreUnsentText(sessionId, message.text);
+    };
     if (
       localChatOnly &&
       (!modelStore.context ||
         modelStore.activeRemoteBinding ||
         modelStore.activeModel?.origin === ModelOrigin.REMOTE)
     ) {
-      await addSystemMessage(l10n.chat.modelNotLoaded);
+      await refuseSend(message.text);
       return;
     }
     const contextId = modelStore.contextId;
     if (!contextId) {
-      await addSystemMessage(l10n.chat.modelNotLoaded);
+      await refuseSend(message.text);
       return;
     }
 
@@ -1095,6 +1120,18 @@ export const useChatSession = (
     if (firstLocalTurn && activeSession && selectedModelId) {
       startTitle(activeSession, selectedModelId, message.text);
     }
+    if (activeSession) {
+      const unanswered = unansweredRef.current.get(activeSession.id);
+      unansweredRef.current.delete(activeSession.id);
+      if (unanswered && message.text.includes(unanswered.text)) {
+        for (const row of unanswered.rows) {
+          await chatSessionStore.deleteMessageFromSession(
+            activeSession.id,
+            row,
+          );
+        }
+      }
+    }
     const pal =
       !localChatOnly && activeSession?.activePalId
         ? palStore.pals.find(p => p.id === activeSession.activePalId)
@@ -1122,17 +1159,15 @@ export const useChatSession = (
         !chatSessionStore.sessions.some(s => s.id === sessionId)
       ) {
         if (stoppedLeaseRef.current !== lease) {
-          chatSessionStore.restoreUnsentText(sessionId, message.text);
+          giveBack(sessionId, [textMessage.id]);
         }
         return;
       }
       if ('notice' in prepared) {
-        await chatSessionStore.addMessageToSession(
-          sessionId,
-          systemRow(prepared.notice),
-        );
+        const notice = systemRow(prepared.notice);
+        await chatSessionStore.addMessageToSession(sessionId, notice);
         AccessibilityInfo.announceForAccessibility(prepared.notice);
-        chatSessionStore.restoreUnsentText(sessionId, message.text);
+        giveBack(sessionId, [textMessage.id, notice.id]);
         return;
       }
       modelMessage = {...message, text: prepared.text};
@@ -1285,6 +1320,7 @@ export const useChatSession = (
     }
 
     let undone: UndoneSend | undefined;
+    let answered = false;
     try {
       const activeModel = modelStore.activeModel;
       const mayThink =
@@ -1359,6 +1395,7 @@ export const useChatSession = (
             }
             break;
           case 'token':
+            answered ||= !!event.delta.content;
             if (event.delta.toolCalls && event.delta.toolCalls.length > 0) {
               toolCallTokensRaw += 1;
               if (
@@ -1462,6 +1499,13 @@ export const useChatSession = (
         if (event.type === 'run_failed') {
           throw event.error;
         }
+      }
+      if (localChatOnly && !answered && stoppedByApp()) {
+        await chatSessionStore.deleteMessageFromSession(
+          messageInfo.sessionId,
+          messageInfo.id,
+        );
+        giveBack(messageInfo.sessionId, [textMessage.id]);
       }
     } catch (error) {
       console.error('Completion error:', error);
@@ -1586,6 +1630,8 @@ export const useChatSession = (
       if (turnAbsorbedError) {
         // Footer already surfaces interrupted / truncationLikely; nothing
         // more to add to chat.
+      } else if (localChatOnly && !hasPartialContent && stoppedByApp()) {
+        giveBack(messageInfo.sessionId, [textMessage.id]);
       } else if (error instanceof RemoteModelRequestWithdrawnError) {
         if (!hasPartialContent) {
           await chatSessionStore.deleteMessageFromSession(
