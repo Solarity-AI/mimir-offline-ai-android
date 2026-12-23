@@ -52,6 +52,7 @@ import {
 import {badgesFor, kindsOf, type ModelKind} from '../../utils/modelKinds';
 import {KindBadges} from './KindBadges';
 import {KindFilter} from './KindFilter';
+import {TestedLines} from './TestedLines';
 import {useSimpleColors} from './theme';
 
 type Entry = LibraryEntry;
@@ -191,7 +192,10 @@ const ModelCard = observer(
       canFitInStorage(bytes, free ?? undefined) &&
       row.remote?.modelFile.isCompleteSplit !== false &&
       (!tooLarge || (!!proof && !row.remote));
-    const notice = proof ? '' : notVerified.title + '. ' + notVerified.body;
+    const notice =
+      proof || entry?.testedOn?.length
+        ? ''
+        : notVerified.title + '. ' + notVerified.body;
     const begin = async () => {
       if (
         (!entry && !row.remote) ||
@@ -386,10 +390,11 @@ const Details = observer(
       verified: labels,
     } = useContext(L10nContext).models;
     const {entry, model, fit} = row;
-    const proof =
-      model && !model.hash && !model.hfModelFile?.lfs?.oid
-        ? undefined
-        : verified(entry);
+    // A file without a hash matched the catalog by name and size alone.
+    const proven =
+      model && !model.hash && !model.hfModelFile?.lfs?.oid ? undefined : entry;
+    const proof = verified(proven);
+    const testedOn = proven?.testedOn ?? [];
     const digest =
       model?.hash ||
       model?.hfModelFile?.lfs?.oid ||
@@ -435,6 +440,7 @@ const Details = observer(
         <Text style={meta}>
           {t(copy.source, {source: source ?? copy.local})}
         </Text>
+        <TestedLines records={testedOn} />
         {proof ? (
           <>
             <Text style={meta}>
@@ -472,9 +478,11 @@ const Details = observer(
             ))}
           </>
         ) : (
-          <Text style={meta}>
-            {notVerified.title}. {notVerified.body}
-          </Text>
+          !testedOn.length && (
+            <Text style={meta}>
+              {notVerified.title}. {notVerified.body}
+            </Text>
+          )
         )}
         {fit.kind !== 'fits' && !row.loaded && (
           <Text style={meta}>{fit.reason}</Text>
