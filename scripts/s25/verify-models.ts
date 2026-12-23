@@ -3,6 +3,7 @@ import {execFileSync, spawnSync} from 'child_process';
 import {randomUUID} from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import {performance} from 'perf_hooks';
 import {
   LONG_ANSWER_PROMPTS,
   PROMPT_IDS,
@@ -443,6 +444,10 @@ export const today = () =>
     new Date(),
   );
 
+const holdsJson = (dir: string) =>
+  fs.existsSync(dir) &&
+  fs.readdirSync(dir).some(name => name.endsWith('.json'));
+
 export function verifyModels(
   flags: Record<string, string>,
   out: (s: string) => void,
@@ -452,23 +457,30 @@ export function verifyModels(
   if (!serial || !['all', ...classes].includes(tier)) {
     throw new Error('Use --device <serial> --class small|medium|large|all');
   }
-  const root = path.resolve(flags.out ?? 'e2e/reports/verification');
-  const statePath = path.join(root, 'state.json');
+  const results = path.resolve(flags.out ?? 'e2e/reports/verification');
+  // Before the folders per device, the files of a run lay directly in here.
+  if (holdsJson(results)) {
+    throw new Error(
+      'The output directory has result files directly in it, the old layout. Choose a fresh output directory',
+    );
+  }
   const {commit, engine} = checkout();
   const models: Candidate[] = JSON.parse(
     fs.readFileSync('e2e/fixtures/verified-candidates.json', 'utf8'),
   ).models.filter((m: Candidate) => m.category === 'uncensored');
+  const {adb, shell, reconnect, device} = connect(serial);
+  // 1 folder per device, so 2 devices can run and resume at the same time.
+  const root = path.join(results, device.slug);
+  const statePath = path.join(root, 'state.json');
   const state = fs.existsSync(statePath)
     ? JSON.parse(fs.readFileSync(statePath, 'utf8'))
     : null;
-  if (state && (!flags.resume || state.commit !== commit)) {
+  if (state ? !flags.resume || state.commit !== commit : holdsJson(root)) {
     throw new Error(
       'Use --resume with the same revision or choose a fresh output directory',
     );
   }
   const done: Status = state?.done ?? {};
-  fs.mkdirSync(root, {recursive: true});
-  const {adb, shell, reconnect, device} = connect(serial);
   if (state && state.device !== device.slug) {
     throw new Error('Resume requires the same device class');
   }
@@ -481,13 +493,11 @@ export function verifyModels(
   if (!pool.some(m => !m.excluded)) {
     throw new Error('No eligible model');
   }
+  fs.mkdirSync(root, {recursive: true});
   const save = (next?: string) =>
     atomic(statePath, {commit, device: device.slug, done, next});
-  let attempts = 0;
-  for (let m = chooseNext(pool, done); m; m = chooseNext(pool, done)) {
-    const item = m;
-    save(item.id);
-    const result = withReconnect(() => {
+  const attempt = (item: Candidate) =>
+    withReconnect(() => {
       requireIdle(adb);
       if (
         !ready(
@@ -528,7 +538,7 @@ export function verifyModels(
           report.cleanup &&
           ['error:load', 'error:answer'].includes(report.outcome)
         ) {
-          throw new FailedAttempt('error');
+          throw new FailedAttempt(report.outcome);
         }
         proof = collect(item, runId, report, stats);
       } catch (e) {
@@ -545,13 +555,41 @@ export function verifyModels(
       const app = {version, commit, flavor: 'e2e'};
       return {...proof, device, app, engine, date: today()};
     }, reconnect);
-    atomic(path.join(root, item.id + '.json'), result);
-    done[item.id] = result.pass;
-    save();
-    out(item.id + ' ' + (result.pass ? 'pass' : 'fail') + '\n');
-    if (++attempts >= Number(flags.limit ?? Infinity)) {
-      break;
+
+  // 1 row per run, so a resumed run keeps the numbers of the ones before it.
+  const summaryPath = path.join(root, 'summary.json');
+  const earlier = fs.existsSync(summaryPath)
+    ? JSON.parse(fs.readFileSync(summaryPath, 'utf8')).runs
+    : [];
+  const run = {date: today(), seconds: 0, attempted: 0, passed: 0, failed: 0};
+  // Not the time of day: the computer can correct its clock during the run.
+  const start = performance.now();
+  const sumUp = () => {
+    run.seconds = Math.round((performance.now() - start) / 1000);
+    atomic(summaryPath, {device: device.slug, commit, runs: [...earlier, run]});
+  };
+  try {
+    for (let m = chooseNext(pool, done); m; m = chooseNext(pool, done)) {
+      save(m.id);
+      run.attempted++;
+      const result = attempt(m);
+      atomic(path.join(root, m.id + '.json'), result);
+      done[m.id] = result.pass;
+      run[result.pass ? 'passed' : 'failed']++;
+      save();
+      sumUp();
+      out(m.id + ' ' + (result.pass ? 'pass' : 'fail') + '\n');
+      if (run.attempted >= Number(flags.limit ?? Infinity)) {
+        break;
+      }
     }
+  } finally {
+    // Also after an error. A model it cut off counts as attempted only.
+    sumUp();
+    const {seconds, attempted, passed, failed} = run;
+    out(
+      `${device.slug}: ${attempted} attempted, ${passed} passed, ${failed} failed in ${seconds} s\n`,
+    );
   }
   return classes.every(c => {
     const selected = pool.filter(m => m.sizeClass === c && !m.excluded);
