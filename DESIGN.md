@@ -17,8 +17,8 @@ action and keep the input above the keyboard.
 | --- | --- | --- |
 | Chat without a model | Gemma 3 1B, size and fit | Download and start, then progress |
 | Empty chat | 1 welcome line, 3 examples | Tap an example to send |
-| Conversation | Model name, messages, New chat, Report this answer | Type or dictate and send |
-| Drawer | Search and newest chats first | Switch, rename or delete |
+| Conversation | Model name, messages, New chat, Report this answer; the cited pages below an answer about documents | Type or dictate and send, or open a cited page |
+| Drawer | Search and newest chats first, then Models, Documents and Settings | Switch, rename or delete |
 | Models | Search and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
 | Documents | Search model with its size, then the documents, newest first | Download the search model, then add documents |
 | Document text | 1 page of text: page 1, or the part that an answer used, marked | Read, turn the page or go back to where it was opened |

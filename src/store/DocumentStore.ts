@@ -7,6 +7,12 @@ import {
 } from '../repositories/DocumentRepository';
 import {DownloadCancelledError, downloadManager} from '../services/downloads';
 import {documentIndexer, type PickedDocument} from '../services/rag';
+import {
+  buildDocumentPrompt,
+  DocumentQuestionError,
+  type AnswerSource,
+  type DocumentPromptInput,
+} from '../services/rag/cite';
 import {getSearchModel, searchModelFile} from '../services/rag/searchModel';
 
 /** `checking` until the app knows if the file is on the phone. */
@@ -16,6 +22,17 @@ export type SearchModelState = 'checking' | 'missing' | 'downloading' | 'ready';
 export interface FailedImport {
   name: string;
   error: unknown;
+}
+
+/** The room for a prompt in the context of the chat model. */
+export type PromptRoom = Pick<DocumentPromptInput, 'countTokens' | 'maxTokens'>;
+
+export interface DocumentQuestion {
+  /** The question with the parts of the documents, for the chat model. */
+  text: string;
+  sources: AnswerSource[];
+  /** Number of documents that could not be searched. */
+  skipped: number;
 }
 
 /** The imported documents, and the search model that prepares their text. */
@@ -33,9 +50,16 @@ export class DocumentStore {
   /** Why a document could not be prepared. A restart of the app forgets it. */
   errors = observable.map<string, unknown>([], {deep: false});
   failedImports: FailedImport[] = [];
+  /** The documents the next questions are about. Null: about none. */
+  asking: 'all' | readonly string[] | null = null;
+  /** A stopped search can still run while the next one starts. */
+  private searches = 0;
 
   constructor() {
-    makeAutoObservable(this, {documents: observable.ref});
+    makeAutoObservable(this, {
+      documents: observable.ref,
+      asking: observable.ref,
+    });
     downloadManager.setCallbacksFor(searchModelFile.id, {
       onProgress: (_id, {progress}) =>
         runInAction(() => {
@@ -49,6 +73,73 @@ export class DocumentStore {
       },
       onError: (_id, error) => this.endDownload(error),
     });
+  }
+
+  /** The documents that a question can search now. */
+  get searchable(): StoredDocument[] {
+    return this.searchModelState === 'ready'
+      ? this.documents.filter(
+          ({id, status}) => status === 'ready' && !this.progress.has(id),
+        )
+      : [];
+  }
+
+  /** The documents the next question is about. */
+  get asked(): StoredDocument[] {
+    const {asking} = this;
+    if (asking === null) {
+      return [];
+    }
+    return asking === 'all'
+      ? this.searchable
+      : this.searchable.filter(({id}) => asking.includes(id));
+  }
+
+  get isSearching(): boolean {
+    return this.searches > 0;
+  }
+
+  setAsking(asking: DocumentStore['asking']) {
+    this.asking = asking;
+  }
+
+  /** Finds the parts of these documents that answer a question. */
+  async prepareQuestion(
+    question: string,
+    documents: readonly StoredDocument[],
+    room: PromptRoom,
+  ): Promise<DocumentQuestion> {
+    this.searches += 1;
+    try {
+      const {chunks, skipped} = await documentIndexer.findChunks(
+        question,
+        documents.map(({id}) => id),
+        getSearchModel(),
+      );
+      const titles = new Map(documents.map(({id, title}) => [id, title]));
+      const titleOf = (id: string) => titles.get(id) ?? '';
+      const prompt = await buildDocumentPrompt({
+        question,
+        chunks,
+        titleOf,
+        ...room,
+      });
+      if (!prompt) {
+        throw new DocumentQuestionError(chunks.length ? 'noRoom' : 'noText');
+      }
+      return {
+        text: prompt.text,
+        sources: prompt.sources.map(({excerpt: _, ...source}) => ({
+          ...source,
+          title: titleOf(source.docId),
+        })),
+        skipped: skipped.length,
+      };
+    } finally {
+      runInAction(() => {
+        this.searches -= 1;
+      });
+    }
   }
 
   /** Reads the list, and goes on with what the last app start left half done. */

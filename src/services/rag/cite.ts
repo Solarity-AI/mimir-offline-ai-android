@@ -15,10 +15,24 @@ export interface Citation {
   excerpt: string;
 }
 
+/**
+ * What a chat keeps of a source. The text stays out: the chats are in the cloud
+ * backup, the documents are not.
+ */
+export type AnswerSource = Omit<Citation, 'excerpt'> & {title: string};
+
 export interface DocumentPrompt {
   text: string;
   /** What `[1]`, `[2]` and so on mean in the answer to this prompt. */
   sources: Citation[];
+}
+
+/** `noText`: no document could be searched. `noRoom`: not even 1 part fits. */
+export class DocumentQuestionError extends Error {
+  constructor(readonly reason: 'noText' | 'noRoom') {
+    super(reason);
+    this.name = 'DocumentQuestionError';
+  }
 }
 
 export interface DocumentPromptInput {
@@ -104,12 +118,12 @@ const CODE_OR_MARKER =
  * The sources an answer cites with `[1]` or `[1, 2]`, each 1 time, in the order
  * of the answer. A number without a source is ignored.
  */
-export function citationsIn(
+export function citationsIn<T extends {index: number}>(
   answer: string,
-  sources: readonly Citation[],
-): Citation[] {
+  sources: readonly T[],
+): T[] {
   const byIndex = new Map(sources.map(source => [source.index, source]));
-  const cited = new Set<Citation>();
+  const cited = new Set<T>();
   for (const [, numbers] of answer.matchAll(CODE_OR_MARKER)) {
     for (const number of numbers?.split(',') ?? []) {
       const source = byIndex.get(Number(number));

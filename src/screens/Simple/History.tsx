@@ -188,6 +188,7 @@ export const SimpleHistory = observer(
         <View style={[styles.links, {borderColor: c.raised}]}>
           {[
             {name: ROUTES.MODELS, icon: 'layers-outline'},
+            {name: ROUTES.DOCUMENTS, icon: 'file-document-outline'},
             {name: ROUTES.SETTINGS, icon: 'cog-outline'},
           ].map(link => (
             <Pressable

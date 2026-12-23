@@ -14,7 +14,11 @@ import {defaultCompletionParams} from '../../utils/completionSettingsVersions';
 import {assistant, user} from '../../utils/chat';
 import {LIBRARY_CATALOG} from '../../utils/libraryCatalog';
 import {ModelOrigin} from '../../utils/types';
-import {useChatSession} from '../useChatSession';
+import {
+  useChatSession,
+  type PreparedPrompt,
+  type SendOptions,
+} from '../useChatSession';
 
 let context: LlamaContext;
 
@@ -325,4 +329,94 @@ it('makes room for an unusually large native template while retaining the system
   expect(messages[0]).toEqual({role: 'system', content: 'Be concise.'});
   expect(messages[messages.length - 1].content).toBe(textMessage.text);
   expect(rows).toHaveLength(12);
+});
+
+describe('a question about documents', () => {
+  const sources = [{index: 1, docId: 'a', title: 'A', page: 3}];
+  const ask = async (
+    preparePrompt: SendOptions['preparePrompt'],
+    during?: (stop: () => void) => void,
+  ) => {
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, textMessage.author, {id: 'assistant-1'}),
+    );
+    await act(async () => {
+      const sent = result.current.handleSendPress(textMessage, {
+        localChatOnly: true,
+        preparePrompt,
+      });
+      await new Promise(resolve => setImmediate(resolve));
+      during?.(result.current.handleStopPress);
+      await sent;
+    });
+  };
+  const added = () =>
+    (chatSessionStore.addMessageToSession as jest.Mock).mock.calls;
+
+  beforeEach(() => {
+    (context.completion as jest.Mock).mockResolvedValue({
+      text: 'Hi [1]',
+      content: 'Hi [1]',
+    });
+  });
+
+  it('gives the model the prepared text, and the chat the question and the sources', async () => {
+    const prepare = jest.fn().mockResolvedValue({
+      text: 'Excerpts and question',
+      metadata: {sources},
+    });
+    await ask(prepare);
+    expect(prepare.mock.calls[0][0].maxTokens).toBe(1024);
+    const [params] = (context.completion as jest.Mock).mock.calls[0];
+    expect(params.messages.at(-1)).toEqual({
+      role: 'user',
+      content: 'Excerpts and question',
+    });
+    const [[question]] = (
+      chatSessionStore.addMessageToCurrentSession as jest.Mock
+    ).mock.calls;
+    expect(question.text).toBe(textMessage.text);
+    expect(added()).toEqual([
+      [
+        'local-chat',
+        expect.objectContaining({
+          type: 'assistant_turn',
+          metadata: expect.objectContaining({sources}),
+        }),
+      ],
+    ]);
+  });
+
+  it('answers in the chat that asked, also when another one is open by now', async () => {
+    let finish!: (prompt: PreparedPrompt) => void;
+    await ask(
+      () => new Promise(resolve => (finish = resolve)),
+      () => {
+        chatSessionStore.activeSessionId = 'other';
+        finish({text: 'Excerpts', metadata: {sources}});
+      },
+    );
+    expect(added().map(([id]) => id)).toEqual(['local-chat']);
+    expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(context.completion).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows why there is no answer, and does not ask the model', async () => {
+    await ask(async () => ({notice: 'No text was found'}));
+    expect(context.completion).not.toHaveBeenCalled();
+    expect(added()).toEqual([
+      ['local-chat', expect.objectContaining({text: 'No text was found'})],
+    ]);
+  });
+
+  it('can be stopped while the documents are searched', async () => {
+    await ask(
+      () => new Promise(() => {}),
+      stop => stop(),
+    );
+    expect(context.completion).not.toHaveBeenCalled();
+    expect(added()).toEqual([]);
+  });
 });

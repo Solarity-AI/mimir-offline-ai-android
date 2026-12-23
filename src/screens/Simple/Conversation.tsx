@@ -14,7 +14,9 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import DeviceInfo from 'react-native-device-info';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
+import {citationsIn, type AnswerSource} from '../../services/rag/cite';
 import {EMPTY_REPLY, readChatReply} from '../../services/templates';
+import {t} from '../../locales';
 import {modelStore} from '../../store';
 import {L10nContext} from '../../utils';
 import {ANSWER_REPORT_URL, formatAnswerReport} from '../../utils/answerReport';
@@ -86,6 +88,61 @@ const Reply = ({
   );
 };
 
+type OpenSource = (source: AnswerSource) => void;
+
+/** The places in the documents that an answer names, each 1 tap away. */
+const Sources = ({
+  replies,
+  metadata,
+  onOpen,
+}: {
+  replies: {content: string}[];
+  metadata: MessageType.Any['metadata'];
+  onOpen?: OpenSource;
+}) => {
+  const c = useSimpleColors();
+  const {documentChat: copy} = useContext(L10nContext);
+  const sources: AnswerSource[] = metadata?.sources ?? [];
+  const answer = replies.map(reply => reply.content).join('\n\n');
+  if (!sources.length || !answer || answer === EMPTY_REPLY) {
+    return null;
+  }
+  const cited = citationsIn(answer, sources);
+  const skipped: number = metadata?.skippedDocuments ?? 0;
+  const note = {color: c.muted};
+  return (
+    <View testID="answer-sources">
+      {cited.length === 0 && (
+        <Text style={[styles.label, note]}>{copy.noSource}</Text>
+      )}
+      {cited.map(source => {
+        const {index, title, page} = source;
+        return (
+          <Pressable
+            key={index}
+            testID={`answer-source-${index}`}
+            accessibilityRole="button"
+            accessibilityLabel={t(copy.openSource, {index, title, page})}
+            onPress={() => onOpen?.(source)}
+            style={styles.source}>
+            <Icon name="file-document-outline" size={18} color={c.accent} />
+            <Text
+              numberOfLines={2}
+              style={[styles.label, styles.sourceText, {color: c.accent}]}>
+              {t(copy.source, {index, title, page})}
+            </Text>
+          </Pressable>
+        );
+      })}
+      {skipped > 0 && (
+        <Text style={[styles.label, note]}>
+          {skipped === 1 ? copy.skippedOne : t(copy.skipped, {count: skipped})}
+        </Text>
+      )}
+    </View>
+  );
+};
+
 const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
   const c = useSimpleColors();
   const l10n = useContext(L10nContext);
@@ -127,7 +184,15 @@ const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
 };
 
 const MessageRow = observer(
-  ({message, generating}: {message: MessageType.Any; generating: boolean}) => {
+  ({
+    message,
+    generating,
+    onOpenSource,
+  }: {
+    message: MessageType.Any;
+    generating: boolean;
+    onOpenSource?: OpenSource;
+  }) => {
     const c = useSimpleColors();
 
     if (message.type === 'assistant_turn') {
@@ -156,6 +221,13 @@ const MessageRow = observer(
           {replies.map((reply, i) => (
             <Reply key={i} {...reply} />
           ))}
+          {!generating && (
+            <Sources
+              replies={replies}
+              metadata={message.metadata}
+              onOpen={onOpenSource}
+            />
+          )}
           {!generating && <ReportAnswer replies={replies} />}
         </View>
       );
@@ -201,11 +273,14 @@ export function Conversation({
   messages,
   generating,
   compactHeight = false,
+  onOpenSource,
 }: {
   messages: MessageType.Any[];
   generating: boolean;
   /** Size the list to its messages, so a short chat ends at the composer. */
   compactHeight?: boolean;
+  /** Opens the place in a document that an answer names. */
+  onOpenSource?: OpenSource;
 }) {
   const {height} = useWindowDimensions();
   const latest = messages[0];
@@ -231,6 +306,7 @@ export function Conversation({
         <MessageRow
           message={item}
           generating={generating && item.id === latest?.id}
+          onOpenSource={onOpenSource}
         />
       )}
     />
@@ -266,6 +342,14 @@ const styles = StyleSheet.create({
     gap: 4,
     alignItems: 'center',
   },
+  source: {
+    alignSelf: 'flex-start',
+    minHeight: 48,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  sourceText: {flexShrink: 1},
   reasoning: {
     fontSize: 15,
     lineHeight: 23,
