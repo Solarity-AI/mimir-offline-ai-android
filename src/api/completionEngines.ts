@@ -2,6 +2,7 @@ import {LlamaContext} from 'llama.rn';
 
 import {streamChatCompletion} from './openai';
 import type {RemoteEndpoint} from './servers';
+import type {InferenceEngine} from '../services/engine/types';
 import {pickSamplers} from '../utils/samplerParams';
 import {
   ApiCompletionParams,
@@ -76,6 +77,22 @@ export class LocalCompletionEngine implements CompletionEngine {
 
   async stopCompletion(): Promise<void> {
     await this.context.stopCompletion();
+  }
+}
+
+/** Lets `runAgent` drive any on-device engine, tool calls included. */
+export class InferenceCompletionEngine implements CompletionEngine {
+  constructor(private engine: InferenceEngine) {}
+
+  completion(
+    params: ApiCompletionParams,
+    callback?: (data: CompletionStreamData) => void,
+  ): Promise<CompletionResult> {
+    return this.engine.complete(params, callback);
+  }
+
+  stopCompletion(): Promise<void> {
+    return this.engine.stop();
   }
 }
 

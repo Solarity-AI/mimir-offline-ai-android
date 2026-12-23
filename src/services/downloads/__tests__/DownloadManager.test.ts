@@ -236,6 +236,44 @@ describe('DownloadManager', () => {
     expect(downloadManager.isDownloading('model-1')).toBe(false);
   });
 
+  it('reports a file that is not in the model list only to its own callbacks', async () => {
+    const [shared, own] = [0, 1].map(() => ({
+      onStart: jest.fn(),
+      onProgress: jest.fn(),
+      onComplete: jest.fn(),
+      onError: jest.fn(),
+    }));
+    const emit = (event: string, data: object) =>
+      mockEventEmitter.addListener.mock.calls.find(
+        ([name]: [string]) => name === event,
+      )[1]({downloadId: 'download123', ...data});
+    const start = () =>
+      downloadManager.startDownload(basicModel, '/path/to/model.gguf');
+    NativeModules.DownloadModule.startDownload.mockResolvedValue({
+      downloadId: 'download123',
+    });
+    downloadManager.setCallbacksFor('model-1', own);
+    // Later callbacks for the list don't replace it.
+    downloadManager.setCallbacks(shared);
+
+    await start();
+    emit('onDownloadProgress', {bytesWritten: 1, totalBytes: 4, progress: 25});
+    emit('onDownloadFailed', {error: 'stalled'});
+    await start();
+    emit('onDownloadComplete', {filePath: '/path/to/model.gguf'});
+
+    expect(own.onStart).toHaveBeenCalledTimes(2);
+    expect(own.onProgress).toHaveBeenCalledWith(
+      'model-1',
+      expect.objectContaining({progress: 25}),
+    );
+    expect(own.onError).toHaveBeenCalledWith('model-1', expect.any(Error), 0);
+    expect(own.onComplete).toHaveBeenCalledWith('model-1');
+    for (const callback of Object.values(shared)) {
+      expect(callback).not.toHaveBeenCalled();
+    }
+  });
+
   describe('Android failure that is not the model', () => {
     const startAndCaptureFailure = async () => {
       NativeModules.DownloadModule.startDownload.mockResolvedValue({
@@ -668,6 +706,8 @@ describe('DownloadManager', () => {
     );
 
     expect(iosDownloadManager.isDownloading('model-1')).toBe(false);
+    // The error page body written to disk is removed (#295).
+    expect(RNFS.unlink).toHaveBeenCalledWith('/path/to/model.bin');
   });
 
   it('does not surface an error when an iOS download is cancelled', async () => {
@@ -745,6 +785,8 @@ describe('DownloadManager', () => {
       expect.any(Error),
     );
     expect(iosDownloadManager.isDownloading('model-1')).toBe(false);
+    // The partial file of the interrupted transfer is removed (#295).
+    expect(RNFS.unlink).toHaveBeenCalledWith('/path/to/model.bin');
   });
 
   it('still surfaces a later genuine failure after the same model was cancelled', async () => {

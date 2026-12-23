@@ -21,13 +21,19 @@ import {
 import {IconAction} from './Controls';
 import {useSimpleColors} from './theme';
 
+// From this width the Welcome and Models screens use more than the reading column.
+export const LARGE_DISPLAY_WIDTH = 1200;
+
 export function Page({
   title,
+  bar,
   children,
   maxWidth = 760,
   persistentScrollbar,
 }: React.PropsWithChildren<{
   title: string;
+  /** Controls that stay in place while the page scrolls. */
+  bar?: React.ReactNode;
   maxWidth?: number;
   /** Keeps the Android scroll bar visible on a list worth scrolling. */
   persistentScrollbar?: boolean;
@@ -59,6 +65,7 @@ export function Page({
           {title}
         </Text>
       </View>
+      {bar && <View style={[styles.bar, {maxWidth}]}>{bar}</View>}
       <ScrollView
         style={styles.page}
         scrollsChildToFocus={false}
@@ -225,6 +232,16 @@ export const styles = StyleSheet.create({
     paddingRight: 16,
     minHeight: 56,
     gap: 4,
+  },
+  bar: {
+    width: '100%',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingLeft: 4,
+    paddingRight: 16,
+    paddingBottom: 8,
   },
   column: {
     maxWidth: 760,

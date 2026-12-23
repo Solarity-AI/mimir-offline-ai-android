@@ -93,7 +93,7 @@ it('preserves a bounded prompt when summarization fails or a previous answer alo
   expect(result.promptTokens).toBeGreaterThanOrEqual(
     64 + (await counter.countText(summaryBlock(result.summary))),
   );
-  expect(result.promptTokens).toBeLessThan(nCtx);
+  expect(result.promptTokens).toBeLessThanOrEqual(nCtx * 0.67);
   expect(rows).toHaveLength(2);
 });
 

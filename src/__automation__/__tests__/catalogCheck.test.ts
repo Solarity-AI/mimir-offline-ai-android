@@ -5,10 +5,12 @@ import {join} from 'path';
 import {initLlama} from 'llama.rn';
 import rules from '../../../e2e/fixtures/catalog-check.json';
 import {models} from '../../../e2e/fixtures/verified-candidates.json';
+import {defaultCompletionParams} from '../../utils/completionSettingsVersions';
 import {type CatalogCheckConfig, runHeadless} from '../catalogCheck';
 
-// Entries 2 to 5 take more than text, so they come with a projector. The 5th
-// takes everything and names it in another order than the report.
+// Entries 2 to 5 take more than text, so they come with a projector. The 4th
+// has no values of its maker. The 5th takes everything and names it in another
+// order than the report.
 jest.mock('../../../e2e/fixtures/verified-candidates.json', () => {
   const real = jest.requireActual(
     '../../../e2e/fixtures/verified-candidates.json',
@@ -31,7 +33,10 @@ jest.mock('../../../e2e/fixtures/verified-candidates.json', () => {
       text,
       withProjector(image, ['text', 'image']),
       withProjector(audio, ['text', 'audio']),
-      withProjector(video, ['text', 'video']),
+      {
+        ...withProjector(video, ['text', 'video']),
+        sampler: {temperature: 0.2, source: 'default'},
+      },
       {
         ...withProjector(omni, ['video', 'audio', 'text', 'image']),
         thinking: 'none',
@@ -237,9 +242,14 @@ it('brings the chat file and its projector, and removes both', async () => {
   pushMedia('image');
   await runHeadless('test');
   expect(report()).toMatchObject({outcome: 'complete', cleanup: true});
+  // The pinned version of each file, like a download in the app.
   expect(mockServer.asked).toEqual([
-    expect.stringContaining(image.hfModelId),
-    expect.stringContaining('maker/model-GGUF/resolve/main/mmproj-model.gguf'),
+    expect.stringContaining(
+      `${image.hfModelId}/resolve/${image.revision}/${image.filename}`,
+    ),
+    expect.stringContaining(
+      `maker/model-GGUF/resolve/${mockProjector.revision}/mmproj-model.gguf`,
+    ),
   ]);
   expect(during).toEqual([
     `external/long-answer/${image.sha256}.gguf`,
@@ -339,6 +349,36 @@ it.each<[MediaKind, (typeof models)[number], object]>([
     expect(mediaLeft()).toEqual([]);
   },
 );
+
+it("asks for every reply with the values the model's maker recommends", async () => {
+  push(configFor(image));
+  pushMedia('image');
+  await runHeadless('test');
+  const {temperature, top_p, top_k, min_p, repeat_penalty, presence_penalty} =
+    image.sampler!;
+  expect(presence_penalty).toBeGreaterThan(0);
+  const recommended = expect.objectContaining({
+    ...{temperature, top_p, top_k, min_p},
+    penalty_repeat: repeat_penalty,
+    penalty_present: presence_penalty,
+  });
+  expect(ctx.completion.mock.calls.map(([turn]) => turn)).toEqual([
+    recommended,
+    recommended,
+  ]);
+});
+
+it("keeps the app's own values for an entry without values of its maker", async () => {
+  push(configFor(video));
+  pushMedia('video');
+  await runHeadless('test');
+  const {temperature, top_p, top_k, min_p, penalty_repeat, penalty_present} =
+    defaultCompletionParams;
+  expect(ctx.completion).toHaveBeenCalledTimes(2);
+  expect(ctx.completion.mock.calls[0][0]).toMatchObject({
+    ...{temperature, top_p, top_k, min_p, penalty_repeat, penalty_present},
+  });
+});
 
 it('asks for text, image, audio and video in this order, and writes no word of it', async () => {
   push(configFor(omni));

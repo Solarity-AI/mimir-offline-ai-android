@@ -1,0 +1,219 @@
+import * as RNFS from '@dr.pogodin/react-native-fs';
+import {makeAutoObservable, observable, runInAction} from 'mobx';
+
+import {
+  documentRepository,
+  type StoredDocument,
+} from '../repositories/DocumentRepository';
+import {DownloadCancelledError, downloadManager} from '../services/downloads';
+import {documentIndexer, type PickedDocument} from '../services/rag';
+import {getSearchModel, searchModelFile} from '../services/rag/searchModel';
+
+/** `checking` until the app knows if the file is on the phone. */
+export type SearchModelState = 'checking' | 'missing' | 'downloading' | 'ready';
+
+/** A picked file that was not added, so it is not in the list. */
+export interface FailedImport {
+  name: string;
+  error: unknown;
+}
+
+/** The imported documents, and the search model that prepares their text. */
+export class DocumentStore {
+  /** Newest first. */
+  documents: StoredDocument[] = [];
+  isLoaded = false;
+  readonly searchModelBytes = searchModelFile.size;
+  searchModelState: SearchModelState = 'checking';
+  /** From 0 to 100. */
+  downloadProgress = 0;
+  downloadError: Error | null = null;
+  /** The finished part, from 0 to 1, of each document that is being prepared. */
+  progress = observable.map<string, number>();
+  /** Why a document could not be prepared. A restart of the app forgets it. */
+  errors = observable.map<string, unknown>([], {deep: false});
+  failedImports: FailedImport[] = [];
+
+  constructor() {
+    makeAutoObservable(this, {documents: observable.ref});
+    downloadManager.setCallbacksFor(searchModelFile.id, {
+      onProgress: (_id, {progress}) =>
+        runInAction(() => {
+          this.downloadProgress = progress;
+        }),
+      onComplete: () => {
+        runInAction(() => {
+          this.searchModelState = 'ready';
+        });
+        this.finishCutShort();
+      },
+      onError: (_id, error) => this.endDownload(error),
+    });
+  }
+
+  /** Reads the list, and goes on with what the last app start left half done. */
+  async open(): Promise<void> {
+    await Promise.all([this.readDocuments(), this.findSearchModel()]);
+    this.finishCutShort();
+  }
+
+  async downloadSearchModel(): Promise<void> {
+    if (this.searchModelState !== 'missing') {
+      return;
+    }
+    this.searchModelState = 'downloading';
+    this.downloadProgress = 0;
+    this.downloadError = null;
+    try {
+      await downloadManager.startDownload(
+        searchModelFile,
+        getSearchModel().modelPath,
+      );
+    } catch (error) {
+      this.endDownload(error);
+    }
+  }
+
+  async cancelDownload(): Promise<void> {
+    await downloadManager.cancelDownload(searchModelFile.id);
+    // One that was still starting ends with an error a little later.
+    if (
+      this.searchModelState === 'downloading' &&
+      !downloadManager.isDownloading(searchModelFile.id)
+    ) {
+      this.endDownload(null);
+    }
+  }
+
+  async deleteSearchModel(): Promise<void> {
+    const {modelPath} = getSearchModel();
+    if (await RNFS.exists(modelPath)) {
+      await RNFS.unlink(modelPath);
+    }
+    runInAction(() => {
+      this.searchModelState = 'missing';
+    });
+  }
+
+  /** Adds picked files. One that can't be added goes to `failedImports`. */
+  async importFiles(files: readonly PickedDocument[]): Promise<void> {
+    await Promise.all(files.map(file => this.importFile(file)));
+  }
+
+  clearFailedImports() {
+    this.failedImports = [];
+  }
+
+  /** Prepares a document again, for example after an error. */
+  async prepareAgain(id: string): Promise<void> {
+    if (this.progress.has(id)) {
+      return;
+    }
+    this.progress.set(id, 0);
+    this.errors.delete(id);
+    try {
+      await documentIndexer.indexDocument(id, getSearchModel(), done =>
+        this.setProgress(id, done),
+      );
+    } catch (error) {
+      runInAction(() => this.errors.set(id, error));
+    } finally {
+      await this.endProgress(id);
+    }
+  }
+
+  async deleteDocuments(ids: readonly string[]): Promise<void> {
+    try {
+      for (const id of ids) {
+        await documentIndexer.deleteDocument(id);
+        runInAction(() => this.errors.delete(id));
+      }
+    } finally {
+      await this.readDocuments();
+    }
+  }
+
+  private async importFile(file: PickedDocument): Promise<void> {
+    let id = '';
+    try {
+      await documentIndexer.importDocument(
+        file,
+        getSearchModel(),
+        done => this.setProgress(id, done),
+        document =>
+          runInAction(() => {
+            id = document.id;
+            this.progress.set(id, 0);
+            this.documents = [document, ...this.documents];
+          }),
+      );
+    } catch (error) {
+      runInAction(() => this.failedImports.push({name: file.name, error}));
+    } finally {
+      await this.endProgress(id);
+    }
+  }
+
+  private setProgress(id: string, done: number) {
+    this.progress.set(id, done);
+  }
+
+  private async endProgress(id: string): Promise<void> {
+    try {
+      // First the list: a row without progress looks cut short until then.
+      await this.readDocuments();
+    } finally {
+      runInAction(() => this.progress.delete(id));
+    }
+  }
+
+  private async readDocuments(): Promise<void> {
+    const documents = await documentRepository.getDocuments();
+    runInAction(() => {
+      this.documents = documents;
+      this.isLoaded = true;
+    });
+  }
+
+  private async findSearchModel(): Promise<void> {
+    const {id} = searchModelFile;
+    if (!downloadManager.isDownloading(id)) {
+      // Android goes on with a download while the app is closed.
+      await downloadManager.syncWithActiveDownloads([searchModelFile]);
+    }
+    const isOnPhone = await RNFS.exists(getSearchModel().modelPath);
+    runInAction(() => {
+      if (downloadManager.isDownloading(id)) {
+        this.searchModelState = 'downloading';
+        // The next event can take long, for example without a network.
+        this.downloadProgress = downloadManager.getDownloadProgress(id);
+      } else if (this.searchModelState !== 'ready') {
+        this.searchModelState = isOnPhone ? 'ready' : 'missing';
+      }
+    });
+  }
+
+  /** Without an error when the user stopped it. */
+  private endDownload(error: unknown) {
+    this.searchModelState = 'missing';
+    this.downloadProgress = 0;
+    this.downloadError =
+      error instanceof Error && !(error instanceof DownloadCancelledError)
+        ? error
+        : null;
+  }
+
+  /** A document that says `indexing`, and is not, was cut short. */
+  private finishCutShort() {
+    if (this.searchModelState !== 'ready') {
+      return;
+    }
+    for (const {id, status} of this.documents) {
+      if (status === 'indexing') {
+        this.prepareAgain(id);
+      }
+    }
+  }
+}
+
+export const documentStore = new DocumentStore();

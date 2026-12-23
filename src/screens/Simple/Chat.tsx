@@ -352,7 +352,12 @@ export const SimpleChat = observer(() => {
           {paddingBottom: Math.max(insets.bottom, 8)},
         ]}>
         {messages.length ? (
-          <Conversation key={draftKey} messages={messages} generating={busy} />
+          <Conversation
+            key={draftKey}
+            messages={messages}
+            generating={busy}
+            compactHeight={wide && ready}
+          />
         ) : ready ? (
           <Welcome
             examples={

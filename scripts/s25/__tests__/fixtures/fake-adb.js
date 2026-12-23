@@ -14,7 +14,8 @@
  *   FAKE_ADB_CATALOG   JSON by model id, how its catalog check goes: {text, image,
  *                      audio, video: fields of that reply, exit: the reason code
  *                      of a lost process, drop: true to lose the connection,
- *                      outcome, report: 1 the app's own code wrote}
+ *                      outcome, report: 1 the app's own code wrote}. The
+ *                      long-answer service takes drop, exit and outcome
  *
  * Runner behaviour: `am start` runs every cell of the pushed bench-config.
  * A cell whose model file is changed on the phone fails to load (the app
@@ -101,6 +102,18 @@ function runCells() {
 function longAnswerReport() {
   const [{id, hfModelId, quants}] = state.config.models;
   const {filename, size, sha256} = quants[0];
+  if (act.outcome || act.exit) {
+    // The load failed: no load settings and no answer. The app names the
+    // outcome, or its process is lost and Android notes why.
+    if (act.exit) {
+      state.alive = false;
+      state.exits = [...(state.exits || []), act.exit];
+    }
+    const {runId} = state.config;
+    const pins = {id, hfModelId, filename, size, sha256};
+    const {outcome} = act;
+    return {runId, ...pins, runs: [], cleanup: !act.exit, outcome};
+  }
   state.answers = Math.min(3, state.answers + 1);
   const done = state.answers === 3;
   return {

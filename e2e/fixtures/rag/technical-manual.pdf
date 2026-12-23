@@ -1,0 +1,247 @@
+%PDF-1.3
+%“Œ‹ž ReportLab Generated PDF document (opensource)
+1 0 obj
+<<
+/F1 2 0 R /F2 3 0 R
+>>
+endobj
+2 0 obj
+<<
+/BaseFont /Helvetica /Encoding /WinAnsiEncoding /Name /F1 /Subtype /Type1 /Type /Font
+>>
+endobj
+3 0 obj
+<<
+/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding /Name /F2 /Subtype /Type1 /Type /Font
+>>
+endobj
+4 0 obj
+<<
+/Contents 15 0 R /MediaBox [ 0 0 419.5276 595.2756 ] /Parent 14 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+5 0 obj
+<<
+/Contents 16 0 R /MediaBox [ 0 0 419.5276 595.2756 ] /Parent 14 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+6 0 obj
+<<
+/Contents 17 0 R /MediaBox [ 0 0 419.5276 595.2756 ] /Parent 14 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+7 0 obj
+<<
+/Contents 18 0 R /MediaBox [ 0 0 419.5276 595.2756 ] /Parent 14 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+8 0 obj
+<<
+/Contents 19 0 R /MediaBox [ 0 0 419.5276 595.2756 ] /Parent 14 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+9 0 obj
+<<
+/Contents 20 0 R /MediaBox [ 0 0 419.5276 595.2756 ] /Parent 14 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+10 0 obj
+<<
+/Contents 21 0 R /MediaBox [ 0 0 419.5276 595.2756 ] /Parent 14 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+11 0 obj
+<<
+/Contents 22 0 R /MediaBox [ 0 0 419.5276 595.2756 ] /Parent 14 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+12 0 obj
+<<
+/PageMode /UseNone /Pages 14 0 R /Type /Catalog
+>>
+endobj
+13 0 obj
+<<
+/Author (Mimir test fixtures) /CreationDate (D:20000101000000+00'00') /Creator (anonymous) /Keywords () /ModDate (D:20000101000000+00'00') /Producer (ReportLab PDF Library - \(opensource\)) 
+  /Subject (unspecified) /Title (Tarn WS-40 Weather Station - Technical Manual) /Trapped /False
+>>
+endobj
+14 0 obj
+<<
+/Count 8 /Kids [ 4 0 R 5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R ] /Type /Pages
+>>
+endobj
+15 0 obj
+<<
+/Length 1010
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT 1 0 0 1 36 555.2756 Tm /F2 13 Tf 15.6 TL (1. Overview) Tj T* /F1 9.5 Tf 11.4 TL 13 TL  T* (The Tarn WS-40 is a weather station for farms, schools and harbours. It measures) Tj T* (wind, rain, air temperature, humidity and air pressure and sends the values over a) Tj T* (serial line or by radio.) Tj T*  T* (The station has three parts: the sensor head on the mast, the logger box and the) Tj T* (solar panel. The logger box is rated IP66 and works from minus 30 to plus 60) Tj T* (degrees Celsius.) Tj T*  T* (The logger keeps 180 days of records when it saves one record every ten) Tj T* (minutes. When the memory is full, the oldest record is overwritten first.) Tj T*  T* (This manual is for installers and programmers. It describes hardware version C) Tj T* (and firmware 3.2. The firmware version is shown for three seconds after the start.) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 36 20 Tm (Tarn WS-40 Weather Station - Technical Manual - page 1) Tj T* ET
+ 
+endstream
+endobj
+16 0 obj
+<<
+/Length 1025
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT 1 0 0 1 36 555.2756 Tm /F2 13 Tf 15.6 TL (2. Mounting) Tj T* /F1 9.5 Tf 11.4 TL 13 TL  T* (Place the mast in the open, at a distance of at least ten times the height of the) Tj T* (nearest building or tree. The wind sensor belongs 10 metres above the ground.) Tj T*  T* (Turn the sensor head until the white arrow points to true north, not to magnetic) Tj T* (north. An error of five degrees in the mounting gives an error of five degrees in) Tj T* (every wind direction.) Tj T*  T* (The rain gauge must be level. Use the bubble on its rim and adjust the three feet.) Tj T*  T* (Connect the mast to an earth rod with a copper cable of at least 16 square) Tj T* (millimetres. Lightning damage is the most common reason for a dead logger.) Tj T*  T* (Face the solar panel south in the northern hemisphere, at a tilt of 60 degrees, so) Tj T* (that snow slides off.) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 36 20 Tm (Tarn WS-40 Weather Station - Technical Manual - page 2) Tj T* ET
+ 
+endstream
+endobj
+17 0 obj
+<<
+/Length 949
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT 1 0 0 1 36 555.2756 Tm /F2 13 Tf 15.6 TL (3. Power supply) Tj T* /F1 9.5 Tf 11.4 TL 13 TL  T* (The logger runs on a lead battery of 12 volts and 7 ampere hours, charged by a) Tj T* (solar panel of 10 watts. Without sun, a full battery lasts 21 days.) Tj T*  T* (The average current is 14 milliamperes. The radio needs 120 milliamperes while it) Tj T* (sends.) Tj T*  T* (Below 11.4 volts the logger turns the radio off and keeps recording. Below 10.8) Tj T* (volts it stops recording and goes to sleep. It wakes up by itself when the voltage is) Tj T* (back above 12.2 volts.) Tj T*  T* (The fuse beside the battery is a 2 ampere slow type. Replace the battery every) Tj T* (four years. Disconnect the solar panel first and the battery last; connect them in) Tj T* (the opposite order.) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 36 20 Tm (Tarn WS-40 Weather Station - Technical Manual - page 3) Tj T* ET
+ 
+endstream
+endobj
+18 0 obj
+<<
+/Length 928
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT 1 0 0 1 36 555.2756 Tm /F2 13 Tf 15.6 TL (4. Serial interface) Tj T* /F1 9.5 Tf 11.4 TL 13 TL  T* (The logger has one RS-485 port. The factory setting is 19200 baud, 8 data bits,) Tj T* (even parity and 1 stop bit. Up to 31 stations can share one line.) Tj T*  T* (Every station needs its own address. Set it with the five small switches inside the) Tj T* (lid. Address 0 is reserved for messages to all stations.) Tj T*  T* (Close the line at both ends with a resistor of 120 ohms. Without them, long lines) Tj T* (give broken messages. The cable may be up to 1,200 metres long.) Tj T*  T* (A request must be answered within 200 milliseconds. If no reply comes, wait for) Tj T* (one second and ask again. After three failed requests, treat the station as offline.) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 36 20 Tm (Tarn WS-40 Weather Station - Technical Manual - page 4) Tj T* ET
+ 
+endstream
+endobj
+19 0 obj
+<<
+/Length 997
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT 1 0 0 1 36 555.2756 Tm /F2 13 Tf 15.6 TL (5. Commands) Tj T* /F1 9.5 Tf 11.4 TL 13 TL  T* (A command is one line of text that starts with the address and ends with a carriage) Tj T* (return. The logger answers with one line that ends with a checksum of two) Tj T* (characters.) Tj T*  T* (READ returns the newest record. DUMP n returns the last n records, at most 500) Tj T* (at a time. TIME sets the clock, always in UTC. RATE n sets the time between two) Tj T* (records, from 1 to 60 minutes.) Tj T*  T* (RESET starts the logger again and keeps the records. WIPE deletes all records) Tj T* (and needs the word CONFIRM after it.) Tj T*  T* (A reply that starts with ERR has a number. ERR 1 means an unknown command,) Tj T* (ERR 2 a value out of range, ERR 3 a wrong checksum, and ERR 7 means that the) Tj T* (logger is busy writing.) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 36 20 Tm (Tarn WS-40 Weather Station - Technical Manual - page 5) Tj T* ET
+ 
+endstream
+endobj
+20 0 obj
+<<
+/Length 1031
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT 1 0 0 1 36 555.2756 Tm /F2 13 Tf 15.6 TL (6. Sensors and accuracy) Tj T* /F1 9.5 Tf 11.4 TL 13 TL  T* (Wind speed is measured with ultrasound, from 0 to 60 metres per second, with an) Tj T* (error of at most 2 percent. There are no moving parts that could freeze or wear) Tj T* (out.) Tj T*  T* (Air temperature is measured with an error of 0.2 degrees. The sensor sits in a) Tj T* (white shield with a small fan, because sunlight would otherwise heat it.) Tj T*  T* (Humidity is accurate to 3 percent. Air pressure is accurate to 0.5 hectopascals.) Tj T*  T* (The rain gauge has a small bucket that tips after every 0.2 millimetres of rain. In) Tj T* (very heavy rain, above 100 millimetres per hour, it counts about 5 percent too little.) Tj T*  T* (A heater in the wind sensor melts ice. It starts below 3 degrees and only when the) Tj T* (station has mains power.) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 36 20 Tm (Tarn WS-40 Weather Station - Technical Manual - page 6) Tj T* ET
+ 
+endstream
+endobj
+21 0 obj
+<<
+/Length 1015
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT 1 0 0 1 36 555.2756 Tm /F2 13 Tf 15.6 TL (7. Calibration and maintenance) Tj T* /F1 9.5 Tf 11.4 TL 13 TL  T* (Clean the rain gauge every three months. Leaves and bird droppings block the) Tj T* (funnel, and the station then reports dry weather while it rains.) Tj T*  T* (To test the gauge, pour 100 millilitres of water slowly into the funnel. The logger) Tj T* (must count 25 tips, plus or minus one.) Tj T*  T* (Replace the humidity sensor every two years; it drifts with age and dirt. The) Tj T* (pressure sensor is checked once a year against a reference barometer. Enter the) Tj T* (difference with the command OFFSET P.) Tj T*  T* (Replace the fan of the temperature shield after 40,000 hours. A fan that stands still) Tj T* (shows itself by temperatures that are too high at noon.) Tj T*  T* (Write every visit in the log sheet inside the lid.) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 36 20 Tm (Tarn WS-40 Weather Station - Technical Manual - page 7) Tj T* ET
+ 
+endstream
+endobj
+22 0 obj
+<<
+/Length 993
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT 1 0 0 1 36 555.2756 Tm /F2 13 Tf 15.6 TL (8. Radio link) Tj T* /F1 9.5 Tf 11.4 TL 13 TL  T* (The radio works at 868 megahertz with a power of 25 milliwatts. With a clear view) Tj T* (it reaches 8 kilometres; in a town expect 1 to 2 kilometres.) Tj T*  T* (The station sends a packet every fifteen minutes. If the receiver does not confirm) Tj T* (it, the station tries again twice and then sends the record together with the next) Tj T* (packet, so a short gap loses nothing.) Tj T*  T* (Packets are encrypted with AES and a key of 128 bits. The key is printed on the) Tj T* (label inside the lid. Change it before use with the program TarnSetup.) Tj T*  T* (To pair a receiver, press the blue button on the receiver and then, within 60) Tj T* (seconds, the button in the logger box. Both lights blink three times when it worked.) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 36 20 Tm (Tarn WS-40 Weather Station - Technical Manual - page 8) Tj T* ET
+ 
+endstream
+endobj
+xref
+0 23
+0000000000 65535 f 
+0000000061 00000 n 
+0000000102 00000 n 
+0000000209 00000 n 
+0000000321 00000 n 
+0000000526 00000 n 
+0000000731 00000 n 
+0000000936 00000 n 
+0000001141 00000 n 
+0000001346 00000 n 
+0000001551 00000 n 
+0000001757 00000 n 
+0000001963 00000 n 
+0000002033 00000 n 
+0000002342 00000 n 
+0000002446 00000 n 
+0000003508 00000 n 
+0000004585 00000 n 
+0000005585 00000 n 
+0000006564 00000 n 
+0000007612 00000 n 
+0000008695 00000 n 
+0000009762 00000 n 
+trailer
+<<
+/ID 
+[<a08f49afaf7c206742c412d594f0fc7a><a08f49afaf7c206742c412d594f0fc7a>]
+% ReportLab generated PDF document -- digest (opensource)
+
+/Info 13 0 R
+/Root 12 0 R
+/Size 23
+>>
+startxref
+10806
+%%EOF

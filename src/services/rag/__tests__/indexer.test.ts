@@ -1,0 +1,542 @@
+import * as RNFS from '@dr.pogodin/react-native-fs';
+
+import {documentRepository} from '../../../repositories/DocumentRepository';
+import {LocalEmbedder} from '../embed';
+import {
+  DocumentIndexer,
+  EmptyDocumentError,
+  type SearchModel,
+} from '../indexer';
+
+// The real database, see `DocumentRepository.test.ts`.
+jest.mock('@nozbe/watermelondb', () => ({
+  ...jest.requireActual('../../../../node_modules/@nozbe/./watermelondb'),
+  ...jest.requireActual(
+    '../../../../node_modules/@nozbe/./watermelondb/decorators',
+  ),
+}));
+jest.mock('../../../database', () =>
+  jest.requireActual('../../../../jest/realDatabase'),
+);
+
+const {database} = jest.requireMock('../../../database');
+
+const TOPICS = ['battery', 'screen', 'price'];
+const E5: SearchModel = {
+  modelPath: '/models/e5.gguf',
+  candidateId: 'multilingual-e5-small',
+};
+const BGE: SearchModel = {
+  modelPath: '/models/bge.gguf',
+  candidateId: 'bge-small-en-v1.5',
+};
+
+const vectorError = (code: string) => Object.assign(new Error(code), {code});
+
+const nextTick = () => new Promise(resolve => setImmediate(resolve));
+
+/** Counts the topics in a text, and refuses a 2nd call like the real engine. */
+function makeEngine() {
+  const engine = {
+    busy: false,
+    embedded: [] as string[],
+    /** Called with each text before its vector is made. */
+    onEmbed: async (_text: string) => {},
+    loads: 0,
+    releases: 0,
+  };
+  const alone = async <T>(result: () => T | Promise<T>) => {
+    if (engine.busy) {
+      throw new Error('Context is busy');
+    }
+    engine.busy = true;
+    try {
+      await nextTick();
+      return await result();
+    } finally {
+      engine.busy = false;
+    }
+  };
+  const embedder = new LocalEmbedder({
+    checkMemory: async () => ({kind: 'unknown'}) as any,
+    initContext: async () => {
+      engine.loads += 1;
+      return {
+        tokenize: text =>
+          alone(() => ({tokens: text.split(/\s+/).filter(Boolean)}) as any),
+        embedding: text =>
+          alone(async () => {
+            engine.embedded.push(text);
+            await engine.onEmbed(text);
+            const counts = TOPICS.map(topic => text.split(topic).length - 1);
+            return {embedding: [...counts, 0.01]};
+          }),
+        release: async () => {
+          engine.releases += 1;
+        },
+      };
+    },
+  });
+  return {engine, embedder};
+}
+
+function makeVectorIndex() {
+  const files = new Map<string, {dim: number; values: number[]}>();
+  return {
+    files,
+    writeIndex: jest.fn(
+      async (docId: string, dim: number, values: readonly number[]) => {
+        files.set(docId, {dim, values: [...values]});
+      },
+    ),
+    deleteIndex: jest.fn(async (docId: string) => files.delete(docId)),
+    search: jest.fn(
+      async (
+        docIds: readonly string[],
+        query: readonly number[],
+        topK: number,
+      ) =>
+        docIds
+          .flatMap(docId => {
+            const file = files.get(docId);
+            if (!file) {
+              throw vectorError('E_VECTOR_MISSING');
+            }
+            const count = file.values.length / file.dim;
+            return Array.from({length: count}, (_, index) => ({
+              docId,
+              index,
+              score: query.reduce(
+                (sum, q, i) => sum + q * file.values[index * file.dim + i],
+                0,
+              ),
+            }));
+          })
+          .sort((a, b) => b.score - a.score)
+          .slice(0, topK),
+    ),
+  };
+}
+
+describe('DocumentIndexer', () => {
+  /** The pages of each file, by its path. */
+  let files: Record<string, string[]>;
+  let readText: jest.Mock;
+  let vectorIndex: ReturnType<typeof makeVectorIndex>;
+  let engine: ReturnType<typeof makeEngine>['engine'];
+  let indexer: DocumentIndexer;
+
+  const importFile = (name: string, pages?: string[], model = E5) => {
+    if (pages) {
+      files[`content://${name}`] = pages;
+    }
+    return indexer.importDocument(
+      {uri: `content://${name}`, name, mimeType: 'application/pdf'},
+      model,
+    );
+  };
+  const importReady = async (name: string, pages: string[], model = E5) =>
+    (await importFile(name, pages, model))!;
+  const chunksOf = async (docId: string) => {
+    const keys = Array.from({length: 500}, (_, chunkIndex) => ({
+      docId,
+      chunkIndex,
+    }));
+    const rows = await documentRepository.readChunks(keys);
+    return rows.sort((a, b) => a.chunkIndex - b.chunkIndex);
+  };
+  const expectNothingLeft = async () => {
+    expect(await documentRepository.getDocuments()).toEqual([]);
+    expect(
+      await database.collections.get('doc_chunks').query().fetchCount(),
+    ).toBe(0);
+    expect(vectorIndex.files.size).toBe(0);
+    expect(
+      Object.keys(files).filter(path => !path.startsWith('content:')),
+    ).toEqual([]);
+    expect(engine.releases).toBe(engine.loads);
+  };
+
+  beforeEach(async () => {
+    await database.write(() => database.unsafeResetDatabase());
+    files = {};
+    jest.mocked(RNFS.copyFile).mockImplementation(async (from, to) => {
+      if (!files[from]) {
+        throw new Error('The file is gone');
+      }
+      files[to] = files[from];
+    });
+    jest.mocked(RNFS.moveFile).mockImplementation(async (from, to) => {
+      files[to] = files[from];
+      delete files[from];
+    });
+    jest.mocked(RNFS.exists).mockImplementation(async path => path in files);
+    jest.mocked(RNFS.unlink).mockImplementation(async path => {
+      delete files[path];
+    });
+    readText = jest.fn(async (path: string) => {
+      if (!files[path]) {
+        throw new Error('The file is gone');
+      }
+      const pages = files[path].map((text, i) => ({page: i + 1, text}));
+      return pages.some(({text}) => text)
+        ? {pages}
+        : {pages, notice: 'This file has no text.'};
+    });
+    vectorIndex = makeVectorIndex();
+    const made = makeEngine();
+    engine = made.engine;
+    indexer = new DocumentIndexer({
+      repository: documentRepository,
+      vectorIndex,
+      embedder: made.embedder,
+      readText,
+    });
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('copies a picked file into the app and makes it ready', async () => {
+    const progress: number[] = [];
+    files['content://7'] = ['The battery is big.', '', 'The price is low.'];
+    const document = (await indexer.importDocument(
+      {uri: 'content://7', name: 'My.Phone.PDF', mimeType: 'application/pdf'},
+      E5,
+      done => progress.push(done),
+    ))!;
+
+    expect(document).toMatchObject({
+      title: 'My.Phone',
+      filename: 'My.Phone.PDF',
+      filePath: `documents/${document.id}.pdf`,
+      status: 'ready',
+      embeddingModelId: 'multilingual-e5-small',
+      pageCount: 3,
+      chunkCount: 2,
+    });
+    expect(readText).toHaveBeenCalledWith(
+      `${RNFS.DocumentDirectoryPath}/${document.filePath}`,
+      'application/pdf',
+    );
+    // The number of a chunk goes on over the pages, like its vector.
+    expect(await chunksOf(document.id)).toMatchObject([
+      {chunkIndex: 0, page: 1, text: 'The battery is big.'},
+      {chunkIndex: 1, page: 3, text: 'The price is low.'},
+    ]);
+    const [, dim, values] = vectorIndex.writeIndex.mock.calls[0];
+    expect(dim).toBe(4);
+    expect(Array.isArray(values)).toBe(true);
+    expect(values).toHaveLength(8);
+    expect(progress).toEqual([19 / 36, 1]);
+    expect([engine.loads, engine.releases]).toEqual([1, 1]);
+  });
+
+  it('cuts a chunk that is too long for the model and loses no text', async () => {
+    const page = Array.from({length: 300}, (_, i) => `word${i}`).join(' ');
+    const document = await importReady('long.pdf', ['Intro.', page], {
+      ...E5,
+      nCtx: 53,
+    });
+
+    const chunks = await chunksOf(document.id);
+    expect(chunks.length).toBeGreaterThan(6);
+    expect(vectorIndex.files.get(document.id)!.values).toHaveLength(
+      chunks.length * 4,
+    );
+    const [, ...cut] = chunks;
+    for (const {charStart, charEnd, text} of cut) {
+      expect(page.slice(charStart, charEnd)).toBe(text);
+    }
+    expect(cut[0].charStart).toBe(0);
+    cut.slice(1).forEach(({charStart}, i) => {
+      expect(charStart).toBeGreaterThan(cut[i].charStart);
+      expect(charStart).toBeLessThanOrEqual(cut[i].charEnd + 1);
+    });
+    expect(cut[cut.length - 1].charEnd).toBe(page.length);
+    // 53 places: 2 for the start and the end, and the engine wants 1 more.
+    for (const text of engine.embedded) {
+      expect(text.split(' ').length).toBeLessThanOrEqual(50);
+    }
+  });
+
+  it('tells about a new document before it is copied', async () => {
+    const events: string[] = [];
+    files['content://a.pdf'] = ['battery'];
+    const copy = jest.mocked(RNFS.copyFile).getMockImplementation()!;
+    jest.mocked(RNFS.copyFile).mockImplementation(async (from, to) => {
+      events.push('copy');
+      await copy(from, to);
+    });
+    const document = await indexer.importDocument(
+      {uri: 'content://a.pdf', name: 'a.pdf', mimeType: 'application/pdf'},
+      E5,
+      done => events.push(`${done}`),
+      created => events.push(`${created.title} is ${created.status}`),
+    );
+    expect(events).toEqual(['a is indexing', 'copy', '1']);
+    expect(document?.status).toBe('ready');
+  });
+
+  it('keeps nothing of a file without text and says why', async () => {
+    await expect(importFile('scan.pdf', ['', ''])).rejects.toEqual(
+      new EmptyDocumentError('This file has no text.'),
+    );
+    await expectNothingLeft();
+  });
+
+  it('keeps nothing of a file that can not be copied', async () => {
+    await expect(importFile('gone.pdf')).rejects.toThrow('The file is gone');
+    await expectNothingLeft();
+  });
+
+  it('never indexes half a file, also not for a question during the copy', async () => {
+    jest.mocked(RNFS.copyFile).mockImplementation(async (from, to) => {
+      const [{id}] = await documentRepository.getDocuments();
+      files[to] = files[from].slice(0, 1);
+      expect(await indexer.findChunks('battery', [id], E5)).toEqual({
+        chunks: [],
+        skipped: [id],
+      });
+      files[to] = files[from];
+    });
+    const document = await importReady('a.pdf', ['battery', 'price']);
+    expect(document).toMatchObject({status: 'ready', chunkCount: 2});
+  });
+
+  it('keeps nothing of a file that is deleted during the copy', async () => {
+    jest.mocked(RNFS.copyFile).mockImplementation(async (from, to) => {
+      const [{id}] = await documentRepository.getDocuments();
+      await indexer.deleteDocument(id);
+      files[to] = files[from];
+    });
+    expect(await importFile('a.pdf', ['battery'])).toBeNull();
+
+    jest.mocked(RNFS.copyFile).mockImplementation(async () => {
+      const [{id}] = await documentRepository.getDocuments();
+      await indexer.deleteDocument(id);
+      throw new Error('The copy was stopped');
+    });
+    expect(await importFile('b.pdf', ['battery'])).toBeNull();
+    await expectNothingLeft();
+  });
+
+  it('keeps nothing when the search model does not load', async () => {
+    indexer = new DocumentIndexer({
+      repository: documentRepository,
+      vectorIndex,
+      embedder: new LocalEmbedder({
+        checkMemory: async () => ({kind: 'unknown'}) as any,
+        initContext: async () => {
+          throw new Error('No memory');
+        },
+      }),
+      readText,
+    });
+    await expect(importFile('a.pdf', ['battery'])).rejects.toThrow('No memory');
+    await expectNothingLeft();
+  });
+
+  it('stops without an error when the document is deleted', async () => {
+    engine.onEmbed = async () => {
+      const [{id}] = await documentRepository.getDocuments();
+      await indexer.deleteDocument(id);
+    };
+    expect(await importFile('a.pdf', ['battery', 'price'])).toBeNull();
+    expect(engine.embedded).toHaveLength(1);
+    await expectNothingLeft();
+  });
+
+  it('leaves no vectors of a document that is deleted at the last moment', async () => {
+    const write = vectorIndex.writeIndex.getMockImplementation()!;
+    vectorIndex.writeIndex.mockImplementation(async (docId, dim, values) => {
+      await indexer.deleteDocument(docId);
+      await write(docId, dim, values);
+    });
+    expect(await importFile('a.pdf', ['battery'])).toBeNull();
+    await expectNothingLeft();
+  });
+
+  it('finds the parts that answer a question, only in the chosen documents', async () => {
+    const phone = await importReady('phone.pdf', ['A screen.', 'A battery.']);
+    const other = await importReady('other.pdf', ['battery battery battery']);
+
+    const {chunks, skipped} = await indexer.findChunks(
+      'How long does the battery last?',
+      [phone.id],
+      E5,
+    );
+    expect(chunks[0]).toMatchObject({
+      docId: phone.id,
+      chunkIndex: 1,
+      page: 2,
+      text: 'A battery.',
+    });
+    expect(chunks.map(({docId}) => docId)).not.toContain(other.id);
+    expect(skipped).toEqual([]);
+    expect(engine.releases).toBe(engine.loads);
+  });
+
+  it('makes the vectors again when another model made them', async () => {
+    const {id} = await importReady('a.pdf', ['battery'], BGE);
+    const {chunks} = await indexer.findChunks('battery', [id], E5);
+
+    expect(chunks).toHaveLength(1);
+    expect(readText).toHaveBeenCalledTimes(2);
+    expect((await documentRepository.getDocument(id))?.embeddingModelId).toBe(
+      'multilingual-e5-small',
+    );
+  });
+
+  it('makes a lost index again and leaves the others alone', async () => {
+    const lost = await importReady('lost.pdf', ['battery']);
+    const good = await importReady('good.pdf', ['screen']);
+    vectorIndex.files.delete(lost.id);
+    readText.mockClear();
+
+    const {chunks, skipped} = await indexer.findChunks(
+      'battery',
+      [good.id, lost.id],
+      E5,
+    );
+    expect(chunks.map(({docId}) => docId)).toEqual([lost.id, good.id]);
+    expect(skipped).toEqual([]);
+    expect(readText).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the saved text without the file, like after a restored backup', async () => {
+    const page = Array.from({length: 900}, (_, i) => `word${i}`).join(' ');
+    const document = await importReady('lost.pdf', [
+      'Intro.',
+      `${page} battery`,
+    ]);
+    const before = await chunksOf(document.id);
+    expect(before).toHaveLength(4);
+    vectorIndex.files.clear();
+    delete files[`${RNFS.DocumentDirectoryPath}/${document.filePath}`];
+
+    const {chunks, skipped} = await indexer.findChunks(
+      'battery',
+      [document.id],
+      E5,
+    );
+    expect(chunks[0]).toMatchObject({page: 2, chunkIndex: 3});
+    expect(skipped).toEqual([]);
+    expect(await chunksOf(document.id)).toEqual(before);
+    expect(await documentRepository.getDocument(document.id)).toEqual(document);
+
+    // A new vector for each text, and 1 progress value for each of them.
+    await documentRepository.setStatus(document.id, 'failed');
+    const progress: number[] = [];
+    await indexer.indexDocument(document.id, E5, done => progress.push(done));
+    expect(progress).toHaveLength(4);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(progress[3]).toBe(1);
+  });
+
+  it('does not hide a file that can not be read behind its saved text', async () => {
+    const {id} = await importReady('a.pdf', ['battery']);
+    await documentRepository.setStatus(id, 'failed');
+    readText.mockRejectedValue(new Error('This file is damaged'));
+
+    await expect(indexer.indexDocument(id, E5)).rejects.toThrow('damaged');
+    expect((await documentRepository.getDocument(id))?.status).toBe('failed');
+  });
+
+  it('answers from the other documents when 1 can not be used', async () => {
+    const good = await importReady('good.pdf', ['battery']);
+    // Its import was cut short before the copy was done.
+    const broken = await documentRepository.createDocument({
+      id: 'broken',
+      title: 'broken',
+      filename: 'broken.pdf',
+      mimeType: 'application/pdf',
+      filePath: 'documents/broken.pdf',
+    });
+
+    const {chunks, skipped} = await indexer.findChunks(
+      'battery',
+      [broken.id, good.id, 'deleted'],
+      E5,
+    );
+    expect(chunks.map(({docId}) => docId)).toEqual([good.id]);
+    expect(skipped).toEqual([broken.id, 'deleted']);
+    expect((await documentRepository.getDocument(broken.id))?.status).toBe(
+      'failed',
+    );
+  });
+
+  it('passes on an error that a new index would not solve', async () => {
+    const {id} = await importReady('a.pdf', ['battery']);
+    vectorIndex.search.mockRejectedValue(vectorError('E_VECTOR_IO'));
+    await expect(indexer.findChunks('battery', [id], E5)).rejects.toThrow(
+      'E_VECTOR_IO',
+    );
+    expect(readText).toHaveBeenCalledTimes(1);
+    expect(engine.releases).toBe(engine.loads);
+  });
+
+  it('answers a question while another document is being indexed', async () => {
+    const ready = await importReady('ready.pdf', ['battery']);
+    let imported = false;
+    const importing = importFile('new.pdf', Array(20).fill('screen')).then(
+      document => {
+        imported = true;
+        return document;
+      },
+    );
+    while (engine.embedded.length < 3) {
+      await nextTick();
+    }
+    const {chunks} = await indexer.findChunks('battery', [ready.id], E5);
+
+    expect(chunks[0].docId).toBe(ready.id);
+    expect(imported).toBe(false);
+    expect((await importing)?.chunkCount).toBe(20);
+    // The question used the model of the import and did not take it away.
+    expect([engine.loads, engine.releases]).toEqual([2, 2]);
+  });
+
+  it('waits for a document that is being indexed and does that once', async () => {
+    const importing = importFile('new.pdf', ['battery', 'screen']);
+    while (engine.embedded.length < 1) {
+      await nextTick();
+    }
+    const [{id}] = await documentRepository.getDocuments();
+    const {chunks} = await indexer.findChunks('battery', [id], E5);
+
+    expect(chunks).toHaveLength(2);
+    expect((await importing)?.status).toBe('ready');
+    expect(readText).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that a document failed when its chunks can not be saved', async () => {
+    const {id} = await importReady('a.pdf', ['battery'], BGE);
+    vectorIndex.writeIndex.mockImplementationOnce(async () => {
+      jest
+        .spyOn(database.adapter.underlyingAdapter, 'batch')
+        .mockImplementationOnce((_operations: unknown, callback: any) =>
+          callback({error: new Error('Phone is full')}),
+        );
+    });
+    await expect(indexer.indexDocument(id, E5)).rejects.toThrow(
+      'Phone is full',
+    );
+    expect((await documentRepository.getDocument(id))?.status).toBe('failed');
+
+    expect(await indexer.indexDocument(id, E5)).toBe(true);
+    expect((await documentRepository.getDocument(id))?.status).toBe('ready');
+  });
+
+  it('never mixes the vectors of 2 models in 1 document', async () => {
+    const {id} = await importReady('a.pdf', ['battery', 'screen'], BGE);
+    await documentRepository.setStatus(id, 'failed');
+    engine.onEmbed = async () => {
+      engine.onEmbed = async () => {};
+      // Someone asks a question with the other model in the meantime.
+      indexer.findChunks('battery', [], E5).catch(() => {});
+    };
+    await expect(indexer.indexDocument(id, BGE)).rejects.toThrow(
+      'The search model bge-small-en-v1.5 is not loaded',
+    );
+    expect((await documentRepository.getDocument(id))?.status).toBe('failed');
+  });
+});

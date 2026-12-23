@@ -79,8 +79,8 @@ function pinnedFiles(config: CatalogCheckConfig) {
   }
   const files: PinnedFile[] = [pin];
   if (projector) {
-    const {hfRepo, hfFilename, size, sha256} = projector;
-    files.push({hfModelId: hfRepo, filename: hfFilename, size, sha256});
+    const {hfRepo, hfFilename, ...pins} = projector;
+    files.push({hfModelId: hfRepo, filename: hfFilename, ...pins});
   }
   const media = mediaKinds(config).map(kind => ({
     ...rules.media[kind],
@@ -97,8 +97,9 @@ export async function runCatalogCheck(config: CatalogCheckConfig) {
     {replies},
     () => pinnedFiles(config),
     async (ctx, save) => {
+      const {sampler} = pinnedEntry(config);
       const turn = async (kind: ModelKind, ask: Ask) => {
-        const row = await reply(ctx, ask);
+        const row = await reply(ctx, {...ask, sampler});
         replies.push({kind, ...row});
         await save();
         requireFinished(row);

@@ -7,6 +7,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const {resolveBash} = require('../lib/bash');
+
+const BASH = resolveBash();
+
 const HOOK = path.join(__dirname, '..', 'ci', 'runner-job-started.sh');
 const REPO = 'Solarity-AI/mimir-offline-ai-android';
 
@@ -14,7 +18,7 @@ const run = (eventName, payload) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'job-hook-'));
   const eventPath = path.join(dir, 'event.json');
   fs.writeFileSync(eventPath, JSON.stringify(payload ?? {}));
-  const result = spawnSync('bash', [HOOK], {
+  const result = spawnSync(BASH, [HOOK], {
     env: {
       PATH: process.env.PATH,
       GITHUB_EVENT_NAME: eventName,

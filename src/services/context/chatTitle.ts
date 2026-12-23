@@ -5,6 +5,12 @@ import {withThinkingBudget} from '../templates';
 import type {TokenCounter} from './tokens';
 
 const TITLE_LIMIT = 40;
+// Scripts written without spaces between words.
+const UNSPACED_SCRIPT =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+// 3 characters can be 2 words in those scripts ("東京駅", "Tokyo Station");
+// shorter is a label, not a title.
+const MIN_UNSPACED_LETTERS = 3;
 
 export function provisionalTitle(text: string) {
   return Array.from(text.trim()).slice(0, TITLE_LIMIT).join('');
@@ -26,14 +32,18 @@ export function cleanTitle(reply?: string) {
     return;
   }
   const words = title.split(/\s+/u);
-  if (
-    words.length < 3 ||
-    words.length > 6 ||
-    words.some(word => !/[\p{L}\p{N}]/u.test(word))
-  ) {
+  if (words.length > 6 || words.some(word => !/[\p{L}\p{N}]/u.test(word))) {
     return;
   }
-  return words.join(' ');
+  // 3 words are enough in every script. Chinese, Japanese, Thai and similar
+  // scripts write a phrase without spaces, so there a good title can also be
+  // 1 "word": count its letters instead.
+  const longEnough =
+    words.length >= 3 ||
+    (UNSPACED_SCRIPT.test(title) &&
+      Array.from(title.replace(/[^\p{L}\p{N}]/gu, '')).length >=
+        MIN_UNSPACED_LETTERS);
+  return longEnough ? words.join(' ') : undefined;
 }
 
 type Pending = {

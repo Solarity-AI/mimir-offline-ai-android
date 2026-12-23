@@ -217,12 +217,7 @@ export const ModelSearch = observer((props: SearchProps) => {
   );
 });
 const local = StyleSheet.create({
-  group: {
-    gap: 8,
-    width: '100%',
-    maxWidth: 760,
-    alignSelf: 'center',
-  },
+  group: {gap: 8, width: '100%'},
   search: {minHeight: 48, borderRadius: 12, paddingLeft: 16, paddingRight: 4},
   selected: {borderWidth: 1.5},
   selectedName: {fontWeight: '600'},

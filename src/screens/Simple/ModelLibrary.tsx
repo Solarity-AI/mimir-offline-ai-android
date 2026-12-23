@@ -1,5 +1,13 @@
 import React, {useContext, useState} from 'react';
-import {Alert, Linking, Pressable, StyleSheet, Text, View} from 'react-native';
+import {
+  Alert,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {observer} from 'mobx-react';
 import {
   NavigationRouteContext,
@@ -42,7 +50,7 @@ import {
   hasUncensoredMarker,
   isUncensoredModel,
 } from './library';
-import {Folder, Page, Progress, styles} from './Layout';
+import {Folder, LARGE_DISPLAY_WIDTH, Page, Progress, styles} from './Layout';
 import {ModelSearch} from './ModelSearch';
 import {matchesKinds, orderedSections, readKinds} from './modelSections';
 import {catalogEntryOf, catalogMatch} from '../../utils/catalogMatch';
@@ -575,6 +583,7 @@ const CardHeader = ({
 export const ModelLibrary = observer(
   ({memory, children}: React.PropsWithChildren<{memory?: DownloadMemory}>) => {
     const c = useSimpleColors();
+    const large = useWindowDimensions().width >= LARGE_DISPLAY_WIDTH;
     const free = useFreeStorage();
     const {
       library: copy,
@@ -685,7 +694,10 @@ export const ModelLibrary = observer(
       }),
     ];
     return (
-      <Page title="Models" persistentScrollbar={!!repo}>
+      <Page
+        title="Models"
+        maxWidth={large ? 1120 : undefined}
+        persistentScrollbar={!!repo}>
         <ModelSearch
           repo={repo}
           onSelectRepo={setRepo}
@@ -705,58 +717,63 @@ export const ModelLibrary = observer(
         {repo && !rows.length && (
           <Text style={[styles.meta, {color: c.muted}]}>{copy.noFiles}</Text>
         )}
-        {groups.map(({category, sections}) => {
-          const members = sections.flatMap(section => section.rows);
-          const open = isOpen(category, members);
-          return (
-            <View
-              key={category}
-              style={[
-                sheet.category,
-                {backgroundColor: c.raised, borderColor: c.border},
-              ]}>
-              <CardHeader
-                title={copy[category]}
-                lines={counts(members)}
-                open={open}
-                testID={'category-card-' + category}
-                onPress={() => toggle(category)}
-              />
-              {open &&
-                sections.map(({tier, rows: items}) => {
-                  const id = category + '-' + tier;
-                  const sizeOpen = isOpen(id, items);
-                  return (
-                    <View
-                      key={tier}
-                      testID={id}
-                      style={[sheet.size, {backgroundColor: c.canvas}]}>
-                      <CardHeader
-                        small
-                        title={labels[tier]}
-                        lines={[
-                          t(copy.memoryBand, {ram: ram[tier]}),
-                          counts(items).join(' · '),
-                        ]}
-                        open={sizeOpen}
-                        testID={'size-card-' + id}
-                        onPress={() => toggle(id)}
-                      />
-                      {sizeOpen &&
-                        items.map(row => (
-                          <ModelCard
-                            key={row.id}
-                            row={row}
-                            free={free}
-                            firstDownload={!repo && !installed.length}
-                          />
-                        ))}
-                    </View>
-                  );
-                })}
-            </View>
-          );
-        })}
+        <View
+          testID="category-cards"
+          style={[sheet.categories, large && sheet.categoriesLarge]}>
+          {groups.map(({category, sections}) => {
+            const members = sections.flatMap(section => section.rows);
+            const open = isOpen(category, members);
+            return (
+              <View
+                key={category}
+                style={[
+                  sheet.category,
+                  large && sheet.categoryLarge,
+                  {backgroundColor: c.raised, borderColor: c.border},
+                ]}>
+                <CardHeader
+                  title={copy[category]}
+                  lines={counts(members)}
+                  open={open}
+                  testID={'category-card-' + category}
+                  onPress={() => toggle(category)}
+                />
+                {open &&
+                  sections.map(({tier, rows: items}) => {
+                    const id = category + '-' + tier;
+                    const sizeOpen = isOpen(id, items);
+                    return (
+                      <View
+                        key={tier}
+                        testID={id}
+                        style={[sheet.size, {backgroundColor: c.canvas}]}>
+                        <CardHeader
+                          small
+                          title={labels[tier]}
+                          lines={[
+                            t(copy.memoryBand, {ram: ram[tier]}),
+                            counts(items).join(' · '),
+                          ]}
+                          open={sizeOpen}
+                          testID={'size-card-' + id}
+                          onPress={() => toggle(id)}
+                        />
+                        {sizeOpen &&
+                          items.map(row => (
+                            <ModelCard
+                              key={row.id}
+                              row={row}
+                              free={free}
+                              firstDownload={!repo && !installed.length}
+                            />
+                          ))}
+                      </View>
+                    );
+                  })}
+              </View>
+            );
+          })}
+        </View>
         <Folder copiedFiles />
       </Page>
     );
@@ -764,6 +781,9 @@ export const ModelLibrary = observer(
 );
 
 const sheet = StyleSheet.create({
+  categories: {gap: 18},
+  categoriesLarge: {flexDirection: 'row', alignItems: 'flex-start', gap: 16},
+  categoryLarge: {flex: 1},
   category: {
     borderRadius: 12,
     borderWidth: 1,

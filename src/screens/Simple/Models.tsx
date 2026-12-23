@@ -33,7 +33,13 @@ import {
   type RecommendedModelTier,
 } from '../../utils/recommendedModels';
 import {MimirMark} from './Controls';
-import {Action, MoveProgress, Progress, styles} from './Layout';
+import {
+  Action,
+  LARGE_DISPLAY_WIDTH,
+  MoveProgress,
+  Progress,
+  styles,
+} from './Layout';
 import {
   activate,
   download,
@@ -84,10 +90,12 @@ const RecommendedPicker = observer(
   ({
     compact,
     wide,
+    large,
     memory,
   }: {
     compact: boolean;
     wide: boolean;
+    large: boolean;
     memory?: DownloadMemory;
   }) => {
     const c = useSimpleColors();
@@ -177,6 +185,7 @@ const RecommendedPicker = observer(
             local.optionList,
             compact && local.optionListCompact,
             wide && local.optionRowWide,
+            large && local.optionRowLarge,
           ]}>
           {visibleModels.map(item => {
             const fit = fitOfRecommended(item, memory);
@@ -302,6 +311,7 @@ export const StartModel = observer(() => {
   const {width, height} = useWindowDimensions();
   const compact = height < 820;
   const wide = width >= 900;
+  const large = width >= LARGE_DISPLAY_WIDTH;
   const models = onPhone();
   const memory = useDownloadMemory();
   const eligible = models.filter(m => {
@@ -352,6 +362,7 @@ export const StartModel = observer(() => {
           local.startColumn,
           compact && local.startColumnCompact,
           wide && local.startColumnWide,
+          large && local.startColumnLarge,
         ]}>
         <MimirMark size={compact ? 44 : 64} />
         <Text
@@ -386,6 +397,7 @@ export const StartModel = observer(() => {
               <RecommendedPicker
                 compact={compact}
                 wide={wide}
+                large={large}
                 memory={memory}
               />
             </>
@@ -432,6 +444,7 @@ const local = StyleSheet.create({
   startColumn: {gap: 14, width: '100%', maxWidth: 460, alignItems: 'center'},
   startColumnCompact: {gap: 8},
   startColumnWide: {maxWidth: 760},
+  startColumnLarge: {maxWidth: 1040},
   stretch: {width: '100%', gap: 14},
   stretchCompact: {gap: 8},
   intro: {textAlign: 'center', paddingHorizontal: 12},
@@ -441,6 +454,7 @@ const local = StyleSheet.create({
   optionList: {gap: 12},
   optionListCompact: {gap: 8},
   optionRowWide: {flexDirection: 'row', justifyContent: 'center', gap: 14},
+  optionRowLarge: {alignItems: 'flex-start'},
   optionCard: {borderWidth: 1.5},
   optionCardCompact: {gap: 3, paddingVertical: 9, paddingHorizontal: 14},
   optionCardWide: {flex: 1, maxWidth: 460, justifyContent: 'space-between'},

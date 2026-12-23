@@ -611,6 +611,10 @@
         "memory": {
           "message": "Model size is close to or exceeds your device's total memory. This may cause unexpected behavior."
         },
+        "unknownSize": {
+          "message": "The size of a part of this model is unknown. The model may need more memory than your phone has.",
+          "shortMessage": "Size unknown"
+        },
         "legacy": {
           "message": "Legacy quantization format - model may not run.",
           "shortMessage": "Legacy quantization"
@@ -1826,6 +1830,76 @@
     "cameraErrorMessage": "Failed to take photo",
     "galleryErrorTitle": "Gallery Error",
     "galleryErrorMessage": "Failed to select images"
+  },
+  "documents": {
+    "title": "Documents",
+    "add": "Add documents",
+    "addHint": "PDF, Word (.docx), Markdown or text files. They stay on this phone.",
+    "noDocuments": "No documents yet.",
+    "unnamed": "Unnamed file",
+    "pickFailed": "Could not open the file picker. Try again.",
+    "openFailed": "Could not read your documents. Try again.",
+    "tryAgain": "Try again",
+    "preparing": "Preparing",
+    "needsModel": "Not ready yet. It needs the search model.",
+    "kinds": {
+      "pdf": "PDF",
+      "word": "Word",
+      "markdown": "Markdown",
+      "text": "Text"
+    },
+    "onePage": "1 page",
+    "pages": "{{count}} pages",
+    "errors": {
+      "notPrepared": "Could not prepare this document.",
+      "notAdded": "Could not add this file. Check the free storage on your phone, then add it again.",
+      "noMemory": "Not enough free memory. Close other apps or load a smaller chat model, then try again."
+    },
+    "notAddedOne": "1 file was not added",
+    "notAdded": "{{count}} files were not added",
+    "moreFailed": "and {{count}} more",
+    "search": "Search documents",
+    "searchClear": "Clear the search",
+    "filters": {
+      "ready": "Ready",
+      "open": "Not ready"
+    },
+    "count": "{{shown}} of {{total}}",
+    "sortNewest": "Sort by date, newest first",
+    "sortName": "Sort by name",
+    "noMatches": "No document fits.",
+    "showAll": "Show all documents",
+    "showMore": "Show more",
+    "choose": "Select documents",
+    "chooseAll": "Select all",
+    "chooseEnd": "Stop selecting",
+    "delete": "Delete {{name}}",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteChosen": "Delete ({{count}})",
+    "deleteMany": "Delete {{count}} documents?",
+    "deleteText": "Mimir deletes its copy and the text it prepared. The file you picked stays where it is.",
+    "deleteFailed": "Could not delete everything. Try again.",
+    "searchModel": {
+      "why": "To search your documents, Mimir needs a small search model. It runs on this phone.",
+      "download": "Download search model",
+      "downloading": "Downloading search model",
+      "downloadFailed": "The download stopped. Check your connection and try again.",
+      "size": "Search model · {{size}}",
+      "delete": "Delete search model",
+      "deleteTitle": "Delete the search model?",
+      "deleteText": "Your documents stay. Before you can add or search documents again, you have to download it again ({{size}}).",
+      "deleteFailed": "Could not delete the search model. Try again."
+    }
+  },
+  "documentText": {
+    "noText": "No text found; OCR comes later",
+    "empty": "This file has no text.",
+    "missing": "This file is no longer there. Pick it again.",
+    "unsupported": "This kind of file can't be read. Pick a PDF, Word (.docx), Markdown or text file.",
+    "damaged": "This file is damaged and can't be read. Try another copy.",
+    "protected": "This file is locked. Save a copy without a password, then pick that copy.",
+    "tooLarge": "This file is too large to read on the phone. Split it into smaller files.",
+    "tooComplex": "This file takes too much time or memory to read on this phone. Try a simpler copy."
   },
   "simulator": {
     "cameraNotAvailable": "Camera not available in simulator. Please use a physical device."

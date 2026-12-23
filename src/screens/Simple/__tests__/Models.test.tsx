@@ -230,10 +230,11 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
   });
   const view = render(<SimpleModels />, options);
   openModelCategories(view);
+  // The button stays off until the phone's free space is read.
   await waitFor(() =>
     expect(
       view.getByTestId('recommended-download-' + catalogMedium.id),
-    ).toBeTruthy(),
+    ).toBeEnabled(),
   );
   expect(view.queryByText('Hidden server')).toBeNull();
   expect(view.getAllByText(smallItem.entry.displayName)).toHaveLength(1);

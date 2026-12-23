@@ -92,6 +92,7 @@ jest.mock('../../services/downloads', () => {
       startDownload: jest.fn(),
       cancelDownload: jest.fn(),
       setCallbacks: jest.fn(),
+      setCallbacksFor: jest.fn(),
       syncWithActiveDownloads: jest.fn().mockResolvedValue(undefined),
     },
   };
@@ -3809,6 +3810,20 @@ describe('ModelStore', () => {
 
       registeredDownloadCallbacks.onComplete(text.id);
       expect(ready()).toBe(true);
+    });
+
+    it('leaves out a file that is not in the model list', () => {
+      const searchModel = {...chat, id: 'owner/search/search.gguf'};
+      const job = {model: searchModel, state: {progress: null}};
+      Object.defineProperty(manager, 'activeJobs', {
+        configurable: true,
+        get: () => [job, {...job, model: chat}],
+      });
+      runInAction(() => {
+        modelStore.models = [chat];
+      });
+
+      expect(modelStore.activeDownloads.map(d => d.modelId)).toEqual([chat.id]);
     });
 
     describe('when it loads', () => {

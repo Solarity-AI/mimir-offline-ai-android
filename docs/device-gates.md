@@ -199,7 +199,30 @@ for exclusive device scheduling, `--out` for a separate results directory and
 `--cache` for a local directory of files named by their SHA-256 plus `.gguf`.
 
 Keep the output directory private until validation. The default is
-`e2e/reports/verification`. Use a fresh directory for each build and device.
+`e2e/reports/verification`. Use a fresh directory for each build. Each device
+writes only into its own folder there, so several devices can run at the same
+time, and resume, with the same directory. 2 emulators of the same size share a
+name and need 2 directories. The catalog check needs its own directory too.
+
+| File | Content |
+| --- | --- |
+| `<results>/<device>/<id>.json` | The result of 1 model |
+| `<results>/<device>/summary.json` | 1 row per run: `date`, `seconds`, `attempted`, `passed` and `failed` |
+| `<results>/<device>/state.json` and `bench-config.json` | What `--resume` and the device need |
+
+Every run ends with its summary on the screen, also when an error stops it. The
+time includes downloads and waits for a lost connection. An example, not a
+measured result:
+
+```text
+galaxy-a15: 11 attempted, 10 passed, 1 failed in 9000 s
+```
+
+A model that was cut off counts as attempted only. `--resume` tests it again.
+
+A directory with results directly in it is in the old layout. The command
+refuses it with exit 2 and changes nothing there: choose a fresh one.
+
 The recorded revision is the checkout used to build and run the test.
 On a dropped connection the command retries every 60 s up to 30 times.
 It rechecks the interrupted model from the beginning. Exit 0 means the
@@ -208,11 +231,17 @@ run. Use the same options with `--resume` after restoring the connection.
 
 Each pass requires 3 independent answers of at least 5,000 visible characters,
 at least 60% distinct 5-word sequences per answer, matching file identity,
-the expected load settings and no process loss or new exit. The app takes
+the expected load settings and no process loss or new exit. The app asks with
+the sampling values of the model's maker, like a chat with that model. It takes
 60 s between prompts and stops at 6,000 visible characters. Reports contain
 measurements only. A limit records either the 6,000-character cutoff or the
 engine's token ceiling, identified by `tokenLimit`. Either requires at least
 5,000 visible characters. The test does not certify other device classes or files.
+
+A model that cannot run is a failure and the run goes on with the next one. Its
+result has `pass: false` and the reason in `stop`: `error:load` (the engine did
+not load the file), `error:answer` (an answer broke off) or `killed` (the app's
+process was lost).
 
 ### Catalog check
 
@@ -248,6 +277,9 @@ A model passes on a device when:
 - its replies have 0 thinking tokens when the catalog says `none`, and more than 0 when it says `always`;
 
 - the app has 0 new process exits. A low-memory stop is 1 exit, and the record keeps the reason.
+
+The app downloads the pinned version of each file and asks with the sampling
+values of the model's maker, so a device tests what a user of the app gets.
 
 A device below a card's memory mark loads nothing. It writes a `below-band`
 record for every model of that card, and the card has no open seat on it.

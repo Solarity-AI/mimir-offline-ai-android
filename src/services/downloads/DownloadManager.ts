@@ -144,6 +144,7 @@ const isFinishedModelFile = async (
 export class DownloadManager {
   private downloadJobs: DownloadMap;
   private callbacks: DownloadEventCallbacks = {};
+  private ownCallbacks = new Map<string, DownloadEventCallbacks>();
   private eventEmitter: NativeEventEmitter<{
     onDownloadProgress: [
       {
@@ -247,7 +248,7 @@ export class DownloadManager {
           job.lastUpdateTime = currentTime;
         });
 
-        this.callbacks.onProgress?.(job.model.id, progress);
+        this.callbacksOf(job.model.id).onProgress?.(job.model.id, progress);
       });
 
       this.eventEmitter.addListener('onDownloadComplete', event => {
@@ -315,7 +316,7 @@ export class DownloadManager {
       };
     });
     // Ensure callback is called before removing the job
-    this.callbacks.onComplete?.(job.model.id);
+    this.callbacksOf(job.model.id).onComplete?.(job.model.id);
     runInAction(() => {
       this.downloadJobs.delete(job.model.id);
     });
@@ -332,7 +333,11 @@ export class DownloadManager {
       job.state.isDownloading = false;
     });
     // Ensure callback is called before removing the job
-    this.callbacks.onError?.(job.model.id, error, event.progress ?? 0);
+    this.callbacksOf(job.model.id).onError?.(
+      job.model.id,
+      error,
+      event.progress ?? 0,
+    );
     runInAction(() => {
       this.downloadJobs.delete(job.model.id);
     });
@@ -368,6 +373,18 @@ export class DownloadManager {
   setCallbacks(callbacks: DownloadEventCallbacks) {
     console.log(`${TAG}: Setting callbacks`);
     this.callbacks = callbacks;
+  }
+
+  /**
+   * For a file that is not in the model list, like the search model: its events
+   * go here and not to the callbacks of that list.
+   */
+  setCallbacksFor(modelId: string, callbacks: DownloadEventCallbacks) {
+    this.ownCallbacks.set(modelId, callbacks);
+  }
+
+  private callbacksOf(modelId: string): DownloadEventCallbacks {
+    return this.ownCallbacks.get(modelId) ?? this.callbacks;
   }
 
   isDownloading(modelId: string): boolean {
@@ -492,7 +509,7 @@ export class DownloadManager {
         this.downloadJobs.set(model.id, downloadJob);
       });
       this.startingModelIds.delete(model.id);
-      this.callbacks.onStart?.(model.id);
+      this.callbacksOf(model.id).onStart?.(model.id);
 
       let notTheModel = false;
       // Create the download task
@@ -532,7 +549,7 @@ export class DownloadManager {
           runInAction(() => {
             downloadJob.state.progress = progress;
           });
-          this.callbacks.onProgress?.(model.id, progress);
+          this.callbacksOf(model.id).onProgress?.(model.id, progress);
         },
         progress: res => {
           if (!this.downloadJobs.has(model.id)) {
@@ -581,7 +598,7 @@ export class DownloadManager {
             job.lastUpdateTime = currentTime;
           });
 
-          this.callbacks.onProgress?.(model.id, progress);
+          this.callbacksOf(model.id).onProgress?.(model.id, progress);
         },
       });
 
@@ -622,7 +639,7 @@ export class DownloadManager {
         console.log(
           `${TAG}: Download completed successfully for ID: ${model.id}`,
         );
-        this.callbacks.onComplete?.(model.id);
+        this.callbacksOf(model.id).onComplete?.(model.id);
         runInAction(() => {
           this.downloadJobs.delete(model.id);
         });
@@ -647,6 +664,9 @@ export class DownloadManager {
       }
 
       console.error(`${TAG}: Download failed for ID: ${model.id}:`, error);
+      // A failed transfer (a non-200 status, a network error mid-way) must not
+      // leave its partial file behind, like the "not the model" path and Cancel.
+      await RNFS.unlink(destinationPath).catch(() => {});
       runInAction(() => {
         const job = this.downloadJobs.get(model.id);
         if (job) {
@@ -656,7 +676,7 @@ export class DownloadManager {
         }
         this.downloadJobs.delete(model.id);
       });
-      this.callbacks.onError?.(
+      this.callbacksOf(model.id).onError?.(
         model.id,
         error instanceof Error ? error : new Error(String(error)),
       );
@@ -722,7 +742,7 @@ export class DownloadManager {
           await this.cancelDownload(model.id);
           throw new DownloadCancelledError(model.id);
         }
-        this.callbacks.onStart?.(model.id);
+        this.callbacksOf(model.id).onStart?.(model.id);
 
         const earlyEvent = this.pendingAndroidEvents.get(response.downloadId);
         if (earlyEvent) {
@@ -761,7 +781,7 @@ export class DownloadManager {
         }
         this.downloadJobs.delete(model.id);
       });
-      this.callbacks.onError?.(
+      this.callbacksOf(model.id).onError?.(
         model.id,
         error instanceof Error ? error : new Error(String(error)),
       );
@@ -940,7 +960,7 @@ export class DownloadManager {
         );
 
         // Notify listeners that download is in progress
-        this.callbacks.onStart?.(model.id);
+        this.callbacksOf(model.id).onStart?.(model.id);
 
         // Re-register for progress updates by calling the native module
         try {
