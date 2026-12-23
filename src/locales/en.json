@@ -1044,6 +1044,7 @@
       "serverDefault": "server default",
       "usingServerDefault": "Using server default: {{value}}",
       "usingServerDefaultUnreported": "Using server default (not reported)",
+      "usingMakerValue": "Using the model maker's value: {{value}}",
       "resetToServerDefault": "Server default: {{value}} · Reset",
       "resetToServerDefaultAccessibilityLabel": "Reset {{name}} to the server default, {{value}}"
     },

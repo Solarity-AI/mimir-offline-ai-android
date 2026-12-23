@@ -28,6 +28,7 @@ export interface ModelSampler {
   top_k?: number;
   min_p?: number;
   repeat_penalty?: number;
+  presence_penalty?: number;
   /** The page the numbers came from, or "default". */
   source: string;
 }
@@ -163,8 +164,16 @@ function samplerProblems(sampler: unknown): string[] {
   if (!isObject(sampler)) {
     return ['sampler'];
   }
-  const {temperature, top_p, top_k, min_p, repeat_penalty, source, ...rest} =
-    sampler;
+  const {
+    temperature,
+    top_p,
+    top_k,
+    min_p,
+    repeat_penalty,
+    presence_penalty,
+    source,
+    ...rest
+  } = sampler;
   const optional = (value: unknown, min: number, max?: number) =>
     value === undefined || isNumber(value, min, max);
   const checks: [string, boolean][] = [
@@ -173,6 +182,7 @@ function samplerProblems(sampler: unknown): string[] {
     ['top_k', optional(top_k, 0) && Number.isInteger(top_k ?? 0)],
     ['min_p', optional(min_p, 0, 1)],
     ['repeat_penalty', optional(repeat_penalty, 0, 2)],
+    ['presence_penalty', optional(presence_penalty, 0, 2)],
     [
       'source',
       source === 'default' ||
