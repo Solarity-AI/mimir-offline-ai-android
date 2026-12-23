@@ -366,7 +366,10 @@ describe('a question about documents', () => {
       metadata: {sources},
     });
     await ask(prepare);
-    expect(prepare.mock.calls[0][0].maxTokens).toBe(1024);
+    expect(prepare.mock.calls[0][0]).toMatchObject({
+      maxTokens: 1024,
+      signal: {aborted: false},
+    });
     const [params] = (context.completion as jest.Mock).mock.calls[0];
     expect(params.messages.at(-1)).toEqual({
       role: 'user',
@@ -409,14 +412,30 @@ describe('a question about documents', () => {
     expect(added()).toEqual([
       ['local-chat', expect.objectContaining({text: 'No text was found'})],
     ]);
+    expect(chatSessionStore.restoreUnsentText).toHaveBeenCalledWith(
+      'local-chat',
+      textMessage.text,
+    );
   });
 
-  it('can be stopped while the documents are searched', async () => {
-    await ask(
-      () => new Promise(() => {}),
-      stop => stop(),
-    );
-    expect(context.completion).not.toHaveBeenCalled();
-    expect(added()).toEqual([]);
-  });
+  it.each([
+    ['the user', (stop: () => void) => stop(), 0],
+    // For example in the background: the user did not ask for it.
+    ['the app', () => modelStore.abortActiveGeneration(), 1],
+  ])(
+    'can be stopped by %s while the documents are searched',
+    async (_, during, restored) => {
+      let signal: AbortSignal | undefined;
+      await ask(room => {
+        signal = room.signal;
+        return new Promise(() => {});
+      }, during);
+      expect(signal?.aborted).toBe(true);
+      expect(context.completion).not.toHaveBeenCalled();
+      expect(added()).toEqual([]);
+      expect(chatSessionStore.restoreUnsentText).toHaveBeenCalledTimes(
+        restored,
+      );
+    },
+  );
 });

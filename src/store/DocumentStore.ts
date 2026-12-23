@@ -25,7 +25,13 @@ export interface FailedImport {
 }
 
 /** The room for a prompt in the context of the chat model. */
-export type PromptRoom = Pick<DocumentPromptInput, 'countTokens' | 'maxTokens'>;
+export type PromptRoom = Pick<
+  DocumentPromptInput,
+  'countTokens' | 'maxTokens'
+> & {
+  /** Ends the search. */
+  signal?: AbortSignal;
+};
 
 export interface DocumentQuestion {
   /** The question with the parts of the documents, for the chat model. */
@@ -107,7 +113,7 @@ export class DocumentStore {
   async prepareQuestion(
     question: string,
     documents: readonly StoredDocument[],
-    room: PromptRoom,
+    {signal, ...room}: PromptRoom,
   ): Promise<DocumentQuestion> {
     this.searches += 1;
     try {
@@ -115,9 +121,11 @@ export class DocumentStore {
         question,
         documents.map(({id}) => id),
         getSearchModel(),
+        undefined,
+        signal,
       );
-      const titles = new Map(documents.map(({id, title}) => [id, title]));
-      const titleOf = (id: string) => titles.get(id) ?? '';
+      const asked = new Map(documents.map(document => [document.id, document]));
+      const titleOf = (id: string) => asked.get(id)?.title ?? '';
       const prompt = await buildDocumentPrompt({
         question,
         chunks,
@@ -132,6 +140,7 @@ export class DocumentStore {
         sources: prompt.sources.map(({excerpt: _, ...source}) => ({
           ...source,
           title: titleOf(source.docId),
+          pageCount: asked.get(source.docId)?.pageCount ?? 1,
         })),
         skipped: skipped.length,
       };

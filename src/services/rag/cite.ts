@@ -19,7 +19,11 @@ export interface Citation {
  * What a chat keeps of a source. The text stays out: the chats are in the cloud
  * backup, the documents are not.
  */
-export type AnswerSource = Omit<Citation, 'excerpt'> & {title: string};
+export type AnswerSource = Omit<Citation, 'excerpt'> & {
+  title: string;
+  /** 1 for a text file: its page needs no number. */
+  pageCount: number;
+};
 
 export interface DocumentPrompt {
   text: string;
@@ -112,7 +116,7 @@ export async function buildDocumentPrompt({
 
 // Code comes first, so `list[1]` in code is no citation. [1](…) is a link.
 const CODE_OR_MARKER =
-  /```[\s\S]*?(?:```|$)|`[^`\n]*`|\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g;
+  /```[\s\S]*?(?:```|$)|`[^`\n]*`| ?\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g;
 
 /**
  * The sources an answer cites with `[1]` or `[1, 2]`, each 1 time, in the order
@@ -134,3 +138,7 @@ export function citationsIn<T extends {index: number}>(
   }
   return [...cited];
 }
+
+/** An answer without its markers: in the next prompt the numbers mean other excerpts. */
+export const withoutCitations = (answer: string): string =>
+  answer.replace(CODE_OR_MARKER, (match, numbers) => (numbers ? '' : match));

@@ -116,20 +116,28 @@ const Sources = ({
         <Text style={[styles.label, note]}>{copy.noSource}</Text>
       )}
       {cited.map(source => {
-        const {index, title, page} = source;
+        const {index, title, page, pageCount} = source;
+        const hasPages = pageCount !== 1;
         return (
           <Pressable
             key={index}
             testID={`answer-source-${index}`}
             accessibilityRole="button"
-            accessibilityLabel={t(copy.openSource, {index, title, page})}
+            accessibilityLabel={t(
+              hasPages ? copy.openSource : copy.openSourceNoPage,
+              {index, title, page},
+            )}
             onPress={() => onOpen?.(source)}
             style={styles.source}>
             <Icon name="file-document-outline" size={18} color={c.accent} />
             <Text
               numberOfLines={2}
               style={[styles.label, styles.sourceText, {color: c.accent}]}>
-              {t(copy.source, {index, title, page})}
+              {t(hasPages ? copy.source : copy.sourceNoPage, {
+                index,
+                title,
+                page,
+              })}
             </Text>
           </Pressable>
         );
@@ -186,14 +194,16 @@ const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
 const MessageRow = observer(
   ({
     message,
-    generating,
+    busy,
     onOpenSource,
   }: {
     message: MessageType.Any;
-    generating: boolean;
+    busy: boolean;
     onOpenSource?: OpenSource;
   }) => {
     const c = useSimpleColors();
+    // An answer with its result is finished, also while another chat is answered.
+    const generating = busy && !message.metadata?.completionResult;
 
     if (message.type === 'assistant_turn') {
       const steps = message.steps ?? [];
@@ -305,7 +315,7 @@ export function Conversation({
       renderItem={({item}) => (
         <MessageRow
           message={item}
-          generating={generating && item.id === latest?.id}
+          busy={generating && item.id === latest?.id}
           onOpenSource={onOpenSource}
         />
       )}

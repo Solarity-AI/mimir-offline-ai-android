@@ -345,6 +345,32 @@ describe('sources of an answer about documents', () => {
     expect(onOpenSource).toHaveBeenCalledWith(source(2, 7));
   });
 
+  it('names no page of a file with 1 page, like a text file', () => {
+    const sources = [{...source(1, 1), pageCount: 1}];
+    const view = render(
+      <Conversation
+        messages={[answer('230 kg [1].', {sources})]}
+        generating={false}
+      />,
+    );
+    expect(view.getByText('[1] Handbook')).toBeTruthy();
+    expect(
+      view.getByRole('button', {name: 'Open source 1: Handbook'}),
+    ).toBeTruthy();
+  });
+
+  it('keeps the sources and the report of a finished answer while another chat is answered', () => {
+    const completionResult = {contextFull: false, isRemote: false};
+    const view = render(
+      <Conversation
+        messages={[answer('230 kg [1].', {completionResult})]}
+        generating
+      />,
+    );
+    expect(view.getByTestId('answer-source-1')).toBeTruthy();
+    expect(view.getByTestId('report-answer')).toBeTruthy();
+  });
+
   it('says when the answer names none, and when a document was left out', () => {
     const view = render(
       <Conversation
