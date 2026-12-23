@@ -555,6 +555,13 @@ describe('DocumentIndexer', () => {
     expect((await documentRepository.getDocument(id))?.status).toBe('ready');
   });
 
+  it('deletes the saved pages with their document', async () => {
+    const {id, filePath} = await importReady('a.pdf', ['battery']);
+    files[`${RNFS.DocumentDirectoryPath}/${filePath}.pages`] = ['battery'];
+    await indexer.deleteDocument(id);
+    await expectNothingLeft();
+  });
+
   it('loads the model in tight memory for a question only', async () => {
     const {id} = await importReady('a.pdf', ['battery', 'screen']);
     engine.memory = 'tight';

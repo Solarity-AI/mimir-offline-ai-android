@@ -178,7 +178,8 @@ export class LocalEmbedder {
       this.loadedPath === options.modelPath &&
       this.candidate?.id === candidate.id
     ) {
-      const check = await this.checkMemory(0);
+      // The memory check does not know the loaded search model: count it.
+      const check = await this.checkMemory(runtimeBytes);
       if (!options.allowTight) {
         // A question loaded it in tight memory: an import would keep it there.
         requireMemory(candidate, check);

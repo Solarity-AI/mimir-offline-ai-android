@@ -21,6 +21,8 @@ import {retrieveChunks, type RetrievedChunk} from './retrieve';
 const DOCUMENTS_FOLDER = 'documents';
 /** The end of the name of a file that is still being copied. */
 const PART = '.part';
+/** The end of the name of the file next to a document that keeps its pages. */
+export const SAVED_PAGES = '.pages';
 
 /** The index files that `NativeVectorIndex` can't use: index the document again. */
 const BROKEN_INDEX_CODES = [
@@ -277,13 +279,16 @@ export class DocumentIndexer {
 
   private async deleteFiles(document: StoredDocument): Promise<void> {
     const path = documentPath(document);
+    const remove = async (file: string) => {
+      if (await RNFS.exists(file)) {
+        await RNFS.unlink(file);
+      }
+    };
     const results = await Promise.allSettled([
       this.deps.vectorIndex.deleteIndex(document.id),
-      ...[path, `${path}${PART}`].map(async file => {
-        if (await RNFS.exists(file)) {
-          await RNFS.unlink(file);
-        }
-      }),
+      remove(`${path}${PART}`),
+      // The pages go last: without the document nothing saves them again.
+      remove(path).finally(() => remove(`${path}${SAVED_PAGES}`)),
     ]);
     for (const result of results) {
       if (result.status === 'rejected') {
