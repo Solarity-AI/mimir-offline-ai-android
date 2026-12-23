@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {observer} from 'mobx-react';
@@ -199,10 +200,14 @@ const MessageRow = observer(
 export function Conversation({
   messages,
   generating,
+  compactHeight = false,
 }: {
   messages: MessageType.Any[];
   generating: boolean;
+  /** Size the list to its messages, so a short chat ends at the composer. */
+  compactHeight?: boolean;
 }) {
+  const {height} = useWindowDimensions();
   const latest = messages[0];
   // New tokens grow below the existing rows. Only a drag moves the viewport.
   return (
@@ -212,7 +217,15 @@ export function Conversation({
       keyboardDismissMode="none"
       scrollsToTop={false}
       keyExtractor={message => message.id}
-      contentContainerStyle={styles.messages}
+      style={compactHeight && styles.compactList}
+      // The space scrolls away with a long chat and never depends on the
+      // messages, so the 1st line stays in place while a reply grows.
+      contentContainerStyle={[
+        styles.messages,
+        compactHeight && {
+          paddingTop: Math.min(Math.round(height * 0.12), 140),
+        },
+      ]}
       keyboardShouldPersistTaps="handled"
       renderItem={({item}) => (
         <MessageRow
@@ -225,6 +238,7 @@ export function Conversation({
 }
 
 const styles = StyleSheet.create({
+  compactList: {flexGrow: 0, flexShrink: 1},
   messages: {paddingVertical: 12, paddingHorizontal: 16},
   outgoing: {
     alignSelf: 'flex-end',

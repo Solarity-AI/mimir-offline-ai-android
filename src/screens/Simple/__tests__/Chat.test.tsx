@@ -8,7 +8,10 @@ import {modelsList} from '../../../../jest/fixtures/models';
 import {asrStore, chatSessionStore, modelStore} from '../../../store';
 import {ModelOrigin} from '../../../utils/types';
 import {RECOMMENDED_DEFAULT_MODELS} from '../../../utils/recommendedModels';
+import {assistant, user} from '../../../utils/chat';
+import type {MessageType} from '../../../utils/types';
 import {SimpleChat} from '../Chat';
+import {Conversation} from '../Conversation';
 import {isUncensoredModel} from '../library';
 
 const mockSend = jest.fn().mockResolvedValue(undefined);
@@ -25,6 +28,17 @@ jest.mock('../../../hooks/useVoiceCapture', () => ({
     cancel: jest.fn(),
     stop: jest.fn(),
   }),
+}));
+
+const mockWindow = jest.fn(() => ({
+  width: 360,
+  height: 780,
+  scale: 1,
+  fontScale: 1,
+}));
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockWindow(),
 }));
 
 const Drawer = createDrawerNavigator();
@@ -198,4 +212,51 @@ it('keeps the composer usable after a full reply without sending the reader away
       chatSessionStore.lastCompletionResult = undefined;
     });
   }
+});
+
+describe('short conversation layout', () => {
+  const messages: MessageType.Any[] = [
+    {id: 'reply', author: assistant, type: 'text', text: 'Paris.'},
+    {id: 'question', author: user, type: 'text', text: 'Which city?'},
+  ];
+  let saved: jest.SpyInstance;
+
+  beforeEach(() => {
+    saved = jest
+      .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+      .mockReturnValue(messages);
+  });
+  afterEach(() => {
+    mockWindow.mockReturnValue({
+      width: 360,
+      height: 780,
+      scale: 1,
+      fontScale: 1,
+    });
+    saved.mockRestore();
+  });
+
+  it.each([
+    [360, 780, true, false],
+    [1536, 960, true, true],
+    [2560, 1440, true, true],
+    // A saved chat that waits for its model keeps the reconnect layout.
+    [1536, 960, false, false],
+  ])(
+    'at %i × %i with a ready model %s keeps the composer beside the messages: %s',
+    (width, height, ready, compact) => {
+      mockWindow.mockReturnValue({width, height, scale: 1, fontScale: 1});
+      if (!ready) {
+        runInAction(() => {
+          modelStore.engine = undefined;
+        });
+      }
+      const view = renderChat();
+      expect(view.UNSAFE_getByType(Conversation).props.compactHeight).toBe(
+        compact,
+      );
+      expect(Boolean(view.queryByTestId('chat-input'))).toBe(ready);
+      expect(Boolean(view.queryByTestId('model-start'))).toBe(!ready);
+    },
+  );
 });
