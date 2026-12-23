@@ -143,6 +143,7 @@ describe('censored candidates', () => {
   it.each([
     ['small', 5, [4, 5, 0, 0]],
     ['medium', 17, [7, 5, 1, 3]],
+    ['large', 12, [6, 3, 0, 2]],
   ] as const)(
     'ranks the %s candidates in the approved order',
     (tier, listedRank, perKind) => {

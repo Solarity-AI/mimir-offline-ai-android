@@ -501,7 +501,18 @@
       "c-medium-14": "Try this for writing down, translating or summarizing a recording. It also answers questions you ask by voice, and its maker says it takes up to 30 minutes of audio for writing it down.",
       "c-medium-15": "Try this for questions about text, pictures and sound with 1 model. Google lists support for over 140 languages, and you can choose whether it thinks before it answers.",
       "c-medium-16": "Try this for questions about text, pictures and sound when memory is tight. Google prepared this version for phones and stores parts of it in 2 bits to save memory.",
-      "c-medium-17": "Try this for questions about a photo, a recording or a video with 1 model. Its maker built it for phones and says that it sees and hears a video at the same time."
+      "c-medium-17": "Try this for questions about a photo, a recording or a video with 1 model. Its maker built it for phones and says that it sees and hears a video at the same time.",
+      "c-large-02": "Try this for long work texts and for tasks that need tools. IBM trained it to follow instructions closely and lists 12 languages, including English, Japanese and Arabic.",
+      "c-large-03": "Try this for math, code and longer conversations. You can choose between a quick answer and one that thinks first, and its maker lists support for more than 100 languages.",
+      "c-large-04": "Try this for quick back-and-forth chats and for tasks that need tools. NVIDIA trained it to follow instructions closely and to answer fast on devices with little memory.",
+      "c-large-05": "Try this for personal tasks that take several steps or tools. It always thinks first, and its maker calls it the fastest in its size class.",
+      "c-large-06": "Try this for business texts, code and questions about long documents. IBM trained it further for chats, instructions and tools, and lists 12 languages.",
+      "c-large-07": "Try this for writing and fixing code. Its maker trained it for coding tasks with many steps and calls it the lightest model of its family.",
+      "c-large-08": "Try this for pictures with many details, such as app screens and photographed pages. Its maker lists text recognition in 32 languages and says that it follows videos that last hours.",
+      "c-large-09": "Try this for chats about pictures and for tasks that need tools. Its maker describes it as the balanced model of its family and lists support for dozens of languages.",
+      "c-large-10": "Try this for demanding questions about pictures and text, such as math or code. Its maker lists support for 201 languages and dialects, and you can let it think before it answers.",
+      "c-large-11": "Try this for questions that mix text, pictures and sound. Google made it small enough for phones and laptops and lists support for over 140 languages.",
+      "c-large-12": "Try this for health questions about a text, a picture or a recording. Google shares it under its own terms for health AI developers, and its answers are not medical advice."
     },
     "verified": {
       "title": "Verified models",
