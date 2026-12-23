@@ -6,6 +6,8 @@ const mockFind = jest.fn();
 const mockFetch = jest.fn();
 const mockQuery = jest.fn((..._args: unknown[]) => ({fetch: mockFetch}));
 const mockCreate = jest.fn();
+const mockPrepareCreate = jest.fn();
+const mockBatch = jest.fn(async (_rows: unknown[]) => undefined);
 const mockWrite = jest.fn((callback: () => Promise<unknown>) => callback());
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -17,11 +19,14 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 jest.mock('../../database', () => ({
   database: {
     write: (callback: () => Promise<unknown>) => mockWrite(callback),
+    batch: (rows: unknown[]) => mockBatch(rows),
     collections: {
-      get: () => ({
+      get: (table: string) => ({
         find: (id: string) => mockFind(id),
         query: (...args: unknown[]) => mockQuery(...args),
         create: (mutator: (record: any) => void) => mockCreate(mutator),
+        prepareCreate: (mutator: (record: any) => void) =>
+          mockPrepareCreate(table, mutator),
       }),
     },
   },
@@ -72,6 +77,7 @@ const makeRecord = (overrides: Record<string, unknown> = {}) => {
 describe('PalRepository', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFetch.mockResolvedValue([]);
     mockQuery.mockImplementation(() => ({fetch: mockFetch}));
     mockWrite.mockImplementation((callback: () => Promise<unknown>) =>
       callback(),
@@ -120,7 +126,6 @@ describe('PalRepository', () => {
 
     it('migrates legacy pals into WatermelonDB, writes flag, and clears AsyncStorage', async () => {
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const createdRecords: any[] = [];
       (RNFS.exists as jest.Mock).mockResolvedValueOnce(false);
       (AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(
         JSON.stringify({
@@ -136,16 +141,21 @@ describe('PalRepository', () => {
           ],
         }),
       );
-      mockCreate.mockImplementation(async (mutator: (r: any) => void) => {
-        const rec: any = {};
-        mutator(rec);
-        createdRecords.push(rec);
-        return rec;
-      });
+      mockPrepareCreate.mockImplementation(
+        (table: string, mutator: (r: any) => void) => {
+          const rec: any = {table};
+          mutator(rec);
+          return rec;
+        },
+      );
 
       const migrated = await palRepository.checkAndMigrateFromJSON();
 
       expect(migrated).toBe(true);
+      expect(mockBatch).toHaveBeenCalledTimes(1);
+      const createdRecords = (mockBatch.mock.calls[0][0] as any[]).filter(
+        rec => rec.table === 'local_pals',
+      );
       expect(createdRecords).toHaveLength(1);
       expect(createdRecords[0]).toMatchObject({
         name: 'Legacy Helper',

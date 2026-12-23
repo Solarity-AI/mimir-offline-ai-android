@@ -1,7 +1,8 @@
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {Q} from '@nozbe/watermelondb';
+import {Model, Q} from '@nozbe/watermelondb';
 import {database} from '../database';
+import GlobalSetting from '../database/models/GlobalSetting';
 import LocalPal from '../database/models/LocalPal';
 import type {Pal, PalUpdate} from '../types/pal';
 import {
@@ -10,6 +11,9 @@ import {
 } from '../utils/pal-migration';
 import {CompletionParams} from '../utils/completionTypes';
 import {migrateCompletionSettings} from '../utils/completionSettingsVersions';
+
+// Global setting committed in the same batch as the imported pals.
+const PAL_MIGRATION_MARKER_KEY = 'palMigrationComplete';
 
 class PalRepository {
   // Check if we need to migrate from JSON/AsyncStorage
@@ -21,6 +25,20 @@ class PalRepository {
 
       if (migrationComplete) {
         console.log('Pal database migration already completed');
+        return false;
+      }
+
+      // The flag file is written after the commit and can fail (disk full).
+      // The marker committed together with the pals is the real record:
+      // seeing it means the pals are already in the database.
+      const marker = await database.collections
+        .get('global_settings')
+        .query(Q.where('key', PAL_MIGRATION_MARKER_KEY))
+        .fetch();
+      if (marker.length > 0) {
+        await RNFS.writeFile(migrationFlagPath, 'true');
+        await AsyncStorage.removeItem('PalStore');
+        console.log('Pal database migration already completed (marker)');
         return false;
       }
 
@@ -47,15 +65,20 @@ class PalRepository {
         return false;
       }
 
-      // Begin database transaction for atomic migration
+      // `database.write` is only a lock: every `create` inside it commits on
+      // its own, so an app killed half way would keep some pals without the
+      // marker and import them again at the next launch. Prepare every row and
+      // commit them with the marker in 1 batch, which saves all of them or none.
       await database.write(async () => {
+        const rows: Model[] = [];
+
         // Migrate each legacy pal to new format
         for (const legacyPal of legacyPals) {
           // Convert legacy pal to new format
           const pal = migrateLegacyPalToNew(legacyPal);
-          await database.collections
+          const row = database.collections
             .get<LocalPal>('local_pals')
-            .create((record: LocalPal) => {
+            .prepareCreate((record: LocalPal) => {
               record.name = pal.name;
               record.description = pal.description;
               record.thumbnailUrl = pal.thumbnail_url;
@@ -91,7 +114,21 @@ class PalRepository {
                 pal.rawPalshubGenerationSettings,
               );
             });
+          rows.push(row);
         }
+
+        // Committed with the pals, so a failed flag file write below cannot
+        // make the next launch import every pal again.
+        rows.push(
+          database.collections
+            .get<GlobalSetting>('global_settings')
+            .prepareCreate((record: GlobalSetting) => {
+              record.key = PAL_MIGRATION_MARKER_KEY;
+              record.value = 'true';
+            }),
+        );
+
+        await database.batch(rows);
       });
 
       // Mark migration as complete
@@ -391,6 +428,16 @@ class PalRepository {
 
         for (const pal of allPals) {
           await pal.destroyPermanently();
+        }
+
+        // Without this the marker would block the import this reset asks for.
+        const markers = await database.collections
+          .get('global_settings')
+          .query(Q.where('key', PAL_MIGRATION_MARKER_KEY))
+          .fetch();
+
+        for (const marker of markers) {
+          await marker.destroyPermanently();
         }
       });
 
