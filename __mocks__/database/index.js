@@ -124,6 +124,20 @@ class LocalPal {
   }
 }
 
+class Document {
+  static table = 'documents';
+  static associations = {
+    doc_chunks: {type: 'has_many', foreignKey: 'document_id'},
+  };
+}
+
+class DocChunk {
+  static table = 'doc_chunks';
+  static associations = {
+    documents: {type: 'belongs_to', key: 'document_id'},
+  };
+}
+
 // Mock schema
 const schema = {
   version: 1,
@@ -200,6 +214,33 @@ const schema = {
         {name: 'updated_at', type: 'number'},
       ],
     },
+    {
+      name: 'documents',
+      columns: [
+        {name: 'title', type: 'string'},
+        {name: 'filename', type: 'string'},
+        {name: 'mime_type', type: 'string'},
+        {name: 'file_path', type: 'string'},
+        {name: 'page_count', type: 'number'},
+        {name: 'chunk_count', type: 'number'},
+        {name: 'embedding_model_id', type: 'string', isOptional: true},
+        {name: 'status', type: 'string'},
+        {name: 'created_at', type: 'number'},
+        {name: 'updated_at', type: 'number'},
+      ],
+    },
+    {
+      name: 'doc_chunks',
+      columns: [
+        {name: 'document_id', type: 'string', isIndexed: true},
+        {name: 'page', type: 'number'},
+        {name: 'chunk_index', type: 'number'},
+        {name: 'char_start', type: 'number'},
+        {name: 'char_end', type: 'number'},
+        {name: 'text', type: 'string'},
+        {name: 'created_at', type: 'number'},
+      ],
+    },
   ],
 };
 
@@ -262,6 +303,8 @@ const mockDatabase = {
       CompletionSetting,
       GlobalSetting,
       LocalPal,
+      Document,
+      DocChunk,
     ],
   }),
   collections: mockCollections,
@@ -279,6 +322,8 @@ export {
   CompletionSetting,
   GlobalSetting,
   LocalPal,
+  Document,
+  DocChunk,
   Q,
   mockDatabase,
 };

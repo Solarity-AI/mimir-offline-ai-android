@@ -158,6 +158,8 @@ export class DownloadManager {
   }> | null = null;
   private cancelledModelIds = new Set<string>();
   private startingModelIds = new Set<string>();
+  /** Cancelled while starting, before a job existed to cancel. */
+  private cancelledBeforeStartIds = new Set<string>();
   private startingAndroidCount = 0;
   private pendingAndroidEvents = new Map<
     string,
@@ -437,6 +439,7 @@ export class DownloadManager {
       }
 
       await excludeModelsFromBackup();
+      this.throwIfCancelledBeforeStart(model.id);
 
       if (Platform.OS === 'ios') {
         await this.startIOSDownload(
@@ -455,6 +458,14 @@ export class DownloadManager {
       }
     } finally {
       this.startingModelIds.delete(model.id);
+      this.cancelledBeforeStartIds.delete(model.id);
+    }
+  }
+
+  private throwIfCancelledBeforeStart(modelId: string) {
+    if (this.cancelledBeforeStartIds.delete(modelId)) {
+      console.log(`${TAG}: Download cancelled while starting: ${modelId}`);
+      throw new DownloadCancelledError(modelId);
     }
   }
 
@@ -636,6 +647,9 @@ export class DownloadManager {
       }
 
       console.error(`${TAG}: Download failed for ID: ${model.id}:`, error);
+      // A failed transfer (a non-200 status, a network error mid-way) must not
+      // leave its partial file behind, like the "not the model" path and Cancel.
+      await RNFS.unlink(destinationPath).catch(() => {});
       runInAction(() => {
         const job = this.downloadJobs.get(model.id);
         if (job) {
@@ -686,8 +700,10 @@ export class DownloadManager {
         progressInterval: 1000,
         ...(authToken ? {authToken} : {}),
         ...(sha256 ? {sha256} : {}),
+        ...(sha256 && model.hfModelFile?.pinned ? {pinned: true} : {}),
       };
       await ensureNotificationPermission();
+      this.throwIfCancelledBeforeStart(model.id);
       this.startingAndroidCount++;
       let response: DownloadResponse;
       try {
@@ -702,6 +718,13 @@ export class DownloadManager {
           this.downloadJobs.set(model.id, downloadJob);
         });
         this.startingModelIds.delete(model.id);
+        if (this.cancelledBeforeStartIds.has(model.id)) {
+          // Cancelled while the native start was pending: stop it now that
+          // there is a download id to cancel.
+          this.cancelledBeforeStartIds.delete(model.id);
+          await this.cancelDownload(model.id);
+          throw new DownloadCancelledError(model.id);
+        }
         this.callbacks.onStart?.(model.id);
 
         const earlyEvent = this.pendingAndroidEvents.get(response.downloadId);
@@ -724,6 +747,9 @@ export class DownloadManager {
         }
       }
     } catch (error) {
+      if (error instanceof DownloadCancelledError) {
+        throw error;
+      }
       console.error(`${TAG}: Failed to start Android download:`, {
         modelId: model.id,
         error: error instanceof Error ? error.message : String(error),
@@ -815,6 +841,10 @@ export class DownloadManager {
         });
         this.cancelledModelIds.delete(modelId);
       }
+    } else if (this.startingModelIds.has(modelId)) {
+      // No job yet: the start checks this marker before and after the native
+      // start, so the download stops instead of running on after Cancel.
+      this.cancelledBeforeStartIds.add(modelId);
     } else {
       console.warn(`${TAG}: No download job found to cancel:`, modelId);
     }
@@ -831,6 +861,7 @@ export class DownloadManager {
     this.downloadJobs.clear();
     this.cancelledModelIds.clear();
     this.startingModelIds.clear();
+    this.cancelledBeforeStartIds.clear();
     this.startingAndroidCount = 0;
     this.pendingAndroidEvents.clear();
     console.log(`${TAG}: Download jobs cleared`);

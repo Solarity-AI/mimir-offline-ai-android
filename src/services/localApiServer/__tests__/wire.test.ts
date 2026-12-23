@@ -160,9 +160,18 @@ describe('validateChatRequest and buildChatParams', () => {
     ).toBe(true);
   });
 
+  it('accepts an empty functions list and function_call none', () => {
+    expect(
+      validateChatRequest({...user, functions: [], function_call: 'none'}).ok,
+    ).toBe(true);
+  });
+
   it.each([
     [{tools: [{type: 'function'}]}, 'tools'],
     [{tool_choice: 'auto'}, 'tool_choice'],
+    [{functions: [{name: 'get_weather', parameters: {}}]}, 'functions'],
+    [{function_call: 'auto'}, 'function_call'],
+    [{function_call: {name: 'get_weather'}}, 'function_call'],
     [{n: 2}, 'n'],
     [{logprobs: true}, 'logprobs'],
     [

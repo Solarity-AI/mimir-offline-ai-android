@@ -2,7 +2,9 @@ import React from 'react';
 import {runInAction} from 'mobx';
 
 import {render} from '../../../../jest/test-utils';
-import {modelStore, serverStore} from '../../../store';
+import {chatSessionStore, modelStore, serverStore} from '../../../store';
+import {defaultCompletionParams} from '../../../utils/completionSettingsVersions';
+import {LIBRARY_CATALOG} from '../../../utils/libraryCatalog';
 import {ModelOrigin} from '../../../utils/types';
 import type {ServerType} from '../../../utils/serverTypes';
 import {ChatGenerationSettingsSheet} from '../ChatGenerationSettingsSheet';
@@ -34,6 +36,60 @@ const startSession = (serverType: ServerType) => {
     };
   });
 };
+
+describe("ChatGenerationSettingsSheet and the maker's values", () => {
+  const models = modelStore.models;
+  const preset = chatSessionStore.newChatCompletionSettings;
+  const session = chatSessionStore.activeSessionId;
+
+  afterEach(() => {
+    runInAction(() => {
+      modelStore.models = models;
+      modelStore.activeModelId = undefined;
+      chatSessionStore.newChatCompletionSettings = preset;
+      chatSessionStore.activeSessionId = session;
+    });
+  });
+
+  const captions = async (origin: ModelOrigin, change: object = {}) => {
+    const entry = LIBRARY_CATALOG.find(m => m.sampler?.temperature === 0.1)!;
+    runInAction(() => {
+      modelStore.models = [
+        {...models[0], id: entry.id, origin, hash: entry.sha256} as any,
+      ];
+      modelStore.activeModelId = entry.id;
+      chatSessionStore.activeSessionId = null;
+      chatSessionStore.newChatCompletionSettings = {
+        ...defaultCompletionParams,
+        ...change,
+      };
+    });
+    const {findByTestId, queryAllByTestId} = render(
+      <ChatGenerationSettingsSheet isVisible onClose={jest.fn()} />,
+    );
+    await findByTestId('temperature-slider');
+    return queryAllByTestId(/-maker-value$/).map(row => row.props.children);
+  };
+
+  it('names the values the answer is made with under the app defaults', async () => {
+    expect(await captions(ModelOrigin.HF)).toEqual([
+      "Using the model maker's value: 0.1",
+      "Using the model maker's value: 50",
+      "Using the model maker's value: 1.1",
+    ]);
+  });
+
+  it('says nothing under a value the user chose', async () => {
+    expect(await captions(ModelOrigin.HF, {temperature: 0.3})).toEqual([
+      "Using the model maker's value: 50",
+      "Using the model maker's value: 1.1",
+    ]);
+  });
+
+  it('says nothing for a model the user imported', async () => {
+    expect(await captions(ModelOrigin.LOCAL)).toEqual([]);
+  });
+});
 
 describe('ChatGenerationSettingsSheet server defaults', () => {
   const models = modelStore.models;

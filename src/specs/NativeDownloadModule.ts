@@ -9,6 +9,8 @@ export interface DownloadConfig {
   priority?: number;
   /** Expected SHA-256 (64 hex chars); the engine checks it before the file becomes loadable. */
   sha256?: string;
+  /** Only this `sha256` counts: the download fails when the server names another hash. */
+  pinned?: boolean;
 }
 
 export interface DownloadResponse {

@@ -15,6 +15,7 @@ import {modelStore} from '../../store';
 import {L10nContext} from '../../utils';
 import {
   canFitInStorage,
+  downloadBytes,
   isTooLargeForDevice,
   toRecommendedDownloadPair,
   type RecommendedModelTier,
@@ -89,14 +90,14 @@ const Entry = observer(
         starting ||
         exists ||
         job ||
-        !canFitInStorage(entry.sizeBytes, free ?? undefined)
+        !canFitInStorage(downloadBytes(entry), free ?? undefined)
       ) {
         return;
       }
       setStarting(true);
       try {
         await modelStore.downloadHFModel(hfModel, modelFile, {
-          enableVision: false,
+          enableVision: Boolean(entry.projector),
         });
       } finally {
         setStarting(false);
@@ -116,7 +117,7 @@ const Entry = observer(
           style={sheet.summary}>
           <Text style={[styles.body, color]}>{entry.displayName}</Text>
           <Text style={meta}>
-            {(entry.sizeBytes / 1e9).toFixed(2)} GB ·{' '}
+            {(downloadBytes(entry) / 1e9).toFixed(2)} GB ·{' '}
             {t(copy.rate, {speed: proof.tokensPerSecond.toFixed(1)})}
           </Text>
           <Text style={meta}>
@@ -168,13 +169,13 @@ const Entry = observer(
             label={
               exists
                 ? lang.models.recommended.downloaded
-                : storage(entry.sizeBytes, free)
+                : storage(downloadBytes(entry), free)
             }
             disabled={
               exists ||
               starting ||
               modelStore.modelFolder.busy ||
-              !canFitInStorage(entry.sizeBytes, free ?? undefined)
+              !canFitInStorage(downloadBytes(entry), free ?? undefined)
             }
             onPress={() =>
               tooLarge

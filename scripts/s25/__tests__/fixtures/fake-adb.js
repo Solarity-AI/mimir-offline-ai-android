@@ -1,17 +1,30 @@
 #!/usr/bin/env node
 /**
- * Fake `adb` for the run-gates.sh tests. Simulates one phone with the e2e app
- * and its in-app benchmark runner well enough to drive every gate:
+ * Fake `adb` for the run-gates.sh and verify-models tests. Simulates one phone
+ * with the e2e app, its in-app benchmark runner and its long-answer service
+ * well enough to drive every gate and a full verify-models run:
  *
  *   FAKE_ADB_MODE      ok (default) | none | two | unauthorized | no-app
  *   FAKE_ADB_STATE     folder for the fake phone's state and the call log
  *   FAKE_ADB_FIXTURES  s25-models.json, for file sizes and pinned hashes
  *   FAKE_ADB_CRASH     text `logcat -b crash -d` prints
+ *   FAKE_ADB_MODEL     model code the device reports (default SM-S931B)
+ *   FAKE_ADB_MAKER     manufacturer the device reports (default samsung)
+ *   FAKE_ADB_MEM_KB    memory the device reports, in kB (default 11379720)
+ *   FAKE_ADB_CATALOG   JSON by model id, how its catalog check goes: {text, image,
+ *                      audio, video: fields of that reply, exit: the reason code
+ *                      of a lost process, drop: true to lose the connection,
+ *                      outcome, report: 1 the app's own code wrote}. The
+ *                      long-answer service takes drop, exit and outcome
  *
  * Runner behaviour: `am start` runs every cell of the pushed bench-config.
  * A cell whose model file is changed on the phone fails to load (the app
  * rejects it). A missing file shows `downloading:` until the next outcome
  * poll, then counts as downloaded.
+ *
+ * Long-answer service: `am start-foreground-service` starts it, and every read
+ * of its report shows 1 more finished answer, up to 3. In a catalog check the
+ * 1st read shows every reply: 1 for the text, 1 per media file pushed before.
  */
 const fs = require('fs');
 const path = require('path');
@@ -36,6 +49,12 @@ if (Object.keys(state.files).length === 0) {
   for (const m of fixtures.models) {
     state.files[m.filename] = 'pristine';
   }
+}
+const plan = JSON.parse(process.env.FAKE_ADB_CATALOG || '{}');
+const act = plan[state.config?.models?.[0]?.id] || {};
+if (act.drop && state.started) {
+  process.stderr.write('error: device offline\n');
+  process.exit(1);
 }
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(state));
 const out = s => process.stdout.write(s);
@@ -78,6 +97,93 @@ function runCells() {
     runs,
     outcome: missing ? undefined : 'complete',
   };
+}
+
+function longAnswerReport() {
+  const [{id, hfModelId, quants}] = state.config.models;
+  const {filename, size, sha256} = quants[0];
+  if (act.outcome || act.exit) {
+    // The load failed: no load settings and no answer. The app names the
+    // outcome, or its process is lost and Android notes why.
+    if (act.exit) {
+      state.alive = false;
+      state.exits = [...(state.exits || []), act.exit];
+    }
+    const {runId} = state.config;
+    const pins = {id, hfModelId, filename, size, sha256};
+    const {outcome} = act;
+    return {runId, ...pins, runs: [], cleanup: !act.exit, outcome};
+  }
+  state.answers = Math.min(3, state.answers + 1);
+  const done = state.answers === 3;
+  return {
+    runId: state.config.runId,
+    ...{id, hfModelId, filename, size, sha256},
+    load: {
+      seconds: 1,
+      n_ctx: 4096,
+      n_threads: 4,
+      n_gpu_layers: 0,
+      use_mmap: true,
+      no_extra_bufts: true,
+    },
+    runs: ['tides', 'bread', 'bicycle'].slice(0, state.answers).map(prompt => ({
+      prompt,
+      chars: 5000,
+      unique5: 0.6,
+      tokensPerSecond: 4,
+      seconds: 350,
+      promptTokens: 55,
+      thinkingTokens: 0,
+      stop: 'model_end',
+    })),
+    cleanup: done,
+    outcome: done ? 'complete' : undefined,
+  };
+}
+
+function catalogReport() {
+  const [{id, hfModelId, quants}] = state.config.models;
+  const {filename, size, sha256} = quants[0];
+  const {runId} = state.config;
+  const reply = {
+    chars: 900,
+    tokensPerSecond: 5,
+    seconds: 40,
+    promptTokens: 30,
+    thinkingTokens: 0,
+    stop: 'model_end',
+    answer: 'private',
+  };
+  const kinds = (state.media || [])
+    .filter(name => name.startsWith(`bench-source-${runId}-`))
+    .map(name => name.slice(`bench-source-${runId}-`.length).split('.')[0]);
+  const load = {
+    seconds: 1,
+    n_ctx: 4096,
+    n_threads: 4,
+    n_gpu_layers: 0,
+    use_mmap: true,
+    no_extra_bufts: true,
+  };
+  const replies = [
+    {kind: 'text', ...reply, ...act.text},
+    ...kinds.map(kind => ({kind, ...reply, chars: 5, hit: true, ...act[kind]})),
+  ];
+  const report = {runId, id, hfModelId, filename, size, sha256};
+  if (act.report) {
+    return {...act.report, runId};
+  }
+  if (act.exit) {
+    // The process is lost during the 2nd reply. Android notes why.
+    state.alive = false;
+    state.exits = [...(state.exits || []), act.exit];
+    return {...report, load, replies: replies.slice(0, 1), cleanup: false};
+  }
+  const outcome = act.outcome || 'complete';
+  return outcome === 'complete'
+    ? {...report, load, replies, cleanup: true, outcome, note: 'private'}
+    : {...report, replies: [], cleanup: true, outcome};
 }
 
 function shell(cmd) {
@@ -138,12 +244,41 @@ function shell(cmd) {
   }
   if (cmd.startsWith('getprop ')) {
     const props = {
-      'ro.product.model': 'SM-S931B',
+      'ro.product.model': process.env.FAKE_ADB_MODEL || 'SM-S931B',
+      'ro.product.manufacturer': process.env.FAKE_ADB_MAKER || 'samsung',
       'ro.build.version.release': '15',
       'ro.build.version.sdk': '35',
       'ro.soc.model': 'SM8750',
     };
     out((props[cmd.slice(8)] || '') + '\n');
+  } else if (cmd === 'cat /proc/meminfo') {
+    out(`MemTotal:       ${process.env.FAKE_ADB_MEM_KB || 11379720} kB\n`);
+  } else if (cmd === 'dumpsys battery') {
+    out('  AC powered: true\n  level: 80\n  temperature: 300\n');
+  } else if (cmd === 'df -k /data') {
+    out('Filesystem 1K-blocks Used Available\n/dev/fake 2 1 100000000\n');
+  } else if (cmd.startsWith('dumpsys package ')) {
+    out('    versionName=1.0.0\n');
+  } else if (cmd.startsWith('dumpsys activity exit-info ')) {
+    out('ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)\n');
+    out('Last Timestamp of Persistence Into Persistent Storage: 1970-01-01\n');
+    (state.exits || []).forEach((reason, i) =>
+      out(
+        `  package: ${cmd.split(' ').pop()}\n    ApplicationExitInfo #${i}:\n` +
+          `      timestamp=2026-01-01 00:00:0${i}.000 pid=4242\n` +
+          `      reason=${reason} (PRIVATE) subreason=0 (UNKNOWN)\n`,
+      ),
+    );
+  } else if (cmd.startsWith('dumpsys meminfo ')) {
+    out('           TOTAL RSS:   358400\n');
+  } else if (cmd.startsWith('am start-foreground-service ')) {
+    state.alive = true;
+    state.started = true;
+    state.answers = 0;
+    out('Starting service: Intent { }\n');
+  } else if (cmd.startsWith('if [ -f ')) {
+    const check = state.config.mode === 'catalog_check';
+    out(JSON.stringify(check ? catalogReport() : longAnswerReport()));
   } else if (cmd.startsWith('pm path ')) {
     if (mode !== 'no-app') {
       out('package:/data/app/base.apk\n');
@@ -228,6 +363,9 @@ switch (cmd) {
   case 'push':
     if (rest[1].endsWith('bench-config.json')) {
       state.config = JSON.parse(fs.readFileSync(rest[0], 'utf8'));
+      state.started = false;
+    } else if (/-(image|audio|video)\.\w+$/.test(rest[1])) {
+      state.media = [...(state.media || []), fileOf(rest[1])];
     }
     break;
   case 'pull':

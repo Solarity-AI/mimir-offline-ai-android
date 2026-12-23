@@ -242,7 +242,7 @@ class DownloadEngine(
                     etag = strongEtag(response)
                     totalBytes = size
                     if (dao.writeValidators(row.id, etag, totalBytes, 0) == 0) return Attempt.Finished(End.Stopped)
-                    if (!learnHash(response)) return Attempt.Finished(End.Stopped)
+                    learnHash(response)?.let { return Attempt.Finished(it) }
                     write(response, append = false, start = 0)
                 }
                 code == 206 -> {
@@ -261,7 +261,7 @@ class DownloadEngine(
                         if (totalBytes <= 0) totalBytes = total
                         if (dao.writeValidators(row.id, etag, totalBytes, offset) == 0) return Attempt.Finished(End.Stopped)
                     }
-                    if (!learnHash(response)) return Attempt.Finished(End.Stopped)
+                    learnHash(response)?.let { return Attempt.Finished(it) }
                     write(response, append = true, start = offset)
                 }
                 code == 416 -> {
@@ -270,7 +270,7 @@ class DownloadEngine(
                     val complete = offset > 0 && (if (totalBytes > 0) offset == totalBytes else total == offset)
                     if (!complete) return Attempt.Restart
                     totalBytes = offset
-                    if (!learnHash(response)) return Attempt.Finished(End.Stopped)
+                    learnHash(response)?.let { return Attempt.Finished(it) }
                     Attempt.Finished(End.Completed)
                 }
                 code == 408 || code == 429 || code in 500..599 -> Attempt.Transient
@@ -370,16 +370,22 @@ class DownloadEngine(
 
         /**
          * Hugging Face names the file's current LFS SHA-256 in `x-linked-etag` on the resolve
-         * redirect. It wins over the hash passed at start, which may predate a repo update.
+         * redirect. It wins over the hash passed at start, which may predate a repo update,
+         * unless the row is pinned: then another hash is another file, and the part goes too.
          * Only a redirect from huggingface.co counts ([hashAuthority]): a mirror can neither
-         * set nor replace the expected hash. False when the row stopped running.
+         * set nor replace the expected hash. Null when the attempt goes on.
          */
-        private suspend fun learnHash(response: Response): Boolean {
-            val linked = linkedSha256(response) ?: return true
-            if (linked == expectedSha256) return true
+        private suspend fun learnHash(response: Response): End? {
+            val linked = linkedSha256(response) ?: return null
+            if (linked == expectedSha256) return null
+            if (row.pinned && expectedSha256 != null) {
+                Log.e(TAG, "SHA-256 mismatch for ${row.id}: the server names $linked, pinned to $expectedSha256")
+                part.delete()
+                return End.Failed(HASH_MISMATCH_ERROR)
+            }
             Log.d(TAG, "Expected SHA-256 for ${row.id} taken from the server: $linked")
             expectedSha256 = linked
-            return dao.writeExpectedSha256(row.id, linked) == 1
+            return if (dao.writeExpectedSha256(row.id, linked) == 1) null else End.Stopped
         }
 
         private suspend fun sleepUnlessStopped(durationMs: Long) {

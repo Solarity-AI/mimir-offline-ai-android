@@ -18,21 +18,55 @@ const read = name => fs.readFileSync(path.join(WORKFLOWS, name), 'utf8');
 describe('release workflow', () => {
   const release = read('release.yml');
 
-  it('runs only from main, in the release environment, on the release runner', () => {
+  // #291: the release job runs on a GitHub-hosted runner, a fresh single-use
+  // VM per job, so the nightly release needs nobody to register a runner.
+  it('runs only from main, in the release environment, on a fresh hosted runner', () => {
     expect(release).toMatch(/^\s+if: github\.ref == 'refs\/heads\/main'$/m);
     expect(release).toMatch(/^\s+environment: release$/m);
-    expect(release).toMatch(
-      new RegExp(`^\\s+runs-on: \\[self-hosted, ${RELEASE_LABEL}\\]$`, 'm'),
-    );
+    expect(release).toMatch(/^\s+runs-on: ubuntu-latest$/m);
   });
 
-  it('can only be started by hand', () => {
+  it('starts only by hand or from the nightly release workflow', () => {
     const on = release.slice(
       release.indexOf('\non:'),
       release.indexOf('\npermissions:'),
     );
     expect(on).toMatch(/workflow_dispatch:/);
+    expect(on).toMatch(/workflow_call:/);
     expect(on).not.toMatch(/pull_request|push:|schedule:|workflow_run:/);
+    const callers = workflowFiles().filter(n =>
+      read(n).includes('uses: ./.github/workflows/release.yml'),
+    );
+    expect(callers).toEqual(['nightly-release.yml']);
+  });
+
+  // #309: a workflow called with `uses:` gets no secrets, not even those of the
+  // environment its own job names, unless the calling job inherits them.
+  it('inherits secrets wherever a called workflow reads them', () => {
+    const calls = workflowFiles().flatMap(name =>
+      read(name)
+        .split(/\n(?= {2}[\w-]+:\n)/)
+        .map(job => ({
+          job,
+          called: /uses: \.\/\.github\/workflows\/(\S+)/.exec(job),
+        }))
+        .filter(({called}) => called)
+        .filter(({called}) => /secrets\.(?!GITHUB_TOKEN)/.test(read(called[1])))
+        .map(({job, called}) => ({
+          name,
+          called: called[1],
+          inherits: /^ {4}secrets: inherit$/m.test(job),
+        })),
+    );
+    expect(calls).toEqual([
+      {name: 'nightly-release.yml', called: 'release.yml', inherits: true},
+    ]);
+  });
+
+  it('runs lint, typecheck and unit tests before the key is written', () => {
+    const checks = release.indexOf('yarn lint && yarn typecheck && yarn test');
+    expect(checks).toBeGreaterThan(-1);
+    expect(checks).toBeLessThan(release.indexOf('base64 --decode'));
   });
 
   it('writes the key private and removes it afterwards', () => {
@@ -92,6 +126,26 @@ describe('release workflow', () => {
     expect(check).toBeLessThan(release.indexOf('base64 --decode'));
   });
 
+  // #304: every release had been a pre-release, so the repo had no Latest
+  // release. A release from main is real and Latest unless asked otherwise.
+  it('publishes a real Latest release by default, a pre-release only when asked', () => {
+    const inputs = release.slice(
+      release.indexOf('\non:'),
+      release.indexOf('\npermissions:'),
+    );
+    const defaults = [
+      ...inputs.matchAll(/prerelease:\n(?:\s+\w+:.*\n)*?\s+default: (\w+)/g),
+    ].map(m => m[1]);
+    expect(defaults).toEqual(['false', 'false']);
+    const nightly = read('nightly-release.yml');
+    expect(nightly).not.toMatch(/prerelease: true/);
+    const publish = release.slice(
+      release.indexOf('- name: Publish the release'),
+    );
+    expect(publish).toMatch(/--latest\b/);
+    expect(publish).toMatch(/--prerelease --latest=false/);
+  });
+
   it('is the only workflow that uses the release runner or release secrets', () => {
     for (const name of workflowFiles().filter(n => n !== 'release.yml')) {
       const text = read(name);
@@ -136,7 +190,10 @@ describe('release workflow', () => {
         .split('\n')
         .filter(line => /^\s+(- )?uses: /.test(line))
         .filter(
-          line => !/uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40}(\s|$)/.test(line),
+          line =>
+            // A workflow in this repository (./.github/...) needs no pin.
+            !/uses: \.\/\.github\//.test(line) &&
+            !/uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40}(\s|$)/.test(line),
         );
       expect({name, unpinned}).toEqual({name, unpinned: []});
     }

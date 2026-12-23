@@ -83,8 +83,9 @@ android {
         applicationId "com.solarityai.mimir"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 175
-        versionName "0.1.0-mvp.15"
+        // The release workflow passes the tag's version (#291); local builds use these.
+        versionCode((project.findProperty('mimirVersionCode') ?: '177') as Integer)
+        versionName(project.findProperty('mimirVersionName') ?: "0.1.17")
         ndk {
             abiFilters "arm64-v8a", "x86_64"
         }
@@ -228,6 +229,12 @@ dependencies {
 
     // OkHttp for DownloadModule (network requests)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // PDF text for DocumentTextModule. BouncyCastle is only for files locked with a certificate, which
+    // the module reports as protected; its older build must not join the one Robolectric brings to the tests.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0") {
+        exclude group: 'org.bouncycastle'
+    }
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")

@@ -8,6 +8,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+const {bashPathList, resolveBash} = require('../../lib/bash');
+
+const BASH = resolveBash();
+
 const REPO = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(REPO, 'scripts/s25/run-gates.sh');
 const FIXTURES_FILE = path.join(REPO, 'e2e/fixtures/s25-models.json');
@@ -38,9 +42,12 @@ function run(
   opts: {mode?: string; env?: Record<string, string>; adb?: boolean} = {},
 ) {
   const {dir, state} = setup();
-  const binPath = opts.adb === false ? '' : `${path.join(dir, 'bin')}:`;
   const env: Record<string, string> = {
-    PATH: `${binPath}${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+    PATH: bashPathList([
+      opts.adb === false ? '' : path.join(dir, 'bin'),
+      path.dirname(process.execPath),
+      '/usr/bin:/bin:/usr/sbin:/sbin',
+    ]),
     HOME: dir,
     FAKE_ADB_MODE: opts.mode ?? 'ok',
     FAKE_ADB_STATE: state,
@@ -56,7 +63,7 @@ function run(
     S25_DL_START_TIMEOUT_S: '5',
     ...opts.env,
   };
-  const res = spawnSync('bash', [SCRIPT, ...args], {
+  const res = spawnSync(BASH, [SCRIPT, ...args], {
     cwd: REPO,
     env,
     encoding: 'utf8',

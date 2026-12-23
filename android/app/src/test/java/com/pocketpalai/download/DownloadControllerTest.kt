@@ -72,12 +72,14 @@ class DownloadControllerTest {
 
     private fun row(id: String) = runBlocking { dao.getDownload(id)!! }
 
-    private fun start(url: String = URL, sha256: String? = null) = runBlocking {
-        controller.start(DownloadController.StartRequest(url, destination, "token", 0, NetworkType.ANY, 500, sha256))
+    private fun start(url: String = URL, sha256: String? = null, pinned: Boolean = false) = runBlocking {
+        controller.start(
+            DownloadController.StartRequest(url, destination, "token", 0, NetworkType.ANY, 500, sha256, pinned)
+        )
     }
 
-    private fun insertWithHash(id: String, status: DownloadStatus, sha256: String) = runBlocking {
-        dao.insertDownload(downloadRow(id, destination, status, url = URL, expectedSha256 = sha256))
+    private fun insertWithHash(id: String, status: DownloadStatus, sha256: String, pinned: Boolean = false) = runBlocking {
+        dao.insertDownload(downloadRow(id, destination, status, url = URL, expectedSha256 = sha256, pinned = pinned))
     }
 
     @Test
@@ -116,6 +118,47 @@ class DownloadControllerTest {
     }
 
     @Test
+    fun freshStartStoresThePin() {
+        assertTrue(row(start(sha256 = H1, pinned = true)).pinned)
+    }
+
+    @Test
+    fun freshStartWithoutAPinIsNotPinned() {
+        assertFalse(row(start(sha256 = H1)).pinned)
+    }
+
+    @Test
+    fun pinnedStartPinsARowFromAnEarlierVersion() {
+        insertWithHash("failed", DownloadStatus.FAILED, H1)
+
+        val id = start(sha256 = H2, pinned = true)
+
+        assertEquals("failed", id)
+        assertEquals(H2, row(id).expectedSha256)
+        assertTrue(row(id).pinned)
+    }
+
+    @Test
+    fun startWithoutAPinUnpinsTheReusedRow() {
+        insertWithHash("failed", DownloadStatus.FAILED, H1, pinned = true)
+
+        start(sha256 = H2)
+
+        assertEquals(H2, row("failed").expectedSha256)
+        assertFalse(row("failed").pinned)
+    }
+
+    @Test
+    fun reuseWithAnotherUrlForgetsThePin() {
+        insertWithHash("failed", DownloadStatus.FAILED, H1, pinned = true)
+
+        start(url = "$URL?revision=2")
+
+        assertNull(row("failed").expectedSha256)
+        assertFalse(row("failed").pinned)
+    }
+
+    @Test
     fun startReusesAFailedRowAndKeepsItsPart() {
         insert("failed", DownloadStatus.FAILED, etag = E1, totalBytes = 1_000)
         part.writeText("partial")
@@ -141,6 +184,40 @@ class DownloadControllerTest {
         assertNull(row(id).etag)
         assertEquals(0L, row(id).totalBytes)
         assertEquals("$URL?revision=2", row(id).url)
+        assertFalse(part.exists())
+    }
+
+    private fun insertPartOf(sha256: String) = runBlocking {
+        dao.insertDownload(
+            downloadRow("failed", destination, DownloadStatus.FAILED, url = URL, totalBytes = 1_000, etag = E1, expectedSha256 = sha256)
+        )
+        part.writeText("partial")
+    }
+
+    @Test
+    fun startOfTheSameFileAtItsPinnedUrlKeepsThePart() {
+        insertPartOf(H1)
+
+        val id = start(url = "$URL?revision=2", sha256 = H1, pinned = true)
+
+        assertEquals("failed", id)
+        assertEquals("$URL?revision=2", row(id).url)
+        assertEquals(1_000L, row(id).totalBytes)
+        assertNull(row(id).etag)
+        assertEquals(H1, row(id).expectedSha256)
+        assertTrue(row(id).pinned)
+        assertTrue(part.exists())
+        assertEquals(listOf("cancel:failed", "schedule:failed"), scheduler.events)
+    }
+
+    @Test
+    fun startOfAnotherFileAtAnotherUrlDeletesThePart() {
+        insertPartOf(H1)
+
+        val id = start(url = "$URL?revision=2", sha256 = H2, pinned = true)
+
+        assertEquals(0L, row(id).totalBytes)
+        assertEquals(H2, row(id).expectedSha256)
         assertFalse(part.exists())
     }
 

@@ -540,17 +540,21 @@ describe('useChatSession — a spoken turn with several tool calls', () => {
     'speaks only the final answer, once, after a step of three concurrent calls with %s',
     async (_name, callStepTokens) => {
       await offerSearchTool();
-      const delayMs: Record<string, number> = {a: 30, b: 10, c: 20};
       const settled: string[] = [];
+      const release: Record<string, () => void> = {};
       talentRegistry.register({
         ...searchTalent,
         execute: args =>
-          new Promise<TalentResult>(resolve =>
-            setTimeout(() => {
+          new Promise<TalentResult>(resolve => {
+            release[args.query] = () => {
               settled.push(args.query);
               resolve({type: 'text', summary: args.query} as TalentResult);
-            }, delayMs[args.query]),
-          ),
+            };
+            // Once all 3 calls run, they end in this order; timers would let a busy computer mix it up.
+            if (Object.keys(release).length === 3) {
+              ['b', 'c', 'a'].forEach(query => release[query]());
+            }
+          }),
       });
       scriptCompletion([
         {

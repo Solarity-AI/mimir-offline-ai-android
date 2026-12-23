@@ -123,6 +123,24 @@ describe('compactHistory', () => {
     expect(result.promptTokens).toBeLessThanOrEqual(Math.floor(2048 * 0.5));
   });
 
+  it('keeps the start of a dropped line larger than the summary budget (#295)', async () => {
+    // A long tool result at a 4,096-token context: the newest dropped line
+    // alone is over the budget, which used to leave an empty transcript.
+    const entries = [
+      ...history(2),
+      ...turnEntries(2, 50, 5000),
+      ...turnEntries(3, 50, 150),
+    ] as HistoryEntry[];
+    const summarize = jest.fn(async (_: SummaryRequest) => 'Long answer.');
+    const result = await run(entries, {summarize, nCtx: 4096});
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(result.action).toBe('summarized');
+    const transcript = summarize.mock.calls[0][0].transcript;
+    expect(transcript).toMatch(/^Assistant: ab ab/);
+    expect(transcript.endsWith(' …')).toBe(true);
+    expect(estimateTokens(transcript)).toBeLessThan(4096);
+  });
+
   it('slides when the summary fails', async () => {
     const summarize = jest.fn(async () => {
       throw new Error('engine busy');

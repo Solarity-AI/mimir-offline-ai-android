@@ -14,6 +14,7 @@ import {
   DEFAULT_THINKING_BUDGET_TOKENS,
   THINKING_BUDGET_MESSAGE,
 } from '../../services/templates';
+import {LIBRARY_CATALOG} from '../../utils/libraryCatalog';
 import {ModelOrigin} from '../../utils/types';
 
 import {chatSessionStore, modelStore, palStore, serverStore} from '../../store';
@@ -77,6 +78,39 @@ const send = async () => {
     await result.current.handleSendPress(textMessage);
   });
 };
+
+describe("useChatSession and the maker's sampling values", () => {
+  const load = (origin: ModelOrigin) => {
+    const entry = LIBRARY_CATALOG.find(m => m.sampler?.temperature === 0.1)!;
+    const model = {...(modelsList as any)[0], origin, hash: entry.sha256};
+    modelStore.models = [model] as any;
+    modelStore.activeModelId = model.id;
+  };
+
+  it('keeps a value the user or the pal chose and takes the rest from the maker', async () => {
+    setSettings({temperature: 0.3});
+    load(ModelOrigin.HF);
+    const captured = captureCompletionParams();
+    await send();
+    expect(captured.current).toMatchObject({
+      temperature: 0.3,
+      top_k: 50,
+      penalty_repeat: 1.1,
+    });
+  });
+
+  it('sends a model on a server the saved settings', async () => {
+    setSettings({});
+    load(ModelOrigin.REMOTE);
+    const captured = captureCompletionParams();
+    await send();
+    expect(captured.current).toMatchObject({
+      temperature: mockDefaultCompletionParams.temperature,
+      top_k: mockDefaultCompletionParams.top_k,
+      penalty_repeat: mockDefaultCompletionParams.penalty_repeat,
+    });
+  });
+});
 
 describe('useChatSession reasoning wire (local)', () => {
   it('axis-1 ON keeps reasoning_format auto, no enable_thinking kwarg', async () => {

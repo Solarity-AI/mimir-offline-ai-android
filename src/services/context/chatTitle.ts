@@ -5,6 +5,11 @@ import {withThinkingBudget} from '../templates';
 import type {TokenCounter} from './tokens';
 
 const TITLE_LIMIT = 40;
+// Scripts written without spaces between words.
+const UNSPACED_SCRIPT =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+// About 2 words in those scripts; shorter is a label, not a title.
+const MIN_UNSPACED_LETTERS = 4;
 
 export function provisionalTitle(text: string) {
   return Array.from(text.trim()).slice(0, TITLE_LIMIT).join('');
@@ -26,14 +31,16 @@ export function cleanTitle(reply?: string) {
     return;
   }
   const words = title.split(/\s+/u);
-  if (
-    words.length < 3 ||
-    words.length > 6 ||
-    words.some(word => !/[\p{L}\p{N}]/u.test(word))
-  ) {
+  if (words.length > 6 || words.some(word => !/[\p{L}\p{N}]/u.test(word))) {
     return;
   }
-  return words.join(' ');
+  // Chinese, Japanese, Thai and similar scripts write a phrase without
+  // spaces, so a good title can be 1 "word": count its letters instead.
+  const longEnough = UNSPACED_SCRIPT.test(title)
+    ? Array.from(title.replace(/[^\p{L}\p{N}]/gu, '')).length >=
+      MIN_UNSPACED_LETTERS
+    : words.length >= 3;
+  return longEnough ? words.join(' ') : undefined;
 }
 
 type Pending = {

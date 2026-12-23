@@ -1,9 +1,11 @@
 import React from 'react';
-import {FlatList, ScrollView, StyleSheet} from 'react-native';
+import {Alert, FlatList, Linking, ScrollView, StyleSheet} from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
 
 import {act, fireEvent, render} from '../../../../jest/test-utils';
 import {EMPTY_REPLY} from '../../../services/templates';
 import {assistant, user} from '../../../utils/chat';
+import {ANSWER_REPORT_URL} from '../../../utils/answerReport';
 import type {MessageType} from '../../../utils/types';
 import {Conversation} from '../Conversation';
 
@@ -204,4 +206,68 @@ it('mounts both rows without a virtual spacer when opening a short stream', () =
   const list = view.UNSAFE_getByType(FlatList);
   expect(list.props.initialScrollIndex).toBeUndefined();
   expect(list.props.data[0].id).toBe(prompt.id);
+});
+
+describe('Report this answer', () => {
+  const press = (button: string) => {
+    const buttons = (Alert.alert as jest.Mock).mock.calls.at(-1)[2];
+    act(() => {
+      buttons.find((b: {text: string}) => b.text === button).onPress();
+    });
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    (Clipboard.setString as jest.Mock).mockClear();
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('copies the answer and opens the form only after confirmation', () => {
+    const view = render(<Conversation messages={[turn]} generating={false} />);
+    fireEvent.press(view.getByRole('button', {name: 'Report this answer'}));
+    expect(Clipboard.setString).not.toHaveBeenCalled();
+    expect(Linking.openURL).not.toHaveBeenCalled();
+    press('Copy and open form');
+    const copied = (Clipboard.setString as jest.Mock).mock.calls[0][0];
+    expect(copied).toContain('Paris.');
+    // Reasoning is not part of the reported answer.
+    expect(copied).not.toContain('Choose the capital.');
+    // Nothing from the conversation may travel in the address.
+    expect(Linking.openURL).toHaveBeenCalledWith(ANSWER_REPORT_URL);
+  });
+
+  it('says the answer is copied when the form cannot open', async () => {
+    (Linking.openURL as jest.Mock).mockRejectedValue(new Error('no browser'));
+    const view = render(<Conversation messages={[turn]} generating={false} />);
+    fireEvent.press(view.getByTestId('report-answer'));
+    press('Copy and open form');
+    await act(async () => {});
+    expect(Alert.alert).toHaveBeenLastCalledWith(
+      'Report this answer',
+      expect.stringContaining('The answer is copied'),
+    );
+  });
+
+  it('covers saved text replies, and skips prompts, notices, streams and empty replies', () => {
+    const saved: MessageType.Text = {
+      id: 'legacy',
+      author: assistant,
+      type: 'text',
+      text: 'Paris.',
+    };
+    const view = render(<Conversation messages={[saved]} generating={false} />);
+    expect(view.getByTestId('report-answer')).toBeTruthy();
+    for (const [message, generating] of [
+      [{...prompt}, false],
+      [{...saved, metadata: {system: true}}, false],
+      [{...turn, steps: [{content: 'Par', partial: true}]}, true],
+      [{...turn, steps: [{reasoningContent: 'Hm.'}]}, false],
+    ] as [MessageType.Any, boolean][]) {
+      view.rerender(
+        <Conversation messages={[message]} generating={generating} />,
+      );
+      expect(view.queryByTestId('report-answer')).toBeNull();
+    }
+  });
 });

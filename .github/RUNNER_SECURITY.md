@@ -1,6 +1,6 @@
 # Self-hosted runner security
 
-This public repository runs CI only on self-hosted runners. These are the controls that keep untrusted code away from them and away from the release signing key.
+This public repository runs pull-request CI only on self-hosted runners; the signed release runs on a GitHub-hosted single-use runner. These are the controls that keep untrusted code away from them and away from the release signing key.
 
 ## Controls enforced by GitHub or the runner (not by workflow files)
 
@@ -21,17 +21,15 @@ This public repository runs CI only on self-hosted runners. These are the contro
 
 - Workflows default to `contents: read`; only the release job may write.
 
-- The release job runs only from `main`, only by hand, in the `release` environment, on a runner labeled `pocketpal-release`; it writes the key under `umask 077`, builds with fresh Gradle and yarn caches and deletes the key and caches afterwards.
+- The release job runs only from `main`, by hand or from `nightly-release.yml` (owner order in #291: 00:00 Dallas time, only when `main` changed since the last release, at most 1 per day), in the `release` environment (`nightly-release.yml` calls it with `secrets: inherit`, without which a called job sees no environment secret), on a GitHub-hosted runner (a fresh single-use VM per job); it runs lint, typecheck and unit tests before the key exists, writes the key under `umask 077`, builds with fresh Gradle and yarn caches and deletes the key and caches afterwards.
 
 - No other workflow names the release runner, the `release` environment or the release secrets.
 
 ## The release runner
 
-- The `pocketpal-release` runner must be registered as an ephemeral (single-job) runner on a fresh machine or a separate OS user, right before a release, and removed after it.
+- Since #291 the release job runs on `ubuntu-latest`, a GitHub-hosted VM that exists for 1 job only, so no pull-request code ever ran on it and no runner has to be registered by hand.
 
 - It must never be the pull-request runner (`pocketpal-ci`), whose machine account runs code from pull requests.
-
-- Until one is registered, the release job waits in the queue.
 
 ## Known limits
 

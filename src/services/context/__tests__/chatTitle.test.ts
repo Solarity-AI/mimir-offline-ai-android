@@ -37,6 +37,22 @@ it.each([
 ])('keeps the language and strips wrapping quotes from %s', value => {
   expect(cleanTitle('“' + value + '”')).toBe(value);
 });
+it.each(['潮汐的形成原理', '月の引力と潮の満ち引き', 'การเกิดน้ำขึ้นน้ำลง'])(
+  'keeps a title written without spaces: %s (#295)',
+  value => {
+    expect(cleanTitle(value)).toBe(value);
+  },
+);
+it.each(['潮汐', '。。。。', '月 。'])(
+  'rejects a too short or letterless unspaced title: %s',
+  value => {
+    expect(cleanTitle(value)).toBeUndefined();
+  },
+);
+it('keeps the 6-word limit for a title that mixes scripts (#295)', () => {
+  expect(cleanTitle('How do I say 水 in Thai or Lao')).toBeUndefined();
+  expect(cleanTitle('Saying 水 in Thai')).toBe('Saying 水 in Thai');
+});
 it('keeps 40 Unicode characters without trailing dots or broken emoji', () => {
   expect(provisionalTitle('🍎'.repeat(45))).toBe('🍎'.repeat(40));
 });

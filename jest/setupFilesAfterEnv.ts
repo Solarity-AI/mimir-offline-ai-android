@@ -7,7 +7,19 @@ import {configure} from '@testing-library/react-native';
 
 import {mockModelStore} from '../__mocks__/stores/modelStore';
 
+import type {Tester} from '@jest/expect-utils';
+
+import {reactElementEquality} from './reactElementEquality';
+
+type ExpectWithTesters = {addEqualityTesters(testers: Tester[]): void};
+
 configure({asyncUtilTimeout: 5000});
+
+// React elements compare by what they render, never by their owner fiber.
+// Jest 29.7 has `addEqualityTesters`; the installed `@types/jest` predates it.
+(expect as typeof expect & ExpectWithTesters).addEqualityTesters([
+  reactElementEquality,
+]);
 
 beforeEach(() => {
   mockModelStore.resetGenerationSlot();

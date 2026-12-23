@@ -25,6 +25,30 @@ const conversationWSystem: ChatMessage[] = [
 ];
 
 describe('convertToChatMessages', () => {
+  it('leaves app notices such as a failed completion out of the history', () => {
+    const messages: MessageType.Text[] = [
+      {
+        id: '3',
+        author: assistant,
+        text: 'Completion failed: out of memory',
+        type: 'text',
+        createdAt: Date.now(),
+        metadata: {system: true},
+      },
+      {
+        id: '1',
+        author: user,
+        text: 'Hello',
+        type: 'text',
+        createdAt: Date.now(),
+      },
+    ];
+
+    expect(convertToChatMessages(messages, true)).toEqual([
+      {role: 'user', content: 'Hello'},
+    ]);
+  });
+
   it('should convert text-only messages correctly', () => {
     const messages: MessageType.Text[] = [
       {

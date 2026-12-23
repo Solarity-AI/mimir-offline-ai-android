@@ -3,6 +3,7 @@ import {runInAction} from 'mobx';
 
 import {modelStore} from '../../../store';
 import {createModel} from '../../../../jest/fixtures/models';
+import {LIBRARY_CATALOG} from '../../../utils/libraryCatalog';
 import {ModelOrigin} from '../../../utils/types';
 import {
   DEFAULT_PROOF_PROMPT,
@@ -151,6 +152,16 @@ describe('localChatParams', () => {
     expect(params.messages).toEqual([{role: 'user', content: 'Hello'}]);
     expect(params.n_predict).toBe(-1);
     expect(params.reasoning_format).toBe('auto');
+  });
+
+  it("asks a catalog model with its maker's values, like a fresh local chat", () => {
+    const entry = LIBRARY_CATALOG.find(m => m.sampler?.temperature === 0.1)!;
+    const model = {...small, origin: 'hf', hash: entry.sha256} as any;
+    expect(localChatParams('Hello', model, 4096, 20)).toMatchObject({
+      temperature: 0.1,
+      top_k: 50,
+      penalty_repeat: 1.1,
+    });
   });
 });
 

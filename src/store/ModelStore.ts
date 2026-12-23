@@ -51,6 +51,12 @@ import {
   parseSizeLabel,
 } from '../utils';
 import {getRecommendedProjectionModel} from '../utils/multimodalHelpers';
+import {
+  isCatalogPair,
+  joinPairDownloads,
+  projectorIdOf,
+  type ActiveDownload,
+} from '../utils/recommendedModels';
 import {isModelFilePath} from '../utils/pathGuard';
 import {excludeModelsFromBackup} from '../utils/backupExclusion';
 import {isDraftOnlyModel, isDraftVerdictPending} from '../utils/mtp';
@@ -176,6 +182,7 @@ import NativeHardwareInfo from '../specs/NativeHardwareInfo';
 import {defaultFlashAttnType} from '../utils/flashAttnCompatibility';
 import {
   applyMemoryChanges,
+  cleanMappedWeightBytes,
   deviceWorkingSetReserveBytes,
   getModelMemoryRequirement,
   MemoryChange,
@@ -2477,13 +2484,22 @@ class ModelStore {
   };
 
   cancelDownload = async (modelId: string) => {
-    await downloadManager.cancelDownload(modelId);
     const model = this.models.find(m => m.id === modelId);
+    const projectorId = model && projectorIdOf(model);
+    if (model?.isDownloaded && projectorId) {
+      // A finished chat file stays: only its projector can be on its way.
+      await this.cancelDownload(projectorId);
+      return;
+    }
+    await downloadManager.cancelDownload(modelId);
     if (model) {
       runInAction(() => {
         model.isDownloaded = false;
         model.progress = 0;
       });
+    }
+    if (projectorId) {
+      await this.cleanupOrphanedProjectionModel(projectorId);
     }
     this.refreshDownloadStatuses();
   };
@@ -2497,28 +2513,24 @@ class ModelStore {
   };
 
   /**
-   * Reactive list of in-flight downloads. Each entry carries the Model object
+   * Reactive list of in-flight downloads, 1 per model: a catalog model and its
+   * projector are 1 entry. Each entry carries the Model object
    * plus the latest formatted progress strings so observers can render a
    * banner / sheet / list row without re-deriving anything per frame.
    */
-  get activeDownloads(): Array<{
-    modelId: string;
-    model: Model;
-    progress: number;
-    bytesDownloaded: number;
-    bytesTotal: number;
-    speedLabel: string;
-    etaLabel: string;
-  }> {
-    return downloadManager.activeJobs.map(job => ({
-      modelId: job.model.id,
-      model: job.model,
-      progress: job.state.progress?.progress ?? 0,
-      bytesDownloaded: job.state.progress?.bytesDownloaded ?? 0,
-      bytesTotal: job.state.progress?.bytesTotal ?? 0,
-      speedLabel: job.state.progress?.speed ?? '',
-      etaLabel: job.state.progress?.eta ?? '',
-    }));
+  get activeDownloads(): ActiveDownload[] {
+    return joinPairDownloads(
+      downloadManager.activeJobs.map(job => ({
+        modelId: job.model.id,
+        model: job.model,
+        progress: job.state.progress?.progress ?? 0,
+        bytesDownloaded: job.state.progress?.bytesDownloaded ?? 0,
+        bytesTotal: job.state.progress?.bytesTotal ?? 0,
+        speedLabel: job.state.progress?.speed ?? '',
+        etaLabel: job.state.progress?.eta ?? '',
+      })),
+      this.models,
+    );
   }
 
   /**
@@ -3089,6 +3101,31 @@ class ModelStore {
     }
   };
 
+  /**
+   * Memory releasing the loaded model gives back beyond what the OS already
+   * reports as available. Clean memory-mapped weights sit in page cache, which
+   * available memory already counts, so only the rest is added back.
+   */
+  private releasableLoadedBytes = (): number => {
+    const loaded = this.loadedModelBytes ?? 0;
+    const settings = this.activeContextSettings;
+    const active = this.models.find(m => m.id === this.activeModelId);
+    if (!settings || !active) {
+      return loaded;
+    }
+    const nGpuLayers = settings.n_gpu_layers ?? 0;
+    const mapped = cleanMappedWeightBytes({
+      weightsBytes: active.size,
+      metadata: active.ggufMetadata,
+      nGpuLayers,
+      backend: memoryBackendFor(settings.devices, nGpuLayers),
+      useMmap: settings.use_mmap !== 'false',
+      useMlock: Boolean(settings.use_mlock),
+      repack: Platform.OS === 'android' && !settings.no_extra_bufts,
+    });
+    return Math.max(0, loaded - mapped);
+  };
+
   private unverifiedMemory = (): Extract<MemoryVerdict, {kind: 'reject'}> => ({
     kind: 'reject',
     peakBytes: 0,
@@ -3239,7 +3276,7 @@ class ModelStore {
       // Phase 2 re-plans with fresh live available memory after release + purge.
       const reclaimableBytes =
         this.context && this.activeModelId !== model.id
-          ? (this.loadedModelBytes ?? 0)
+          ? this.releasableLoadedBytes()
           : 0;
       const plan = await this.planMemoryForLoad(
         model,
@@ -4188,6 +4225,23 @@ class ModelStore {
     const newModel = hfAsModel(hfModel, modelFile);
     const storeModel = this.models.find(m => m.id === newModel.id);
 
+    // A pinned download is exactly the file that was picked, so a record that
+    // isn't downloaded yet takes over that file instead of its older one.
+    if (
+      storeModel &&
+      (modelFile.pinned || storeModel.hfModelFile?.pinned) &&
+      !storeModel.isDownloaded &&
+      !downloadManager.isDownloading(storeModel.id)
+    ) {
+      this.takeOverFile(storeModel, newModel);
+      if (isCatalogPair(hfModel, modelFile)) {
+        // The checked projector comes with the checked chat file.
+        runInAction(() => {
+          storeModel.defaultProjectionModel = newModel.defaultProjectionModel;
+        });
+      }
+    }
+
     // For non-multimodal models, return early if the model already exists
     if (storeModel && !newModel.supportsMultimodal) {
       return storeModel;
@@ -4221,6 +4275,12 @@ class ModelStore {
           runInAction(() => {
             this.models.push(projModel);
           });
+        } else if (
+          mmprojFile.pinned &&
+          !existingProjModel.isDownloaded &&
+          !downloadManager.isDownloading(projModelId)
+        ) {
+          this.takeOverFile(existingProjModel, hfAsModel(hfModel, mmprojFile));
         }
       }
 
@@ -4297,6 +4357,16 @@ class ModelStore {
 
     await this.refreshDownloadStatuses();
     return modelToReturn;
+  };
+
+  /** The repository comes along: its file list tells a pair from a single file. */
+  private takeOverFile = (record: Model, picked: Model) => {
+    runInAction(() => {
+      record.hfModel = picked.hfModel;
+      record.hfModelFile = picked.hfModelFile;
+      record.downloadUrl = picked.downloadUrl;
+      record.size = picked.size;
+    });
   };
 
   /**
@@ -5053,19 +5123,27 @@ class ModelStore {
       return; // Not a projection model, nothing to cleanup
     }
 
-    if (!projectionModel.isDownloaded) {
+    const downloading = downloadManager.isDownloading(projectionModelId);
+    if (!projectionModel.isDownloaded && !downloading) {
       return; // Not downloaded, nothing to cleanup
     }
 
-    // For automatic cleanup, check if there are any dependent models
-    const dependentModels =
-      this.getDownloadedLLMsUsingProjectionModel(projectionModelId);
+    // For automatic cleanup, check if there are any dependent models: on the
+    // phone or on their way to it.
+    const dependentModels = this.getLLMsUsingProjectionModel(
+      projectionModelId,
+    ).filter(m => m.isDownloaded || downloadManager.isDownloading(m.id));
 
     if (dependentModels.length > 0) {
       console.log(
         'Skipping auto-cleanup of projection model - still used by downloaded LLMs:',
         dependentModels.map(m => m.id),
       );
+      return;
+    }
+
+    if (downloading) {
+      await this.cancelDownload(projectionModelId);
       return;
     }
 

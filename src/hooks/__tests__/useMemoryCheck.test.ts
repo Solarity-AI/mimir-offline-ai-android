@@ -417,6 +417,54 @@ describe('useMemoryCheck', () => {
     expect(result.current.fitStatus).toBe('fits');
   });
 
+  it('keeps the newest model check when an older check finishes last', async () => {
+    let finishOldCheck: (value: unknown) => void = () => {};
+    (checkNow as jest.Mock)
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finishOldCheck = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        kind: 'checked',
+        status: 'fits',
+        needBytes: 1e9,
+        fitBytes: 4e9,
+      });
+
+    const {result, rerender, waitForNextUpdate} = renderHook(
+      ({model}) => useMemoryCheck(model),
+      {initialProps: {model: largeMemoryModel as Model}},
+    );
+    rerender({model: localModel});
+    try {
+      await waitForNextUpdate();
+    } catch {
+      // Ignoring timeout
+    }
+    expect(result.current.fitStatus).toBe('fits');
+
+    finishOldCheck({
+      kind: 'checked',
+      status: 'wont_fit',
+      needBytes: 9e9,
+      fitBytes: 4e9,
+    });
+    try {
+      await waitForNextUpdate({timeout: 200});
+    } catch {
+      // Ignoring timeout: the stale check must not update the result
+    }
+
+    expect(result.current).toEqual({
+      memoryWarning: '',
+      shortMemoryWarning: '',
+      multimodalWarning: '',
+      fitStatus: 'fits',
+    });
+  });
+
   it('shows no badge and no multimodal warning when the check is unavailable', async () => {
     (checkNow as jest.Mock).mockResolvedValueOnce({
       kind: 'unavailable',

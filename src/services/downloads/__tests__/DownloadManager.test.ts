@@ -2,7 +2,7 @@ import {NativeModules, Platform, NativeEventEmitter} from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
-import {basicModel} from '../../../../jest/fixtures/models';
+import {basicModel, mockHFModel1} from '../../../../jest/fixtures/models';
 
 import {
   DownloadManager,
@@ -12,6 +12,10 @@ import {
 } from '../DownloadManager';
 import {ensureNotificationPermission} from '../../../utils/androidPermission';
 import * as utils from '../../../utils';
+import {
+  RECOMMENDED_DEFAULT_MODELS,
+  toRecommendedDownloadPair,
+} from '../../../utils/recommendedModels';
 import {NetworkError, SystemStopError} from '../../../utils/errors';
 import {l10n} from '../../../locales';
 import {setHfBaseUrl} from '../../../config/urls';
@@ -159,6 +163,44 @@ describe('DownloadManager', () => {
       expect(expectedModelSha256(withLfs(undefined, LFS_SHA))).toBeUndefined();
       expect(expectedModelSha256(withLfs('not-a-hash'))).toBeUndefined();
       expect(expectedModelSha256(withLfs(LFS_SHA.slice(1)))).toBeUndefined();
+    });
+
+    it('starts a catalog file pinned to its hash', async () => {
+      const {hfModel, modelFile} = toRecommendedDownloadPair(
+        RECOMMENDED_DEFAULT_MODELS[0],
+      );
+
+      const config = await startedConfig(utils.hfAsModel(hfModel, modelFile));
+
+      expect(config.sha256).toBe(RECOMMENDED_DEFAULT_MODELS[0].sha256);
+      expect(config.pinned).toBe(true);
+    });
+
+    it('starts a search result with its hash and no pin', async () => {
+      const [file] = mockHFModel1.siblings;
+      const searchFile = {
+        ...file,
+        lfs: {oid: LFS_SHA, size: 1, pointerSize: 1},
+      };
+
+      const config = await startedConfig(
+        utils.hfAsModel(mockHFModel1, searchFile),
+      );
+
+      expect(config.sha256).toBe(LFS_SHA);
+      expect(config.pinned).toBeUndefined();
+    });
+
+    it('never pins a file whose hash is unknown', async () => {
+      const model = withLfs('not-a-hash');
+
+      const config = await startedConfig({
+        ...model,
+        hfModelFile: {...model.hfModelFile, pinned: true},
+      });
+
+      expect(config.sha256).toBeUndefined();
+      expect(config.pinned).toBeUndefined();
     });
   });
 
@@ -308,6 +350,104 @@ describe('DownloadManager', () => {
 
     expect(callbacks.onComplete).toHaveBeenCalledWith('model-1');
     expect(downloadManager.isDownloading('model-1')).toBe(false);
+  });
+
+  describe('cancel while the download is still starting', () => {
+    it('stops the native download that the start was waiting on', async () => {
+      let nativeStarted: (response: {downloadId: string}) => void = () => {};
+      NativeModules.DownloadModule.startDownload.mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            nativeStarted = resolve;
+          }),
+      );
+      const callbacks = {onStart: jest.fn(), onError: jest.fn()};
+      downloadManager.setCallbacks(callbacks);
+
+      const started = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      expect(downloadManager.isDownloading('model-1')).toBe(true);
+
+      await downloadManager.cancelDownload('model-1');
+      nativeStarted({downloadId: 'download-start'});
+
+      await expect(started).rejects.toBeInstanceOf(DownloadCancelledError);
+      expect(NativeModules.DownloadModule.cancelDownload).toHaveBeenCalledWith(
+        'download-start',
+      );
+      expect(downloadManager.isDownloading('model-1')).toBe(false);
+      expect(callbacks.onStart).not.toHaveBeenCalled();
+      expect(callbacks.onError).not.toHaveBeenCalled();
+    });
+
+    it('never starts the native download when cancelled during the permission prompt', async () => {
+      let grantPermission: () => void = () => {};
+      (ensureNotificationPermission as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise<void>(resolve => {
+            grantPermission = resolve;
+          }),
+      );
+
+      const started = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      await downloadManager.cancelDownload('model-1');
+      grantPermission();
+
+      await expect(started).rejects.toBeInstanceOf(DownloadCancelledError);
+      expect(NativeModules.DownloadModule.startDownload).not.toHaveBeenCalled();
+      expect(downloadManager.isDownloading('model-1')).toBe(false);
+    });
+
+    it('never starts the native download when cancelled during the space check', async () => {
+      let answerSpace: (enough: boolean) => void = () => {};
+      jest.spyOn(utils, 'hasEnoughSpace').mockImplementationOnce(
+        () =>
+          new Promise<boolean>(resolve => {
+            answerSpace = resolve;
+          }),
+      );
+
+      const started = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+      );
+      await downloadManager.cancelDownload('model-1');
+      answerSpace(true);
+
+      await expect(started).rejects.toBeInstanceOf(DownloadCancelledError);
+      expect(NativeModules.DownloadModule.startDownload).not.toHaveBeenCalled();
+      expect(downloadManager.isDownloading('model-1')).toBe(false);
+    });
+
+    it('lets a later download of the same model start normally', async () => {
+      let answerSpace: (enough: boolean) => void = () => {};
+      jest.spyOn(utils, 'hasEnoughSpace').mockImplementationOnce(
+        () =>
+          new Promise<boolean>(resolve => {
+            answerSpace = resolve;
+          }),
+      );
+      const first = downloadManager.startDownload(
+        basicModel,
+        '/path/to/model.bin',
+      );
+      await downloadManager.cancelDownload('model-1');
+      answerSpace(true);
+      await expect(first).rejects.toBeInstanceOf(DownloadCancelledError);
+
+      NativeModules.DownloadModule.startDownload.mockResolvedValue({
+        downloadId: 'download-again',
+      });
+      await downloadManager.startDownload(basicModel, '/path/to/model.bin');
+      expect(downloadManager.isDownloading('model-1')).toBe(true);
+    });
   });
 
   it('cancels a download', async () => {
@@ -528,6 +668,8 @@ describe('DownloadManager', () => {
     );
 
     expect(iosDownloadManager.isDownloading('model-1')).toBe(false);
+    // The error page body written to disk is removed (#295).
+    expect(RNFS.unlink).toHaveBeenCalledWith('/path/to/model.bin');
   });
 
   it('does not surface an error when an iOS download is cancelled', async () => {
@@ -605,6 +747,8 @@ describe('DownloadManager', () => {
       expect.any(Error),
     );
     expect(iosDownloadManager.isDownloading('model-1')).toBe(false);
+    // The partial file of the interrupted transfer is removed (#295).
+    expect(RNFS.unlink).toHaveBeenCalledWith('/path/to/model.bin');
   });
 
   it('still surfaces a later genuine failure after the same model was cancelled', async () => {

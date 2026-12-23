@@ -23,3 +23,24 @@ Upstream commits picked after the tag, shipped together in this fork's first pul
 | 1130 treats every job stop the app did not request, `STOP_REASON_USER` included, as a stop by the phone and requeues the download | A `STOP_REASON_USER` stop (the user stops the app's job from Android settings or Task Manager) fails the download as "stopped by the user" and keeps the part file, so Retry resumes it | A stop the user asked for must stay stopped. Xiaomi Android 14+ phones, where the 10 s battery kill was seen, use 1130's foreground service and never reach this path |
 
 Other changes made in this fork are listed in its pull requests.
+
+## Third-party parts added by the fork
+
+| Part | Version | License | Used for |
+|---|---|---|---|
+| [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android), a port of [Apache PDFBox](https://pdfbox.apache.org) | 2.0.27.0 | [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Text of PDF files; used unchanged, without its BouncyCastle dependency |
+
+The notice that comes with PdfBox-Android:
+
+> Apache PDFBox. Copyright 2014 The Apache Software Foundation.
+> This product includes software developed at The Apache Software Foundation (<http://www.apache.org/>).
+>
+> Based on source code originally developed in the PDFBox and FontBox projects. Copyright (c) 2002-2007, www.pdfbox.org
+>
+> Based on source code originally developed in the PaDaF project. Copyright (c) 2010 Atos Worldline SAS
+>
+> Includes the Adobe Glyph List. Copyright 1997, 1998, 2002, 2007, 2010 Adobe Systems Incorporated.
+>
+> Includes the Zapf Dingbats Glyph List. Copyright 2002, 2010 Adobe Systems Incorporated.
+>
+> Includes the Script Property (Scripts-10.0.0.txt). Copyright 2017 Unicode, Inc.
