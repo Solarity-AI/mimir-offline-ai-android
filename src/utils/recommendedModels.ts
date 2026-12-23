@@ -22,7 +22,7 @@ import {
   sizeClassForDevice,
 } from './modelStorage';
 import {VERIFIED_MODELS} from './verifiedModels';
-import type {HuggingFaceModel, ModelFile} from './types';
+import type {HuggingFaceModel, Model, ModelFile} from './types';
 
 export {
   canFitInStorage,
@@ -245,6 +245,72 @@ export const isCatalogPair = (
     modelFile?.pinned &&
       hfModel?.siblings?.some(file => file.ggufRole === 'projector'),
   );
+
+/** The projector a catalog model starts with; a model of 1 file has none. */
+export const projectorIdOf = (model: Model) =>
+  model.visionEnabled !== false &&
+  isCatalogPair(model.hfModel, model.hfModelFile)
+    ? model.defaultProjectionModel
+    : undefined;
+
+/** A model is ready when every file it starts with is on the phone. */
+export const isPairComplete = (model: Model, models: readonly Model[]) => {
+  const projectorId = projectorIdOf(model);
+  return (
+    model.isDownloaded &&
+    (!projectorId ||
+      models.some(file => file.id === projectorId && file.isDownloaded))
+  );
+};
+
+export interface ActiveDownload {
+  modelId: string;
+  model: Model;
+  progress: number;
+  bytesDownloaded: number;
+  bytesTotal: number;
+  speedLabel: string;
+  etaLabel: string;
+}
+
+/** The 2 files of a pair become 1 download of its chat model, by bytes. */
+export function joinPairDownloads(
+  downloads: ActiveDownload[],
+  models: readonly Model[],
+): ActiveDownload[] {
+  const running = new Map(downloads.map(item => [item.modelId, item]));
+  const joined = new Map<string, ActiveDownload>();
+  for (const download of downloads) {
+    const users = models.filter(m => projectorIdOf(m) === download.modelId);
+    const waiting = users.filter(m => m.isDownloaded || running.has(m.id));
+    // Without its chat file (that download failed) the projector still belongs
+    // to a model the user knows by name.
+    const owners = waiting.length ? waiting : users.slice(0, 1);
+    for (const model of owners.length ? owners : [download.model]) {
+      const projectorId = projectorIdOf(model);
+      const projector = models.find(m => m.id === projectorId);
+      if (!projector) {
+        joined.set(download.modelId, download);
+        continue;
+      }
+      const done = (file: Model) =>
+        file.isDownloaded
+          ? file.size
+          : Math.min(running.get(file.id)?.bytesDownloaded ?? 0, file.size);
+      const bytesTotal = model.size + projector.size;
+      const bytesDownloaded = done(model) + done(projector);
+      joined.set(model.id, {
+        ...(running.get(model.id) ?? download),
+        modelId: model.id,
+        model,
+        bytesDownloaded,
+        bytesTotal,
+        progress: bytesTotal ? (100 * bytesDownloaded) / bytesTotal : 0,
+      });
+    }
+  }
+  return [...joined.values()];
+}
 
 function toProjectorFile(
   projector: ProjectorFile,

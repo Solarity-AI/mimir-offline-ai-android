@@ -36,6 +36,7 @@ import {
   activate,
   download,
   fitFor,
+  isReady,
   onPhone,
   labelFor,
   hasUncensoredMarker,
@@ -123,7 +124,7 @@ function localRow(
     loaded,
     fit,
     name: entry?.displayName ?? pinned?.displayName ?? labelFor(model),
-    bytes: fit.weightsBytes || model.size,
+    bytes: fit.totalDownloadBytes || model.size,
     tooLarge: !loaded && fit.kind === 'will_not_fit',
   };
 }
@@ -174,7 +175,10 @@ const ModelCard = observer(
     const [starting, setStarting] = useState(false);
     const {model, entry, name, loaded, fit, tooLarge, bytes} = row;
     const proof = verified(entry);
-    const space = useSpaceLabel()(bytes, free);
+    const ready = !!model && isReady(model);
+    // A pair whose chat file is on the phone only needs its projector.
+    const missing = model ? fit.mmprojBytes : bytes;
+    const space = useSpaceLabel()(missing, free);
     const job = modelStore.activeDownloads.find(
       d => d.modelId === row.id || d.model.id === row.id,
     );
@@ -188,7 +192,7 @@ const ModelCard = observer(
       !starting &&
       !job &&
       !waiting &&
-      canFitInStorage(bytes, free ?? undefined) &&
+      canFitInStorage(missing, free ?? undefined) &&
       row.remote?.modelFile.isCompleteSplit !== false &&
       (!tooLarge || (!!proof && !row.remote));
     const notice = proof ? '' : notVerified.title + '. ' + notVerified.body;
@@ -328,7 +332,7 @@ const ModelCard = observer(
               <KindBadges badges={badges} />
             </View>
           </Pressable>
-          {model ? (
+          {model && ready ? (
             loaded ? (
               deleteAction
             ) : (
@@ -669,7 +673,9 @@ export const ModelLibrary = observer(
     };
     const counts = (items: Row[]) => [
       t(items.length === 1 ? copy.model : copy.models, {count: items.length}),
-      t(copy.downloaded, {count: items.filter(row => row.model).length}),
+      t(copy.downloaded, {
+        count: items.filter(row => row.model && isReady(row.model)).length,
+      }),
     ];
     return (
       <Page title="Models">
