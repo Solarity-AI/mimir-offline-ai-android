@@ -14,6 +14,7 @@ import {
   type PickedDocument,
   type SkippedDocument,
 } from '../../services/rag';
+import {EmbeddingMemoryError} from '../../services/rag/embed';
 import {getSearchModel, searchModelFile} from '../../services/rag/searchModel';
 import {acquireKeepAwake} from '../../utils/keepAwake';
 import {DocumentStore, type PromptRoom} from '../DocumentStore';
@@ -309,6 +310,25 @@ describe('DocumentStore', () => {
       expect(store.progress.size).toBe(0);
       store.clearFailedImports();
       expect(store.failedImports).toEqual([]);
+    });
+
+    it('says in the list why a file still waits for more memory', async () => {
+      const error = new EmbeddingMemoryError('exceeds budget', {} as never);
+      indexer.importDocument.mockImplementationOnce(
+        async ({name}, _model, _progress, onCreated) => {
+          rows = [row(name, 'indexing')];
+          onCreated?.(rows[0]);
+          throw error;
+        },
+      );
+      await store.importFiles([file('a')]);
+      expect(store.documents).toEqual([row('a', 'indexing')]);
+      expect(store.errors.get('a')).toBe(error);
+      expect(store.failedImports).toEqual([]);
+
+      await store.prepareAgain('a');
+      expect(store.documents).toEqual([row('a')]);
+      expect(store.errors.size).toBe(0);
     });
 
     it('forgets why a file was not added when it is picked again', async () => {
