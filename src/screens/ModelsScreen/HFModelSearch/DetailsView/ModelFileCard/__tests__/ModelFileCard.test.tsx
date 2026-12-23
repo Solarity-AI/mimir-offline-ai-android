@@ -20,7 +20,6 @@ import {ModelFileCard} from '../ModelFileCard';
 import {downloadManager} from '../../../../../../services/downloads';
 
 import {modelStore} from '../../../../../../store';
-import {useMemoryCheck} from '../../../../../../hooks/useMemoryCheck';
 
 const render = (ui: React.ReactElement, options: any = {}) =>
   baseRender(ui, {withBottomSheetProvider: true, ...options});
