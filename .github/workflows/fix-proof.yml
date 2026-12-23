@@ -1,0 +1,84 @@
+name: Fix proof
+
+# The new test of a pull request fails on the old code and passes on the new.
+# This runs the test files a pull request adds or changes on the old code (the
+# merge base, with only the tests taken from the pull request) and on the new
+# code: at least 1 must fail on the old code and all must pass on the new code
+# (scripts/ci/fix-proof.js). A bug fix without a test is refused too.
+# A line "No regression test: <reason>" in the pull request text skips the
+# check; a change of the text runs it again.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+    branches: [main]
+    # Only where code and its tests are: a change of docs or store text alone
+    # never starts it.
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'jest/**'
+      - '__mocks__/**'
+      - '__tests__/**'
+      - 'e2e/**'
+      - 'android/**'
+      - 'ios/**'
+      - 'patches/**'
+      - '*.js'
+      - '*.sh'
+      - '*.ts'
+      - '*.tsx'
+      - 'package.json'
+      - 'yarn.lock'
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '!**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: Fix proof (fails on the old code, passes on the new)
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
+    runs-on: [self-hosted, pocketpal-ci]
+    timeout-minutes: 30
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The pull request itself, not its merge with main, and the history
+          # down to the commit it started from.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          # No job step needs to push, so no token stays in .git/config.
+          persist-credentials: false
+
+      # Without a changed test there is nothing to install. e2e/ is a package of
+      # its own, so only a changed unit test in it needs its packages.
+      - name: Install the packages the changed tests need
+        env:
+          BASE: origin/${{ github.base_ref }}
+          # The unit tests mock llama.rn and never link native binaries.
+          RNLLAMA_SKIP_POSTINSTALL: '1'
+        run: |
+          changed() { ! git diff --quiet "$BASE...HEAD" -- "$@"; }
+          if changed '*.test.*' '*.spec.*'; then
+            yarn install --frozen-lockfile --prefer-offline
+          fi
+          if changed 'e2e/*.test.ts'; then
+            yarn --cwd e2e install --frozen-lockfile --prefer-offline
+          fi
+
+      - name: Run the changed tests on the old and the new code
+        env:
+          BASE: origin/${{ github.base_ref }}
+          BRANCH: ${{ github.head_ref }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/pull-request.md"
+          node scripts/ci/fix-proof.js --base "$BASE" --branch "$BRANCH" \
+            --body-file "$RUNNER_TEMP/pull-request.md" --enforce
