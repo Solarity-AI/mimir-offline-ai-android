@@ -51,6 +51,7 @@ import {readDeviceSignals} from '../../services/deviceRules/signals';
 import androidBundledRules from '../bundledDeviceRules/rules.android.json';
 import iosBundledRules from '../bundledDeviceRules/rules.ios.json';
 import hfGemma3VisionRepos from '../../../jest/fixtures/hfGemma3VisionRepos.json';
+import {fitFor} from '../../screens/Simple/library';
 import {hfAsModel} from '../../utils';
 import {processHFSearchResults} from '../../utils/hf';
 import {
@@ -4350,6 +4351,28 @@ describe('ModelStore', () => {
           );
           expect(record.downloadUrl).toBe(catalog.modelFile.url);
           expect(record.size).toBe(catalog.modelFile.size);
+        });
+
+        it('counts 1 file for a text model that a search found next to a projector', async () => {
+          // The search reads the role of each file from its header.
+          const searched: HuggingFaceModel = {
+            ...catalog.hfModel,
+            siblings: [
+              searchFile,
+              {
+                rfilename: 'mmproj-F16.gguf',
+                size: 1_000_000_000,
+                ggufRole: 'projector',
+              },
+            ],
+          };
+          const record = seedRecord(hfAsModel(searched, searchFile));
+
+          await modelStore.addHFModel(catalog.hfModel, catalog.modelFile);
+
+          expect(fitFor(record).totalDownloadBytes).toBe(
+            catalog.modelFile.size,
+          );
         });
 
         it('drops the pin when a search result of the same file is picked', async () => {

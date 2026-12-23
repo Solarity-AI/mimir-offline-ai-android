@@ -144,6 +144,7 @@ describe('kindFieldProblems', () => {
           top_k: 20,
           min_p: 0,
           repeat_penalty: 1.05,
+          presence_penalty: 1.5,
           source: 'https://huggingface.co/maker/model',
         },
         revision: 'c'.repeat(40),
@@ -182,6 +183,11 @@ describe('kindFieldProblems', () => {
       'a sampler without a source',
       {sampler: {temperature: 0.7}},
       'sampler.source',
+    ],
+    [
+      'a presence penalty above 2',
+      {sampler: {temperature: 0.7, source: 'default', presence_penalty: 3}},
+      'sampler.presence_penalty',
     ],
     [
       'an unknown sampler setting',
