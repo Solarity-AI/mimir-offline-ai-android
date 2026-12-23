@@ -579,6 +579,37 @@ describe('DocumentIndexer', () => {
     );
   });
 
+  it('keeps files that found too little memory, and prepares them later', async () => {
+    engine.memory = 'tight';
+    for (const name of ['a', 'b']) {
+      await expect(importFile(`${name}.pdf`, [name])).rejects.toThrow(
+        EmbeddingMemoryError,
+      );
+    }
+    const waiting = await documentRepository.getDocuments();
+    expect(waiting.map(({status}) => status)).toEqual(['indexing', 'indexing']);
+
+    engine.memory = 'fits';
+    for (const {id} of waiting) {
+      expect(await indexer.indexDocument(id, E5)).toBe(true);
+      expect(await chunksOf(id)).toHaveLength(1);
+    }
+  });
+
+  it('keeps nothing of a file that was deleted before it found too little memory', async () => {
+    engine.memory = 'wont_fit';
+    const move = jest.mocked(RNFS.moveFile).getMockImplementation()!;
+    jest
+      .mocked(RNFS.moveFile)
+      .mockImplementationOnce(async (source, target) => {
+        await move(source, target);
+        const [{id}] = await documentRepository.getDocuments();
+        await indexer.deleteDocument(id);
+      });
+    expect(await importFile('a.pdf', ['battery'])).toBeNull();
+    await expectNothingLeft();
+  });
+
   it('refuses an import in tight memory while a question uses the model', async () => {
     const {id} = await importReady('a.pdf', ['battery', 'screen']);
     engine.memory = 'tight';

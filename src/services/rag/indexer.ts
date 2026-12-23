@@ -15,7 +15,11 @@ import {
   type DocChunk,
   type DocPage,
 } from './chunk';
-import type {EmbedderLoadOptions, LocalEmbedder} from './embed';
+import {
+  EmbeddingMemoryError,
+  type EmbedderLoadOptions,
+  type LocalEmbedder,
+} from './embed';
 import {retrieveChunks, type RetrievedChunk} from './retrieve';
 
 const DOCUMENTS_FOLDER = 'documents';
@@ -156,21 +160,25 @@ export class DocumentIndexer {
       filePath: `${DOCUMENTS_FOLDER}/${id}${extension.toLowerCase()}`,
     });
     const path = documentPath(document);
-    let ready = false;
+    let isKept = false;
     try {
       onCreated?.(document);
       await RNFS.mkdir(`${RNFS.DocumentDirectoryPath}/${DOCUMENTS_FOLDER}`);
       // It gets its name when it is complete, so nothing indexes half a file.
       await RNFS.copyFile(file.uri, `${path}${PART}`);
       await RNFS.moveFile(`${path}${PART}`, path);
-      ready = await this.indexDocument(id, model, onProgress);
+      isKept = await this.indexDocument(id, model, onProgress);
     } catch (error) {
+      // The copy is complete: with more free memory it can still be prepared.
+      isKept =
+        error instanceof EmbeddingMemoryError &&
+        !!(await this.deps.repository.getDocument(id));
       // Without a row the user deleted it in the meantime: no error then.
-      if (await this.deps.repository.deleteDocument(id)) {
+      if (isKept || (await this.deps.repository.deleteDocument(id))) {
         throw error;
       }
     } finally {
-      if (!ready) {
+      if (!isKept) {
         await this.deleteFiles(document);
       }
     }

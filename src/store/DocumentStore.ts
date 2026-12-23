@@ -17,6 +17,7 @@ import {
   type AnswerSource,
   type DocumentPromptInput,
 } from '../services/rag/cite';
+import {EmbeddingMemoryError} from '../services/rag/embed';
 import {getSearchModel, searchModelFile} from '../services/rag/searchModel';
 import {acquireKeepAwake} from '../utils/keepAwake';
 
@@ -270,7 +271,14 @@ export class DocumentStore {
           }),
       );
     } catch (error) {
-      runInAction(() => this.failedImports.push({name: file.name, error}));
+      runInAction(() => {
+        if (error instanceof EmbeddingMemoryError) {
+          // The document is in the list, and "Try again" stands next to it.
+          this.errors.set(id, error);
+        } else {
+          this.failedImports.push({name: file.name, error});
+        }
+      });
     } finally {
       letScreenSleep();
       await this.endProgress(id);
