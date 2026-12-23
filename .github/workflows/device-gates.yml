@@ -1,12 +1,49 @@
 name: Device gates (Galaxy S25)
 
 # Runs the Galaxy S25 benchmark and device gates (docs/device-gates.md) on the
-# self-hosted host that reaches the phone over Wi-Fi adb. Manual only: no
-# schedule, no secrets. Only this repository may target that runner, so a
-# fork's copy of this workflow never runs on it.
+# self-hosted host that reaches the phone over Wi-Fi adb, or the catalog check
+# on 1 of the 3 test devices. Manual only: no schedule, no secrets. Only this
+# repository may target these runners, so a fork's copy of this workflow never
+# runs on them.
 on:
   workflow_dispatch:
     inputs:
+      suite:
+        description: 'gates: the Galaxy S25 gates. catalog: the catalog check on a test device'
+        type: choice
+        options:
+          - gates
+          - catalog
+        default: gates
+      device:
+        description: 'catalog only: the test device'
+        type: choice
+        options:
+          - pixel-10
+          - galaxy-a15
+          - galaxy-tab-sm-x940
+        default: pixel-10
+      category:
+        description: 'catalog only: the category to test'
+        type: choice
+        options:
+          - all
+          - censored
+          - uncensored
+        default: all
+      class:
+        description: 'catalog only: the card to test'
+        type: choice
+        options:
+          - all
+          - small
+          - medium
+          - large
+        default: all
+      models:
+        description: 'catalog only: test only these model ids (comma list). Empty: every open seat'
+        type: string
+        default: ''
       gates:
         description: 'Gate set: all, mvp, bench, or a comma list (download, models, benchmark, cycles, cold-load, corrupt, lifecycle)'
         type: string
@@ -36,15 +73,15 @@ permissions:
   contents: read
   actions: read
 
-# One phone: never run two gate sets at once, and never cancel a running one.
+# One run per device: never two at once, and never cancel a running one.
 concurrency:
-  group: device-gates-s25
+  group: ${{ inputs.suite == 'catalog' && format('catalog-check-{0}', inputs.device) || 'device-gates-s25' }}
   cancel-in-progress: false
 
 jobs:
   gates:
     name: Galaxy S25 device gates
-    if: github.repository == 'Solarity-AI/mimir-offline-ai-android'
+    if: github.repository == 'Solarity-AI/mimir-offline-ai-android' && inputs.suite == 'gates'
     runs-on: [self-hosted, s25-host]
     timeout-minutes: 600
     steps:
@@ -112,5 +149,95 @@ jobs:
         with:
           name: s25-gate-report
           path: ${{ runner.temp }}/s25-gates
+          if-no-files-found: warn
+          retention-days: 30
+
+  catalog:
+    name: Catalog check on a test device
+    if: github.repository == 'Solarity-AI/mimir-offline-ai-android' && inputs.suite == 'catalog'
+    runs-on: [self-hosted, test-devices]
+    timeout-minutes: 1440
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Download the APK artifact
+        if: inputs.apk_source == 'artifact'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ inputs.apk_artifact }}
+          run-id: ${{ inputs.apk_ref }}
+          github-token: ${{ github.token }}
+          path: apk
+
+      - name: Download the APK from a URL
+        if: inputs.apk_source == 'url'
+        env:
+          APK_URL: ${{ inputs.apk_ref }}
+        run: |
+          case "$APK_URL" in
+            https://*) ;;
+            *) echo "::error::apk_ref must be an https link to the APK"; exit 2 ;;
+          esac
+          mkdir -p apk
+          curl -fsSL --retry 3 -o apk/app.apk "$APK_URL"
+
+      - name: Run the catalog check
+        shell: bash
+        env:
+          DEVICE: ${{ inputs.device }}
+          CATEGORY: ${{ inputs.category }}
+          CLASS: ${{ inputs.class }}
+          MODELS: ${{ inputs.models }}
+          APK_SOURCE: ${{ inputs.apk_source }}
+          REPORT_DIR: ${{ runner.temp }}/catalog-check
+        run: |
+          # Only the runner's own environment knows how to reach a device. An
+          # env block here would print the value in the public log.
+          case "$DEVICE" in
+            pixel-10) serial="${ANDROID_SERIAL_PIXEL_10:-}" ;;
+            galaxy-a15) serial="${ANDROID_SERIAL_GALAXY_A15:-}" ;;
+            galaxy-tab-sm-x940) serial="${ANDROID_SERIAL_GALAXY_TAB_SM_X940:-}" ;;
+            *) serial="" ;;
+          esac
+          if [ -z "$serial" ]; then
+            echo "::error::the runner's environment does not name the device $DEVICE"
+            exit 2
+          fi
+          echo "::add-mask::$serial"
+          if [ "$APK_SOURCE" != installed ]; then
+            apk="$(find apk -name '*.apk' | head -n 1)"
+            if [ -z "$apk" ]; then
+              echo "::error::no .apk file in the downloaded APK source"
+              exit 2
+            fi
+            adb -s "$serial" install -r "$apk"
+          fi
+          set -- --category "$CATEGORY" --class "$CLASS" --out "$REPORT_DIR"
+          if [ -n "$MODELS" ]; then
+            set -- "$@" --model "$MODELS"
+          fi
+          node scripts/s25/cli.ts catalog-check --device "$serial" "$@" | tee "$RUNNER_TEMP/catalog-check.txt"
+
+      - name: Add the results to the run summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/catalog-check.txt" ]; then
+            sed 's/^/    /' "$RUNNER_TEMP/catalog-check.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: catalog-check-${{ inputs.device }}
+          path: ${{ runner.temp }}/catalog-check
           if-no-files-found: warn
           retention-days: 30
