@@ -128,7 +128,7 @@ function catalogRow(entry: Entry, memory?: DownloadMemory): Row {
   const fit = evaluatePreDownloadFit(modelFile, hfModel, {
     ...memory,
     contextInitParams: modelStore.contextInitParams,
-    includeVisionProjector: false,
+    includeVisionProjector: true,
   });
   const proof = verified(entry);
   return {
@@ -139,7 +139,7 @@ function catalogRow(entry: Entry, memory?: DownloadMemory): Row {
     category: entry.category,
     name: entry.displayName,
     loaded: false,
-    bytes: entry.sizeBytes,
+    bytes: fit.totalDownloadBytes,
     tooLarge:
       fit.kind === 'will_not_fit' ||
       Boolean(

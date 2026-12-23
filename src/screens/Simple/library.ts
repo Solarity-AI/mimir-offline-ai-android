@@ -4,6 +4,7 @@ import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {isUncensoredCandidate} from '../../utils/modelDescriptions';
 import {
   DEFAULT_RECOMMENDED_TIER,
+  isCatalogPair,
   RECOMMENDED_DEFAULT_MODELS,
   toRecommendedDownloadPair,
   VERIFIED_MODELS,
@@ -108,7 +109,7 @@ export function fitFor(model: Model, memory?: DownloadMemory) {
     {
       ...memory,
       contextInitParams: modelStore.contextInitParams,
-      includeVisionProjector: false,
+      includeVisionProjector: isCatalogPair(model.hfModel, model.hfModelFile),
     },
   );
 }
@@ -132,7 +133,9 @@ export function fitLabel(kind: string) {
 export async function download(model: HuggingFaceModel, file: ModelFile) {
   modelStore.clearDownloadError();
   modelStore.clearModelLoadError();
-  await modelStore.downloadHFModel(model, file, {enableVision: false});
+  await modelStore.downloadHFModel(model, file, {
+    enableVision: isCatalogPair(model, file),
+  });
 }
 
 // The store records the engine diagnosis. Keep it available in Settings.

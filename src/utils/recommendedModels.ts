@@ -232,6 +232,39 @@ export const getRecommendedModelsForDevice = (
     : list.filter(m => canFitInStorage(m.sizeBytes, freeStorageBytes));
 };
 
+/** The bytes 1 tap downloads: the chat file and, when the entry has one, its projector. */
+export const downloadBytes = (entry: RecommendedModelEntry) =>
+  entry.sizeBytes + (entry.projector?.size ?? 0);
+
+/** A catalog model comes with its projector; a search result stays 1 file. */
+export const isCatalogPair = (
+  hfModel?: Pick<HuggingFaceModel, 'siblings'>,
+  modelFile?: ModelFile,
+) =>
+  Boolean(
+    modelFile?.pinned &&
+      hfModel?.siblings?.some(file => file.ggufRole === 'projector'),
+  );
+
+function toProjectorFile(
+  projector: ProjectorFile,
+  freeStorageBytes?: number,
+): ModelFile {
+  return {
+    rfilename: projector.hfFilename,
+    size: projector.size,
+    url: urls.modelDownloadFile(
+      projector.hfRepo,
+      projector.hfFilename.split('/').map(encodeURIComponent).join('/'),
+      projector.revision,
+    ),
+    lfs: {oid: projector.sha256, size: projector.size, pointerSize: 135},
+    pinned: true,
+    canFitInStorage: canFitInStorage(projector.size, freeStorageBytes),
+    ggufRole: 'projector',
+  };
+}
+
 /**
  * Builds the `{hfModel, modelFile}` pair needed by `modelStore.downloadHFModel`
  * without requiring an extra Hugging Face API round-trip.
@@ -257,7 +290,7 @@ export function toRecommendedDownloadPair(
       pointerSize: 135,
     },
     pinned: true,
-    canFitInStorage: canFitInStorage(entry.sizeBytes, freeStorageBytes),
+    canFitInStorage: canFitInStorage(downloadBytes(entry), freeStorageBytes),
     ggufRole: 'chat',
   };
 
@@ -287,7 +320,9 @@ export function toRecommendedDownloadPair(
         context_length: 4096,
       },
     },
-    siblings: [modelFile],
+    siblings: entry.projector
+      ? [modelFile, toProjectorFile(entry.projector, freeStorageBytes)]
+      : [modelFile],
   };
 
   return {hfModel, modelFile};
