@@ -1,4 +1,5 @@
 import {models} from '../../../e2e/fixtures/verified-candidates.json';
+import {MMProjRegex} from '../../../src/utils/multimodalPatterns';
 import copy from '../../../src/locales/en.json';
 import {candidateDetails} from '../../../src/utils/modelDescriptions';
 import {
@@ -80,6 +81,29 @@ describe('verified model candidates', () => {
     // 1 file per entry, plus the 2nd part of the split model.
     expect(paths.size).toBe(models.length + 1);
     expect(hashes.size).toBe(models.length + 1);
+  });
+
+  it('pins the projector of every model that takes more than text', () => {
+    const chatFiles = new Set(models.map(m => m.sha256));
+    const pins = new Map<string, string>();
+    for (const {id, star, kindsIn, projector} of models) {
+      expect([id, Boolean(projector)]).toEqual([id, kindsIn.length > 1]);
+      if (projector) {
+        const {hfRepo, hfFilename, size, sha256, revision} = projector;
+        const file = `${hfRepo}/${hfFilename}`;
+        const pin = [size, sha256, revision].join(' ');
+        // 1 projector may serve more than 1 entry, always with the same pin.
+        expect(pins.get(file) ?? pin).toBe(pin);
+        pins.set(file, pin);
+        expect(chatFiles.has(sha256)).toBe(false);
+        if (star) {
+          // The app pairs the 2 files of a download by the projector's name.
+          expect(hfFilename).toMatch(MMProjRegex);
+        }
+      }
+    }
+    expect(pins.size).toBeGreaterThanOrEqual(11);
+    expect(new Set(pins.values()).size).toBe(pins.size);
   });
 
   it('gives every entry a category and valid kind fields', () => {

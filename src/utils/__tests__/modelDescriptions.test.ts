@@ -53,6 +53,34 @@ it('covers 30 pinned files with card sources and named nearest neighbors', () =>
   expect(candidateDetails('unknown', en.models.descriptions)).toBeUndefined();
 });
 
+// What a paragraph may say about its nearest neighbor, and when that is true.
+const claims: [RegExp, (ratio: number) => boolean][] = [
+  [
+    /same (?:download )?(?:space|storage|size)|as much space|similarly sized|slightly|difference/,
+    ratio => Math.abs(ratio - 1) < 0.05,
+  ],
+  [/a little (?:less|more|space)/, ratio => Math.abs(ratio - 1) < 0.15],
+  [/\bmore (?:space|storage|room)\b/, ratio => ratio > 1],
+  [/\bless (?:space|storage|room)\b/, ratio => ratio < 1],
+];
+
+it('compares the whole download, the projector included', () => {
+  const bytes = (m: (typeof picks)[number]) =>
+    m.size + (m.projector?.size ?? 0);
+  const untrue = picks.filter(file => {
+    const {description} = details(file);
+    const ratio = bytes(file) / bytes(nearest(file, picks, m => m.size));
+    const card = picks.filter(m => m.sizeClass === file.sizeClass);
+    return (
+      claims.some(([text, holds]) => text.test(description) && !holds(ratio)) ||
+      (/smallest/.test(description) &&
+        bytes(file) > Math.min(...card.map(bytes))) ||
+      (file.projector && /download handles text alone/.test(description))
+    );
+  });
+  expect(untrue.map(m => m.id)).toEqual([]);
+});
+
 it('describes every listed censored file from its own model page', () => {
   for (const file of listed.filter(m => m.category === 'censored')) {
     const item = details(file);

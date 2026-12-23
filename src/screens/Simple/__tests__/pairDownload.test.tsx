@@ -24,7 +24,7 @@ import {resetOpenCategories} from '../ModelLibrary';
 import {SimpleModels, StartModel} from '../Models';
 import {activate, download, fitFor, sizeLabel} from '../library';
 
-// No real entry has a projector yet: 2 small ones get a sample projector.
+// 3 small entries: 2 get a sample projector, 1 stays text only.
 jest.mock('../../../utils/libraryCatalog', () => {
   const actual = jest.requireActual('../../../utils/libraryCatalog');
   const [pair, text, huge] = actual.LIBRARY_CATALOG.filter(
@@ -41,7 +41,7 @@ jest.mock('../../../utils/libraryCatalog', () => {
     ...actual,
     LIBRARY_CATALOG: [
       {...pair, projector},
-      text,
+      {...text, projector: null},
       {...huge, projector: {...projector, size: 40_000_000_000}},
     ],
   };

@@ -257,7 +257,8 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
       rfilename: catalogMedium.hfFilename,
       lfs: expect.objectContaining({oid: catalogMedium.sha256}),
     }),
-    {enableVision: false},
+    // This model reads pictures, so its projector comes with it.
+    {enableVision: true},
   );
 
   fireEvent.press(view.getByText(smallItem.entry.displayName));

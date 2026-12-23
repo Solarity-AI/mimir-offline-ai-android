@@ -1,4 +1,4 @@
-import {seats} from '../../../e2e/fixtures/verified-candidates.json';
+import {models, seats} from '../../../e2e/fixtures/verified-candidates.json';
 import {
   APPROVED_TOTALS,
   badgesFor,
@@ -116,6 +116,17 @@ describe('seatGaps', () => {
     // A model of another kind does not fill the seat.
     const text = {category: 'censored', tier: 'large', kindsIn: ['text']};
     expect(seatGaps([...rest, text], seats)).toHaveLength(1);
+  });
+
+  it('has no open image or omni seat for the listed uncensored models', () => {
+    const listed = models
+      .filter(m => m.category === 'uncensored' && m.star && !m.excluded)
+      .map(m => ({...m, tier: m.sizeClass}));
+    const gaps = seatGaps(listed, seats).filter(
+      gap => gap.category === 'uncensored',
+    );
+    expect(gaps).toEqual([]);
+    expect(spreadOf(listed).uncensored).toEqual(APPROVED_TOTALS.uncensored);
   });
 });
 
