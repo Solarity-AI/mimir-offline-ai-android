@@ -423,6 +423,16 @@ class PalRepository {
         for (const pal of allPals) {
           await pal.destroyPermanently();
         }
+
+        // The marker would block the import this reset asks for.
+        const markers = await database.collections
+          .get('global_settings')
+          .query(Q.where('key', PAL_MIGRATION_MARKER_KEY))
+          .fetch();
+
+        for (const marker of markers) {
+          await marker.destroyPermanently();
+        }
       });
 
       console.log('All local pals cleared from database');

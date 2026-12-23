@@ -21,7 +21,11 @@ jest.mock('../../database', () => {
   const tableOf = new WeakMap<object, string>();
   let lock: Promise<unknown> = Promise.resolve();
   const prepare = (name: string, build: (record: any) => void) => {
-    const record = {};
+    const record = {
+      destroyPermanently: async () => {
+        mockTables[name] = mockTables[name].filter(row => row !== record);
+      },
+    };
     tableOf.set(record, name);
     build(record);
     return record;
@@ -52,10 +56,10 @@ jest.mock('../../database', () => {
             await commit([record]);
             return record;
           },
-          query: (clause: {column: string; value: unknown}) => ({
+          query: (clause?: {column: string; value: unknown}) => ({
             fetch: async () =>
               (mockTables[name] ?? []).filter(
-                row => row[clause.column] === clause.value,
+                row => !clause || row[clause.column] === clause.value,
               ),
           }),
         }),
@@ -74,6 +78,7 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   DocumentDirectoryPath: '/docs',
   exists: jest.fn(),
   writeFile: jest.fn(),
+  unlink: jest.fn(),
 }));
 
 const FLAG = '/docs/pal-db-migration-complete.flag';
@@ -108,6 +113,9 @@ describe('Pal migration', () => {
         files[path] = data;
       },
     );
+    (RNFS.unlink as jest.Mock).mockImplementation(async (path: string) => {
+      delete files[path];
+    });
     (AsyncStorage.getItem as jest.Mock).mockImplementation(
       async (key: string) => stored[key] ?? null,
     );
@@ -161,5 +169,16 @@ describe('Pal migration', () => {
     await expect(palRepository.checkAndMigrateFromJSON()).resolves.toBe(true);
     expect(names()).toEqual(['Coach', 'Cook']);
     expect(files[FLAG]).toBe('true');
+  });
+
+  it('imports the pals again after a reset of the migration', async () => {
+    const oldStore = stored.PalStore;
+    await palRepository.checkAndMigrateFromJSON();
+    await palRepository.resetMigration();
+    expect(names()).toEqual([]);
+
+    stored.PalStore = oldStore;
+    await expect(palRepository.checkAndMigrateFromJSON()).resolves.toBe(true);
+    expect(names()).toEqual(['Coach', 'Cook']);
   });
 });
