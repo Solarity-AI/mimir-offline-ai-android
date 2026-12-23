@@ -21,6 +21,7 @@ import com.pocketpal.NavigationBarPackage
 import com.pocketpal.crash.ProcessExitPackage
 import com.pocketpal.download.DownloadPackage
 import com.pocketpal.modelfolder.ModelFolderPackage
+import com.pocketpal.rag.VectorIndexPackage
 import com.pocketpal.speech.SpeechPlaybackPackage
 
 class MainApplication : Application(), ReactApplication {
@@ -39,6 +40,7 @@ class MainApplication : Application(), ReactApplication {
               add(NavigationBarPackage())
               add(SpeechPlaybackPackage())
               add(ProcessExitPackage())
+              add(VectorIndexPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

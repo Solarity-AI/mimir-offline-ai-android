@@ -6,6 +6,9 @@
         <exclude domain="file" path="tts/"/>
         <!-- Whisper ASR model files (up to ~547 MB) live under files/asr/ -->
         <exclude domain="file" path="asr/"/>
+        <!-- Vectors of imported documents live under files/rag/. They can be made again from the
+         text in the database, and could push the chats over the 25mb cloud backup limit -->
+        <exclude domain="file" path="rag/"/>
         <!-- only created in debuggable builds, but can be large and exceed
          25mb cloud backup limit which makes dev testing difficult -->
         <exclude domain="file" path="BridgeReactNativeDevBundle.js"/>
