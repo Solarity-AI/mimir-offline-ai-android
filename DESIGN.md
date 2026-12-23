@@ -17,7 +17,7 @@ action and keep the input above the keyboard.
 | --- | --- | --- |
 | Chat without a model | Gemma 3 1B, size and fit | Download and start, then progress |
 | Empty chat | 1 welcome line, 3 examples | Tap an example to send |
-| Conversation | Model name, messages, New chat | Type or dictate and send |
+| Conversation | Model name, messages, New chat, Report this answer | Type or dictate and send |
 | Drawer | Search and newest chats first | Switch, rename or delete |
 | Models | Search and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
 | Settings | Light or dark, folder, version, problem report | Choose 1 item |

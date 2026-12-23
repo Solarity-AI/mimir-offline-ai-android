@@ -938,6 +938,12 @@
         "message": "Failed to submit report. Please try again."
       }
     },
+    "answerReport": {
+      "action": "Report this answer",
+      "message": "This copies the answer and opens a public form in your browser. Nothing is sent until you submit the form. Remove personal details first.",
+      "confirm": "Copy and open form",
+      "openFailed": "The form could not be opened. The answer is copied, so you can paste it into a report later."
+    },
     "modelErrorReportSheet": {
       "title": "Model Loading Problem",
       "privacyNote": "This report stays on your phone and sends nothing anywhere.",
