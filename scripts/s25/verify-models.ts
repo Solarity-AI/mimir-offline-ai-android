@@ -324,6 +324,11 @@ export function observe(
     }
     if (!pid || pid !== current) {
       stats.killed = true;
+      // Android can write the reason a moment after the process is gone.
+      for (let i = 0; i < 4 && !stats.exits; i++) {
+        pause(2500);
+        track();
+      }
       return {report, stats};
     }
     const memory = shell('dumpsys', 'meminfo', pkg);
@@ -356,6 +361,10 @@ export function observe(
           stats.killed ||
           stats.exits > 0 ||
           shell('pidof', pkg, '||', 'true') !== pid;
+        // Short turns can end between 2 polls. They share the same sample.
+        for (let i = completed; i < finished && positive(rss); i++) {
+          stats.peak[i] ??= rss / 1024;
+        }
         completed = finished;
         if (report.outcome) {
           return {report, stats};

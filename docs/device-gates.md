@@ -196,6 +196,64 @@ measurements only. A limit records either the 6,000-character cutoff or the
 engine's token ceiling, identified by `tokenLimit`. Either requires at least
 5,000 visible characters. The test does not certify other device classes or files.
 
+### Catalog check
+
+A catalog model is listed in the app only after it ran on the 3 test devices of
+the table above. 1 command tests the models of a card on 1 device, a 2nd one
+turns the results into the stars of `e2e/fixtures/verified-candidates.json`.
+Install the same arm64 test build as for the long answers first.
+
+```sh
+node scripts/s25/cli.ts catalog-check --device "$ANDROID_SERIAL" --category all --class small
+node scripts/s25/cli.ts catalog-evidence --from e2e/reports/catalog
+node scripts/s25/cli.ts catalog-evidence --from e2e/reports/catalog --write
+```
+
+`--category` is `censored`, `uncensored` or `all`, `--class` is `small`,
+`medium`, `large` or `all`. Optional: `--model small-01,small-02` tests only
+these models, `--resume` continues an interrupted run of the same commit,
+`--out` sets another results folder, `--cache` takes the model files from a
+local folder, named by their SHA-256 plus `.gguf`.
+
+The seats per category, card and kind (text, image, audio, omni) are in the
+catalog file. The run walks each group in rank order and stops when its seats
+have a pass, so a reserve is tested only when a higher rank fails.
+
+A model passes on a device when:
+
+- its files arrive with the pinned size and SHA-256, and it loads;
+
+- the text reply has at least 300 visible characters and runs at 4 (Small), 3 (Medium) or 2 (Large) tokens per second or faster;
+
+- the reply to each other kind it takes in holds the expected word;
+
+- its replies have 0 thinking tokens when the catalog says `none`, and more than 0 when it says `always`;
+
+- the app has 0 new process exits. A low-memory stop is 1 exit, and the record keeps the reason.
+
+A device below a card's memory mark loads nothing. It writes a `below-band`
+record for every model of that card, and the card has no open seat on it.
+
+| Exit | Meaning of `catalog-check` |
+| --- | --- |
+| 0 | Every seat of the selection has a pass on this device |
+| 1 | Seats are open: the last lines name them |
+| 2 | The check could not run: a device outside the list, no test build, a lost connection, or an app that stopped at its config, media files, download or cleanup |
+
+After a failed download fix the cause and use `--resume`. The app cannot tell a
+network problem from a changed file, so the model gets no record.
+
+A record lies in `<results>/<device>/<id>.json`. It holds the pins, the device
+class, the app build, the engine and the counts, and no serial, address, path,
+question or answer. `catalog-evidence` checks each record again and refuses one
+that was edited or whose pins differ from the catalog file. A model is listed
+when each of the 3 devices has a record, each record is a pass or `below-band`,
+and at least 1 is a pass. Put the results of the 3 devices into 1 folder first.
+With `--write` it copies the valid records to
+`e2e/baselines/catalog/<device>/<id>.json` and sets `star` and `testedOn`. It
+prints every open seat and ends with exit 1 when a seat is left. Without
+`--write` it changes nothing.
+
 ### Aggregate desktop checks
 
 Use a dedicated local llama-server process with request logging off. Serve
