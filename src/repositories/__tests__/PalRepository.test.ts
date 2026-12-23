@@ -6,6 +6,8 @@ const mockFind = jest.fn();
 const mockFetch = jest.fn();
 const mockQuery = jest.fn((..._args: unknown[]) => ({fetch: mockFetch}));
 const mockCreate = jest.fn();
+const mockPrepareCreate = jest.fn();
+const mockBatch = jest.fn();
 const mockWrite = jest.fn((callback: () => Promise<unknown>) => callback());
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -17,11 +19,14 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 jest.mock('../../database', () => ({
   database: {
     write: (callback: () => Promise<unknown>) => mockWrite(callback),
+    batch: (records: unknown[]) => mockBatch(records),
     collections: {
       get: () => ({
         find: (id: string) => mockFind(id),
         query: (...args: unknown[]) => mockQuery(...args),
         create: (mutator: (record: any) => void) => mockCreate(mutator),
+        prepareCreate: (mutator: (record: any) => void) =>
+          mockPrepareCreate(mutator),
       }),
     },
   },
@@ -73,6 +78,7 @@ describe('PalRepository', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockQuery.mockImplementation(() => ({fetch: mockFetch}));
+    mockFetch.mockResolvedValue([]);
     mockWrite.mockImplementation((callback: () => Promise<unknown>) =>
       callback(),
     );
@@ -120,7 +126,6 @@ describe('PalRepository', () => {
 
     it('migrates legacy pals into WatermelonDB, writes flag, and clears AsyncStorage', async () => {
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const createdRecords: any[] = [];
       (RNFS.exists as jest.Mock).mockResolvedValueOnce(false);
       (AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(
         JSON.stringify({
@@ -136,17 +141,19 @@ describe('PalRepository', () => {
           ],
         }),
       );
-      mockCreate.mockImplementation(async (mutator: (r: any) => void) => {
+      mockPrepareCreate.mockImplementation((mutator: (r: any) => void) => {
         const rec: any = {};
         mutator(rec);
-        createdRecords.push(rec);
         return rec;
       });
 
       const migrated = await palRepository.checkAndMigrateFromJSON();
 
       expect(migrated).toBe(true);
-      expect(createdRecords).toHaveLength(1);
+      // The pal and the marker, in 1 commit.
+      expect(mockBatch).toHaveBeenCalledTimes(1);
+      const [createdRecords] = mockBatch.mock.calls[0];
+      expect(createdRecords).toHaveLength(2);
       expect(createdRecords[0]).toMatchObject({
         name: 'Legacy Helper',
         systemPrompt: 'Help me',
