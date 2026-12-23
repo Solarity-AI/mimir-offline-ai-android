@@ -21,6 +21,7 @@ import {
   NavigationRouteContext,
   useFocusEffect,
   useNavigation,
+  type NavigationProp,
   type ParamListBase,
 } from '@react-navigation/native';
 import type {DrawerNavigationProp} from '@react-navigation/drawer';
@@ -36,6 +37,8 @@ import {
 } from '../../components/RecommendedModelsCard/downloadSpace';
 import {canFitInStorage} from '../../utils/recommendedModels';
 import type {StoredDocument} from '../../repositories/DocumentRepository';
+import {ROUTES} from '../../utils/navigationConstants';
+import type {RootDrawerParamList} from '../../utils/types';
 import {IconAction} from './Controls';
 import {
   documentErrorText,
@@ -173,6 +176,7 @@ const DocumentRow = observer(
   ({document, chosen, onToggle, onDelete}: RowProps) => {
     const c = useSimpleColors();
     const {documents: copy} = useContext(L10nContext);
+    const nav = useNavigation<NavigationProp<RootDrawerParamList>>();
     const {id, title, status, pageCount, createdAt} = document;
     const kind = documentKind(document);
     const done = documentStore.progress.get(id);
@@ -252,9 +256,29 @@ const DocumentRow = observer(
     return (
       <View
         testID={`document-${id}`}
-        style={[styles.panel, {backgroundColor: c.surface}]}>
+        style={[
+          styles.panel,
+          {backgroundColor: c.surface},
+          isReady && sheet.openRow,
+        ]}>
         <View style={styles.row}>
-          <View style={styles.grow}>{text}</View>
+          {isReady ? (
+            <Pressable
+              testID={`open-document-${id}`}
+              accessibilityRole="button"
+              onPress={() =>
+                nav.navigate(ROUTES.DOCUMENT, {id, from: ROUTES.DOCUMENTS})
+              }
+              style={({pressed}) => [
+                styles.grow,
+                sheet.open,
+                pressed && styles.pressed,
+              ]}>
+              {text}
+            </Pressable>
+          ) : (
+            <View style={styles.grow}>{text}</View>
+          )}
           <IconAction
             name="trash-can-outline"
             label={t(copy.delete, {name: title})}
@@ -675,6 +699,14 @@ const sheet = StyleSheet.create({
   beside: {paddingRight: 16},
   notice: {minHeight: 48},
   facts: {flexDirection: 'row', alignItems: 'center', gap: 6},
+  /** The place to tap goes up to the edge of the row. */
+  openRow: {paddingLeft: 0, paddingVertical: 0},
+  open: {
+    justifyContent: 'center',
+    minHeight: 48,
+    paddingLeft: 16,
+    paddingVertical: 12,
+  },
   shrink: {flexShrink: 1},
   chips: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   chip: {minWidth: 48, borderWidth: 1},
