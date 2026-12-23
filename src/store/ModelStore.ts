@@ -51,6 +51,12 @@ import {
   parseSizeLabel,
 } from '../utils';
 import {getRecommendedProjectionModel} from '../utils/multimodalHelpers';
+import {
+  isCatalogPair,
+  joinPairDownloads,
+  projectorIdOf,
+  type ActiveDownload,
+} from '../utils/recommendedModels';
 import {isModelFilePath} from '../utils/pathGuard';
 import {excludeModelsFromBackup} from '../utils/backupExclusion';
 import {isDraftOnlyModel, isDraftVerdictPending} from '../utils/mtp';
@@ -2478,13 +2484,22 @@ class ModelStore {
   };
 
   cancelDownload = async (modelId: string) => {
-    await downloadManager.cancelDownload(modelId);
     const model = this.models.find(m => m.id === modelId);
+    const projectorId = model && projectorIdOf(model);
+    if (model?.isDownloaded && projectorId) {
+      // A finished chat file stays: only its projector can be on its way.
+      await this.cancelDownload(projectorId);
+      return;
+    }
+    await downloadManager.cancelDownload(modelId);
     if (model) {
       runInAction(() => {
         model.isDownloaded = false;
         model.progress = 0;
       });
+    }
+    if (projectorId) {
+      await this.cleanupOrphanedProjectionModel(projectorId);
     }
     this.refreshDownloadStatuses();
   };
@@ -2498,28 +2513,24 @@ class ModelStore {
   };
 
   /**
-   * Reactive list of in-flight downloads. Each entry carries the Model object
+   * Reactive list of in-flight downloads, 1 per model: a catalog model and its
+   * projector are 1 entry. Each entry carries the Model object
    * plus the latest formatted progress strings so observers can render a
    * banner / sheet / list row without re-deriving anything per frame.
    */
-  get activeDownloads(): Array<{
-    modelId: string;
-    model: Model;
-    progress: number;
-    bytesDownloaded: number;
-    bytesTotal: number;
-    speedLabel: string;
-    etaLabel: string;
-  }> {
-    return downloadManager.activeJobs.map(job => ({
-      modelId: job.model.id,
-      model: job.model,
-      progress: job.state.progress?.progress ?? 0,
-      bytesDownloaded: job.state.progress?.bytesDownloaded ?? 0,
-      bytesTotal: job.state.progress?.bytesTotal ?? 0,
-      speedLabel: job.state.progress?.speed ?? '',
-      etaLabel: job.state.progress?.eta ?? '',
-    }));
+  get activeDownloads(): ActiveDownload[] {
+    return joinPairDownloads(
+      downloadManager.activeJobs.map(job => ({
+        modelId: job.model.id,
+        model: job.model,
+        progress: job.state.progress?.progress ?? 0,
+        bytesDownloaded: job.state.progress?.bytesDownloaded ?? 0,
+        bytesTotal: job.state.progress?.bytesTotal ?? 0,
+        speedLabel: job.state.progress?.speed ?? '',
+        etaLabel: job.state.progress?.eta ?? '',
+      })),
+      this.models,
+    );
   }
 
   /**
@@ -4222,11 +4233,14 @@ class ModelStore {
       !storeModel.isDownloaded &&
       !downloadManager.isDownloading(storeModel.id)
     ) {
-      runInAction(() => {
-        storeModel.hfModelFile = newModel.hfModelFile;
-        storeModel.downloadUrl = newModel.downloadUrl;
-        storeModel.size = newModel.size;
-      });
+      this.takeOverFile(storeModel, newModel);
+      if (isCatalogPair(hfModel, modelFile)) {
+        // The checked projector comes with the checked chat file.
+        runInAction(() => {
+          storeModel.hfModel = newModel.hfModel;
+          storeModel.defaultProjectionModel = newModel.defaultProjectionModel;
+        });
+      }
     }
 
     // For non-multimodal models, return early if the model already exists
@@ -4262,6 +4276,12 @@ class ModelStore {
           runInAction(() => {
             this.models.push(projModel);
           });
+        } else if (
+          mmprojFile.pinned &&
+          !existingProjModel.isDownloaded &&
+          !downloadManager.isDownloading(projModelId)
+        ) {
+          this.takeOverFile(existingProjModel, hfAsModel(hfModel, mmprojFile));
         }
       }
 
@@ -4338,6 +4358,14 @@ class ModelStore {
 
     await this.refreshDownloadStatuses();
     return modelToReturn;
+  };
+
+  private takeOverFile = (record: Model, picked: Model) => {
+    runInAction(() => {
+      record.hfModelFile = picked.hfModelFile;
+      record.downloadUrl = picked.downloadUrl;
+      record.size = picked.size;
+    });
   };
 
   /**
@@ -5094,19 +5122,27 @@ class ModelStore {
       return; // Not a projection model, nothing to cleanup
     }
 
-    if (!projectionModel.isDownloaded) {
+    const downloading = downloadManager.isDownloading(projectionModelId);
+    if (!projectionModel.isDownloaded && !downloading) {
       return; // Not downloaded, nothing to cleanup
     }
 
-    // For automatic cleanup, check if there are any dependent models
-    const dependentModels =
-      this.getDownloadedLLMsUsingProjectionModel(projectionModelId);
+    // For automatic cleanup, check if there are any dependent models: on the
+    // phone or on their way to it.
+    const dependentModels = this.getLLMsUsingProjectionModel(
+      projectionModelId,
+    ).filter(m => m.isDownloaded || downloadManager.isDownloading(m.id));
 
     if (dependentModels.length > 0) {
       console.log(
         'Skipping auto-cleanup of projection model - still used by downloaded LLMs:',
         dependentModels.map(m => m.id),
       );
+      return;
+    }
+
+    if (downloading) {
+      await this.cancelDownload(projectionModelId);
       return;
     }
 

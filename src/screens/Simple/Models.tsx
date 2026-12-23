@@ -37,6 +37,7 @@ import {
   activate,
   download,
   fitFor,
+  isReady,
   isRecommended,
   labelFor,
   matchesRecommended,
@@ -280,7 +281,7 @@ export const StartModel = observer(() => {
   const models = onPhone();
   const memory = useDownloadMemory();
   const eligible = models.filter(m => {
-    if (!memory?.deviceMemoryBytes) {
+    if (!memory?.deviceMemoryBytes || !isReady(m)) {
       return false;
     }
     const fit = fitFor(m, memory);

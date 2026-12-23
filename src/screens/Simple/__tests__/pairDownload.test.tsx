@@ -15,13 +15,14 @@ import * as memoryService from '../../../services/memory';
 import {hfAsModel} from '../../../utils';
 import {LIBRARY_CATALOG, sizeTier} from '../../../utils/libraryCatalog';
 import {
+  joinPairDownloads,
   requiredStorageBytes,
   toRecommendedDownloadPair,
 } from '../../../utils/recommendedModels';
 import type {ModelFile} from '../../../utils/types';
 import {resetOpenCategories} from '../ModelLibrary';
-import {SimpleModels} from '../Models';
-import {download, fitFor, sizeLabel} from '../library';
+import {SimpleModels, StartModel} from '../Models';
+import {activate, download, fitFor, sizeLabel} from '../library';
 
 // No real entry has a projector yet: 2 small ones get a sample projector.
 jest.mock('../../../utils/libraryCatalog', () => {
@@ -172,6 +173,109 @@ it('counts the projector when it checks that a model fits the phone', async () =
   const fit = fitFor(hfAsModel(hfModel, modelFile));
   expect(fit.weightsBytes).toBe(pairEntry.sizeBytes);
   expect(fit.totalDownloadBytes).toBe(pairBytes);
+});
+
+describe('while the 2 files arrive', () => {
+  const {hfModel, modelFile} = toRecommendedDownloadPair(pairEntry);
+  const chat = {...hfAsModel(hfModel, modelFile), visionEnabled: true};
+  const projectorModel = hfAsModel(hfModel, hfModel.siblings[1]);
+  const half = projector.size / 2;
+  const percent = Math.floor((100 * (pairEntry.sizeBytes + half)) / pairBytes);
+  const progress = new RegExp(` · ${percent}%$`);
+
+  // The bytes of a file: all of it, a running download or nothing.
+  function seed(chatBytes: number, projectorBytes: number, moving = true) {
+    const files = [
+      {...chat, isDownloaded: chatBytes === chat.size},
+      {...projectorModel, isDownloaded: projectorBytes === projector.size},
+    ];
+    runInAction(() => {
+      modelStore.models = files;
+    });
+    const downloads = [chatBytes, projectorBytes].flatMap((bytes, i) =>
+      files[i].isDownloaded || !moving
+        ? []
+        : [
+            {
+              modelId: files[i].id,
+              model: files[i],
+              progress: (100 * bytes) / files[i].size,
+              bytesDownloaded: bytes,
+              bytesTotal: files[i].size,
+              speedLabel: '',
+              etaLabel: '',
+            },
+          ],
+    );
+    jest
+      .spyOn(modelStore, 'activeDownloads', 'get')
+      .mockReturnValue(joinPairDownloads(downloads, files));
+  }
+
+  const row = (view: ReturnType<typeof render>) =>
+    within(view.getByTestId('local-card-' + chat.id));
+  const loadLabel = 'Load ' + pairEntry.displayName;
+
+  it('shows progress and no start button while only the chat file is done', async () => {
+    seed(chat.size, half);
+    const view = await openLibrary(500_000_000_000);
+
+    expect(row(view).getByText(progress)).toBeTruthy();
+    expect(row(view).queryByLabelText(loadLabel)).toBeNull();
+    expect(isDisabled(view, chat.id)).toBe(true);
+  });
+
+  it('starts the model by itself only after the projector is there', async () => {
+    seed(chat.size, half);
+    const waiting = render(<StartModel />, options);
+    await waitFor(() => expect(waiting.getByText(progress)).toBeTruthy());
+    expect(waiting.queryByText('Start chat')).toBeNull();
+    expect(await activate(modelStore.models[0])).toBe(false);
+    expect(modelStore.selectModel).not.toHaveBeenCalled();
+    waiting.unmount();
+
+    seed(chat.size, projector.size);
+    render(<StartModel />, options);
+    await waitFor(() =>
+      expect(modelStore.selectModel).toHaveBeenCalledWith(
+        expect.objectContaining({id: chat.id}),
+      ),
+    );
+  });
+
+  it('offers the missing projector again when its download failed', async () => {
+    seed(chat.size, 0, false);
+    // Room for the projector, not for the 2 files.
+    const free = requiredStorageBytes(projector.size) + 100_000_000;
+    jest.spyOn(DeviceInfo, 'getFreeDiskStorage').mockResolvedValue(free);
+    const confirm = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await openLibrary(free);
+
+    await waitFor(() => expect(isDisabled(view, chat.id)).toBe(false));
+    fireEvent.press(button(view, chat.id));
+    await act(async () => {
+      await confirm.mock.calls[0][2]
+        ?.find(a => a.text === 'Download')
+        ?.onPress?.();
+    });
+    expect(modelStore.downloadHFModel).toHaveBeenCalledTimes(1);
+
+    fireEvent.press(row(view).getByText(pairEntry.displayName));
+    expect(
+      row(view).getByLabelText('Delete ' + pairEntry.displayName),
+    ).toBeTruthy();
+  });
+
+  it('shows the bytes of the 2 files and a start button when both are done', async () => {
+    seed(chat.size, projector.size);
+    const view = await openLibrary(500_000_000_000);
+
+    expect(
+      row(view).getByText(new RegExp((pairBytes / 1e9).toFixed(1) + ' GB')),
+    ).toBeTruthy();
+    expect(row(view).getByLabelText(loadLabel)).toBeTruthy();
+    expect(row(view).queryByText(/ · \d+%$/)).toBeNull();
+  });
 });
 
 it('keeps a search result from a repository with a projector at 1 file', async () => {
