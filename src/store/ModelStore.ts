@@ -4237,7 +4237,6 @@ class ModelStore {
       if (isCatalogPair(hfModel, modelFile)) {
         // The checked projector comes with the checked chat file.
         runInAction(() => {
-          storeModel.hfModel = newModel.hfModel;
           storeModel.defaultProjectionModel = newModel.defaultProjectionModel;
         });
       }
@@ -4360,8 +4359,10 @@ class ModelStore {
     return modelToReturn;
   };
 
+  /** The repository comes along: its file list tells a pair from a single file. */
   private takeOverFile = (record: Model, picked: Model) => {
     runInAction(() => {
+      record.hfModel = picked.hfModel;
       record.hfModelFile = picked.hfModelFile;
       record.downloadUrl = picked.downloadUrl;
       record.size = picked.size;

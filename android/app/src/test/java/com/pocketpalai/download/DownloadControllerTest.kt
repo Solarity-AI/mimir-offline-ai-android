@@ -187,6 +187,40 @@ class DownloadControllerTest {
         assertFalse(part.exists())
     }
 
+    private fun insertPartOf(sha256: String) = runBlocking {
+        dao.insertDownload(
+            downloadRow("failed", destination, DownloadStatus.FAILED, url = URL, totalBytes = 1_000, etag = E1, expectedSha256 = sha256)
+        )
+        part.writeText("partial")
+    }
+
+    @Test
+    fun startOfTheSameFileAtItsPinnedUrlKeepsThePart() {
+        insertPartOf(H1)
+
+        val id = start(url = "$URL?revision=2", sha256 = H1, pinned = true)
+
+        assertEquals("failed", id)
+        assertEquals("$URL?revision=2", row(id).url)
+        assertEquals(1_000L, row(id).totalBytes)
+        assertNull(row(id).etag)
+        assertEquals(H1, row(id).expectedSha256)
+        assertTrue(row(id).pinned)
+        assertTrue(part.exists())
+        assertEquals(listOf("cancel:failed", "schedule:failed"), scheduler.events)
+    }
+
+    @Test
+    fun startOfAnotherFileAtAnotherUrlDeletesThePart() {
+        insertPartOf(H1)
+
+        val id = start(url = "$URL?revision=2", sha256 = H2, pinned = true)
+
+        assertEquals(0L, row(id).totalBytes)
+        assertEquals(H2, row(id).expectedSha256)
+        assertFalse(part.exists())
+    }
+
     @Test
     fun freshInsertDeletesAStalePart() {
         insert("done", DownloadStatus.COMPLETED)

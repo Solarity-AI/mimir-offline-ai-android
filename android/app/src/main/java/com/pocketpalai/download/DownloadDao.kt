@@ -47,6 +47,10 @@ interface DownloadDao {
     @Query("UPDATE downloads SET url = :url, etag = NULL, totalBytes = 0, downloadedBytes = 0, expectedSha256 = NULL, pinned = 0 WHERE id = :downloadId")
     suspend fun resetResource(downloadId: String, url: String)
 
+    /** Another address of the same file: its bytes and size stay, only the server's old etag goes. */
+    @Query("UPDATE downloads SET url = :url, etag = NULL WHERE id = :downloadId")
+    suspend fun moveResource(downloadId: String, url: String)
+
     @Query("UPDATE downloads SET downloadedBytes = :bytes, totalBytes = :totalBytes, stalledRuns = 0 WHERE id = :downloadId AND status = 'RUNNING'")
     suspend fun writeProgress(downloadId: String, bytes: Long, totalBytes: Long): Int
 
