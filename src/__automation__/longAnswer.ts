@@ -23,6 +23,8 @@ import {
   visibleText,
   unique5,
 } from '../utils/longAnswerProof';
+import {makerSamplers} from '../utils/makerSampling';
+import type {ModelSampler} from '../utils/modelKinds';
 import {stopQuietly} from '../utils/stopQuietly';
 import {DEFAULT_BENCH_BASE_PARAMS} from './benchParams';
 import type {BenchConfig} from './screens/BenchmarkRunnerScreen';
@@ -49,6 +51,8 @@ export type PinnedFile = {
   filename: string;
   size: number;
   sha256: string;
+  /** The commit of the repo that holds the file. The newest one without it. */
+  revision?: string;
 };
 
 /** 1 small file the computer placed for this run. */
@@ -119,7 +123,7 @@ async function stage(files: readonly PinnedFile[], config: ProofConfig) {
 }
 
 async function place(file: PinnedFile, source: string | null) {
-  const {size, sha256, hfModelId, filename} = file;
+  const {size, sha256, hfModelId, filename, revision} = file;
   const destination = `${folder}/${sha256}.gguf`;
   if (source) {
     if (!(await isPinned(source, file))) {
@@ -133,6 +137,7 @@ async function place(file: PinnedFile, source: string | null) {
       urls.modelDownloadFile(
         hfModelId,
         filename.split('/').map(encodeURIComponent).join('/'),
+        revision,
       ),
       {destination, sha256, networkType: 'WIFI', progressInterval: 1000},
     );
@@ -164,6 +169,8 @@ export type Ask = {
   prompt: string;
   /** Sent with the prompt: 1 picture, sound or clip, and the word it holds. */
   media?: {part: MediaPart; expect: string};
+  /** The catalog entry's. A chat uses its maker's values, so the test does. */
+  sampler?: ModelSampler;
   /** Token cap of a model that cannot think, and of one that can. */
   maxTokens: number;
   maxTokensThinking: number;
@@ -179,9 +186,13 @@ const holdsWord = (text: string, word: string) =>
 
 /** 1 fresh chat turn. Returns counts only, never the prompt or the answer. */
 export async function reply(ctx: LlamaContext, ask: Ask) {
-  const {prompt, media, maxTokens, maxTokensThinking, stopAtChars} = ask;
+  const {prompt, media, sampler} = ask;
+  const {maxTokens, maxTokensThinking, stopAtChars} = ask;
   const turn = (tokens?: number) => {
-    const text = localChatParams(prompt, undefined, settings.n_ctx, tokens);
+    const text = {
+      ...localChatParams(prompt, undefined, settings.n_ctx, tokens),
+      ...makerSamplers(sampler),
+    };
     if (!media) {
       return text;
     }
@@ -469,12 +480,14 @@ export async function runLongAnswer(
       return {id: pin.id, files: [pin]};
     },
     async (ctx, save) => {
+      const {sampler} = pinnedEntry(config);
       for (let i = 0; i < 3; i++) {
         if (i) {
           await wait(60000);
         }
         const row = await reply(ctx, {
           prompt: LONG_ANSWER_PROMPTS[i],
+          sampler,
           maxTokens: 2400,
           maxTokensThinking: maxTokens!,
           stopAtChars: 6000,

@@ -208,7 +208,8 @@ run. Use the same options with `--resume` after restoring the connection.
 
 Each pass requires 3 independent answers of at least 5,000 visible characters,
 at least 60% distinct 5-word sequences per answer, matching file identity,
-the expected load settings and no process loss or new exit. The app takes
+the expected load settings and no process loss or new exit. The app asks with
+the sampling values of the model's maker, like a chat with that model. It takes
 60 s between prompts and stops at 6,000 visible characters. Reports contain
 measurements only. A limit records either the 6,000-character cutoff or the
 engine's token ceiling, identified by `tokenLimit`. Either requires at least
@@ -248,6 +249,9 @@ A model passes on a device when:
 - its replies have 0 thinking tokens when the catalog says `none`, and more than 0 when it says `always`;
 
 - the app has 0 new process exits. A low-memory stop is 1 exit, and the record keeps the reason.
+
+The app downloads the pinned version of each file and asks with the sampling
+values of the model's maker, so a device tests what a user of the app gets.
 
 A device below a card's memory mark loads nothing. It writes a `below-band`
 record for every model of that card, and the card has no open seat on it.
