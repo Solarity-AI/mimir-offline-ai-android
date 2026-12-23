@@ -1,0 +1,214 @@
+{
+  "questions": [
+    {
+      "id": "handbook-01",
+      "doc": "handbook.pdf",
+      "question": "How heavy may the bike be in total, with the rider and the load?",
+      "expectedPages": [1],
+      "expectedSnippets": ["230 kg"]
+    },
+    {
+      "id": "handbook-02",
+      "doc": "handbook.pdf",
+      "question": "What is the secret code of a brand-new display?",
+      "expectedPages": [2],
+      "expectedSnippets": ["2580"]
+    },
+    {
+      "id": "handbook-03",
+      "doc": "handbook.pdf",
+      "question": "How much air goes in the back tyre?",
+      "expectedPages": [2],
+      "expectedSnippets": ["4.0 bar"]
+    },
+    {
+      "id": "handbook-04",
+      "doc": "handbook.pdf",
+      "question": "How do I get motor help while pushing the bike on foot?",
+      "expectedPages": [3],
+      "expectedSnippets": ["Walk mode"]
+    },
+    {
+      "id": "handbook-05",
+      "doc": "handbook.pdf",
+      "question": "Which fluid may be used in the brake lines?",
+      "expectedPages": [4],
+      "expectedSnippets": ["mineral oil"]
+    },
+    {
+      "id": "handbook-06",
+      "doc": "handbook.pdf",
+      "question": "How long does it take to fill an empty battery?",
+      "expectedPages": [5],
+      "expectedSnippets": ["four and a half hours"]
+    },
+    {
+      "id": "handbook-07",
+      "doc": "handbook.pdf",
+      "question": "Can I clean the bike with a high-pressure cleaner?",
+      "expectedPages": [6, 7],
+      "expectedSnippets": ["pressure washer"]
+    },
+    {
+      "id": "handbook-08",
+      "doc": "handbook.pdf",
+      "question": "After how many kilometres does the belt have to be replaced?",
+      "expectedPages": [6],
+      "expectedSnippets": ["15,000 km"]
+    },
+    {
+      "id": "handbook-09",
+      "doc": "handbook.pdf",
+      "question": "For how many years is the frame under guarantee?",
+      "expectedPages": [7],
+      "expectedSnippets": ["ten years"]
+    },
+    {
+      "id": "handbook-10",
+      "doc": "handbook.pdf",
+      "question": "What does error E17 mean?",
+      "expectedPages": [8],
+      "expectedSnippets": ["battery is not seated"]
+    },
+    {
+      "id": "manual-01",
+      "doc": "technical-manual.pdf",
+      "question": "How many days of records fit in the logger?",
+      "expectedPages": [1],
+      "expectedSnippets": ["180 days"]
+    },
+    {
+      "id": "manual-02",
+      "doc": "technical-manual.pdf",
+      "question": "How high above the ground should the wind sensor be?",
+      "expectedPages": [2],
+      "expectedSnippets": ["10 metres"]
+    },
+    {
+      "id": "manual-03",
+      "doc": "technical-manual.pdf",
+      "question": "Which direction does the arrow on the sensor head have to point?",
+      "expectedPages": [2],
+      "expectedSnippets": ["true north"]
+    },
+    {
+      "id": "manual-04",
+      "doc": "technical-manual.pdf",
+      "question": "At what voltage does the logger stop recording?",
+      "expectedPages": [3],
+      "expectedSnippets": ["10.8 volts"]
+    },
+    {
+      "id": "manual-05",
+      "doc": "technical-manual.pdf",
+      "question": "What are the default baud rate and parity of the RS-485 port?",
+      "expectedPages": [4],
+      "expectedSnippets": ["19200 baud"]
+    },
+    {
+      "id": "manual-06",
+      "doc": "technical-manual.pdf",
+      "question": "Which command erases every stored record?",
+      "expectedPages": [5],
+      "expectedSnippets": ["WIPE"]
+    },
+    {
+      "id": "manual-07",
+      "doc": "technical-manual.pdf",
+      "question": "What does the reply ERR 7 mean?",
+      "expectedPages": [5],
+      "expectedSnippets": ["busy writing"]
+    },
+    {
+      "id": "manual-08",
+      "doc": "technical-manual.pdf",
+      "question": "How precise is the thermometer?",
+      "expectedPages": [6],
+      "expectedSnippets": ["0.2 degrees"]
+    },
+    {
+      "id": "manual-09",
+      "doc": "technical-manual.pdf",
+      "question": "How often should the humidity sensor be replaced?",
+      "expectedPages": [7],
+      "expectedSnippets": ["every two years"]
+    },
+    {
+      "id": "manual-10",
+      "doc": "technical-manual.pdf",
+      "question": "How far does the radio reach inside a town?",
+      "expectedPages": [8],
+      "expectedSnippets": ["1 to 2 kilometres"]
+    },
+    {
+      "id": "finance-01",
+      "doc": "financial-summary.pdf",
+      "question": "How large was the surplus of the ferry cooperative in year 12?",
+      "expectedPages": [1],
+      "expectedSnippets": ["1.5 million crowns"]
+    },
+    {
+      "id": "finance-02",
+      "doc": "financial-summary.pdf",
+      "question": "In which month did the fewest people take the ferry?",
+      "expectedPages": [2],
+      "expectedSnippets": ["February"]
+    },
+    {
+      "id": "finance-03",
+      "doc": "financial-summary.pdf",
+      "question": "What share of the tickets was sold online?",
+      "expectedPages": [2],
+      "expectedSnippets": ["64 percent"]
+    },
+    {
+      "id": "finance-04",
+      "doc": "financial-summary.pdf",
+      "question": "Why did the Plover stay in dock longer than planned?",
+      "expectedPages": [3],
+      "expectedSnippets": ["rust"]
+    },
+    {
+      "id": "finance-05",
+      "doc": "financial-summary.pdf",
+      "question": "What did the battery system of the Tern cost?",
+      "expectedPages": [4],
+      "expectedSnippets": ["4.8 million"]
+    },
+    {
+      "id": "finance-06",
+      "doc": "financial-summary.pdf",
+      "question": "What interest rate does the loan for the batteries have?",
+      "expectedPages": [5],
+      "expectedSnippets": ["4.6 percent"]
+    },
+    {
+      "id": "finance-07",
+      "doc": "financial-summary.pdf",
+      "question": "How many people work for the cooperative?",
+      "expectedPages": [6],
+      "expectedSnippets": ["58 employees"]
+    },
+    {
+      "id": "finance-08",
+      "doc": "financial-summary.pdf",
+      "question": "What happens to the winter sailings when the county stops paying?",
+      "expectedPages": [7],
+      "expectedSnippets": ["2 million crowns"]
+    },
+    {
+      "id": "finance-09",
+      "doc": "financial-summary.pdf",
+      "question": "How many sailings were cancelled by bad weather?",
+      "expectedPages": [7],
+      "expectedSnippets": ["83 sailings"]
+    },
+    {
+      "id": "finance-10",
+      "doc": "financial-summary.pdf",
+      "question": "What will a single ticket cost next year?",
+      "expectedPages": [8],
+      "expectedSnippets": ["30 crowns"]
+    }
+  ]
+}
