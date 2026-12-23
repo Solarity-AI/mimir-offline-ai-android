@@ -10,15 +10,21 @@
  *   report       --in <dir> [--baseline <file>]        builds the report
  *   crash-log    --app <id> --out <file>              keeps the app's crashes
  *                                                     from a logcat dump on stdin
+ *   catalog-check    --device <serial> --category <c> --class <s>
+ *                                                     1 record per catalog model
+ *   catalog-evidence --from <dir> [--write]            keeps the valid records,
+ *                                                     sets star and testedOn
  *
  * Every command takes `--fixtures <file>` (default:
- * e2e/fixtures/s25-models.json under the working directory).
+ * e2e/fixtures/s25-models.json under the working directory). The 2 catalog
+ * commands take the fixtures folder there (default: e2e/fixtures).
  * Exit codes: 0 ok (report: every gate passed), 1 a gate failed,
  * 2 bad input.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
+import {catalogCheck, catalogEvidence} from './catalog-check.ts';
 import {verifyModels} from './verify-models.ts';
 
 import type {BenchmarkMatrixReport} from '../../e2e/scripts/benchmark-compare.ts';
@@ -60,8 +66,8 @@ function parseFlags(argv: string[]): {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
-      if (a === '--resume') {
-        flags.resume = 'true';
+      if (a === '--resume' || a === '--write') {
+        flags[a.slice(2)] = 'true';
         continue;
       }
       const v = argv[i + 1];
@@ -95,6 +101,10 @@ export function runCli(argv: string[], io: CliIo = defaultIo): number {
     switch (cmd) {
       case 'verify-models':
         return verifyModels(flags, io.out);
+      case 'catalog-check':
+        return catalogCheck(flags, io.out);
+      case 'catalog-evidence':
+        return catalogEvidence(flags, io.out);
       case 'plan': {
         loadFx();
         io.out(renderShellPlan(shellPlan(gates(), backends())) + '\n');
@@ -167,7 +177,7 @@ export function runCli(argv: string[], io: CliIo = defaultIo): number {
       }
       default:
         throw new Error(
-          `unknown command "${cmd ?? ''}"; use verify-models, plan, bench-config, models, model, report or crash-log`,
+          `unknown command "${cmd ?? ''}"; use verify-models, catalog-check, catalog-evidence, plan, bench-config, models, model, report or crash-log`,
         );
     }
   } catch (e) {

@@ -1,6 +1,7 @@
 import {
   applyMemoryChanges,
   BACKEND_SCRATCH_BYTES,
+  cleanMappedWeightBytes,
   MemoryPlanInput,
   memoryBackendFor,
   parseGGUFMetadata,
@@ -540,5 +541,35 @@ describe('memoryBackendFor', () => {
     expect(
       memoryBackendFor(devices ? [...devices] : undefined, layers, os),
     ).toBe(want);
+  });
+});
+
+describe('cleanMappedWeightBytes', () => {
+  const base = {
+    weightsBytes: models['8B'].weightsBytes,
+    metadata: models['8B'].metadata,
+    nGpuLayers: 0,
+    backend: 'cpu' as const,
+    useMmap: true,
+    useMlock: false,
+    repack: false,
+  };
+
+  it('counts every CPU weight of a clean memory-mapped load', () => {
+    expect(cleanMappedWeightBytes(base)).toBe(base.weightsBytes);
+  });
+
+  it.each([
+    ['not mapped', {useMmap: false}],
+    ['repacked into anonymous memory', {repack: true}],
+    ['locked', {useMlock: true}],
+  ])('counts nothing when the weights are %s', (_name, change) => {
+    expect(cleanMappedWeightBytes({...base, ...change})).toBe(0);
+  });
+
+  it('leaves out the layers offloaded to an accelerator', () => {
+    expect(
+      cleanMappedWeightBytes({...base, nGpuLayers: 16, backend: 'gpu'}),
+    ).toBe(base.weightsBytes / 2);
   });
 });

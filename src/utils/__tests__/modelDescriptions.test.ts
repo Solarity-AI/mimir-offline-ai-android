@@ -1,12 +1,14 @@
 import {models} from '../../../e2e/fixtures/verified-candidates.json';
 import en from '../../locales/en.json';
+import {isUncensoredCandidate} from '../modelDescriptions';
 import {
   candidateDetails,
   RECOMMENDED_DEFAULT_MODELS,
   VERIFIED_MODELS,
 } from '../recommendedModels';
 
-const picks = models.filter(m => m.star);
+const listed = models.filter(m => m.star);
+const picks = listed.filter(m => m.category === 'uncensored');
 const defaults = RECOMMENDED_DEFAULT_MODELS;
 const details = (file: (typeof picks)[number]) =>
   candidateDetails(file.sha256, en.models.descriptions)!;
@@ -49,6 +51,21 @@ it('covers 30 pinned files with card sources and named nearest neighbors', () =>
     );
   }
   expect(candidateDetails('unknown', en.models.descriptions)).toBeUndefined();
+});
+
+it('describes every listed censored file from its own model page', () => {
+  for (const file of listed.filter(m => m.category === 'censored')) {
+    const item = details(file);
+    expect(item.cardUrl).toBe('https://huggingface.co/' + file.hfModelId);
+    expect(item.description).toMatch(/^\S.*[.!?]$/);
+  }
+});
+
+it('knows an uncensored catalog file by its hash and no censored one', () => {
+  expect(
+    listed.filter(m => isUncensoredCandidate(m.sha256)).map(m => m.id),
+  ).toEqual(picks.map(m => m.id));
+  expect(isUncensoredCandidate('unknown')).toBe(false);
 });
 
 it('keeps all 33 paragraphs distinct, including the shared default file', () => {

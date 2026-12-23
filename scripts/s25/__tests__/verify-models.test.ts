@@ -1,4 +1,9 @@
+import childProcess from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import {models} from '../../../e2e/fixtures/verified-candidates.json';
+import {dependencies} from '../../../package.json';
 import {
   exitRecords,
   chooseNext,
@@ -11,7 +16,26 @@ import {
 import type {Candidate} from '../verify-models';
 import {runCli} from '../commands';
 
-const pool = models as Candidate[];
+// Runs the fake adb with this Node, so the tests need no shell and no PATH.
+jest.mock('child_process', () => {
+  const real = jest.requireActual('child_process');
+  return {
+    ...real,
+    spawnSync: (cmd: string, args: string[], options: object) =>
+      cmd === 'adb'
+        ? real.spawnSync(process.execPath, [mockAdb.file, ...args], {
+            ...options,
+            env: {...process.env, ...mockAdb.env},
+          })
+        : real.spawnSync(cmd, args, options),
+  };
+});
+const mockAdb = {
+  file: path.join(__dirname, 'fixtures/fake-adb.js'),
+  env: {} as Record<string, string>,
+};
+
+const pool = (models as Candidate[]).filter(m => m.category === 'uncensored');
 const m = pool[0];
 const stats = {peak: [300, 350, 320], killed: false, exits: 0};
 const report = {
@@ -142,6 +166,29 @@ it('validates the requested class before using adb', () => {
   expect(err).toHaveBeenCalledWith(expect.stringContaining('--class'));
 });
 
+it('refuses a censored entry before it starts a test', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-models-'));
+  const props = {
+    'ro.kernel.qemu': '1',
+    '/proc/meminfo': 'MemTotal: 6000000 kB',
+  };
+  const adb = jest
+    .spyOn(childProcess, 'spawnSync')
+    .mockImplementation((_, args) => {
+      const stdout = props[args?.[args.length - 1] ?? ''] ?? '';
+      return {status: 0, stdout, stderr: ''} as any;
+    });
+  const err = jest.fn();
+  const flags = ['--model', 'c-small-01', '--device', 'test', '--out', out];
+  try {
+    expect(runCli(['verify-models', ...flags], {err, out: jest.fn()})).toBe(2);
+    expect(err).toHaveBeenCalledWith('s25: No eligible model\n');
+  } finally {
+    adb.mockRestore();
+    fs.rmSync(out, {recursive: true});
+  }
+});
+
 it('distinguishes an empty Android exit history from an unreadable dump', () => {
   const header =
     'ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)\n';
@@ -160,4 +207,101 @@ it('distinguishes an empty Android exit history from an unreadable dump', () => 
         '\ncom.solarityai.mimir.e2e ApplicationExitInfo #1 timestamp=2026-12-15 10:21:10.000 reason=3',
     ).size,
   ).toBe(1);
+});
+
+describe('on a connected device', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-models-'));
+    jest.spyOn(Atomics, 'wait').mockReturnValue('timed-out');
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(dir, {recursive: true, force: true});
+  });
+
+  function verify(
+    [model, maker, bytes]: readonly [string, string, number],
+    ...args: string[]
+  ) {
+    const out = path.join(dir, 'out');
+    mockAdb.env = {
+      FAKE_ADB_STATE: dir,
+      FAKE_ADB_FIXTURES: path.resolve('e2e/fixtures/s25-models.json'),
+      FAKE_ADB_MODEL: model,
+      FAKE_ADB_MAKER: maker,
+      FAKE_ADB_MEM_KB: String(bytes / 1024),
+    };
+    const err = jest.fn();
+    const code = runCli(
+      [
+        'verify-models',
+        '--device',
+        'fake',
+        '--limit',
+        '1',
+        '--out',
+        out,
+      ].concat(args),
+      {err, out: jest.fn()},
+    );
+    return {
+      code,
+      out,
+      err: err.mock.calls.join(''),
+      files: fs.readdirSync(out),
+      calls: fs.readFileSync(path.join(dir, 'calls.log'), 'utf8'),
+    };
+  }
+  const GiB = 1024 ** 3;
+  const pixel = ['Pixel 10', 'Google', 11 * GiB] as const;
+  const a15 = ['SM-A155F', 'samsung', 5.5 * GiB] as const;
+  const tablet = ['SM-X940', 'samsung', 11 * GiB] as const;
+
+  // The harness accepted the first model code before the 3 test devices.
+  it.each([
+    ['SM-S938U1', 'samsung'],
+    ['SM-S931B', 'samsung'],
+    ['Pixel 10 Pro', 'Google'],
+  ])('refuses %s: exit 2, 0 files, nothing sent to it', (model, maker) => {
+    const run = verify([model, maker, 11 * GiB]);
+    expect(run.code).toBe(2);
+    expect(run.err).toContain('Unsupported test device');
+    expect(run.files).toEqual([]);
+    expect(run.calls).toContain('getprop ro.product.model');
+    expect(run.calls).not.toMatch(/push|mkdir|start-foreground-service/);
+  });
+
+  it.each(['medium', 'large'])(
+    'gives a device below the %s mark 0 models of that card',
+    card => {
+      const run = verify(a15, '--class', card);
+      expect(run.code).toBe(2);
+      expect(run.err).toContain('No eligible model');
+      expect(run.files).toEqual([]);
+      expect(run.calls).not.toMatch(/push|start-foreground-service/);
+    },
+  );
+
+  it.each([
+    [pixel, 'large-01', 'pixel-10', 'phone'],
+    [a15, 'small-01', 'galaxy-a15', 'phone'],
+    [tablet, 'medium-01', 'galaxy-tab-sm-x940', 'tablet'],
+  ] as const)(
+    'records the device and the engine of a full run on %j',
+    (device, id, slug, kind) => {
+      const run = verify(device, '--model', id);
+      expect(run.err).toBe('');
+      expect(run.code).toBe(0);
+      expect(
+        JSON.parse(fs.readFileSync(path.join(run.out, id + '.json'), 'utf8')),
+      ).toMatchObject({
+        id,
+        pass: true,
+        device: {slug, kind, ramBytes: device[2]},
+        engine: dependencies['llama.rn'],
+      });
+    },
+    60000,
+  );
 });

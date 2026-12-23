@@ -53,9 +53,10 @@ const smallModel = createModel({
 });
 
 function openModelCategories(view: ReturnType<typeof render>) {
-  for (const id of ['category-card-uncensored', 'category-card-censored']) {
-    const card = view.getByTestId(id);
-    if (!card.props.accessibilityState?.expanded) fireEvent.press(card);
+  for (const cards of [/^category-card-/, /^size-card-/]) {
+    for (const card of view.getAllByTestId(cards)) {
+      if (!card.props.accessibilityState?.expanded) fireEvent.press(card);
+    }
   }
 }
 
@@ -229,10 +230,11 @@ it('shows local chat models, remaining recommended tiers, search and folder', as
   });
   const view = render(<SimpleModels />, options);
   openModelCategories(view);
+  // The button stays off until the phone's free space is read.
   await waitFor(() =>
     expect(
       view.getByTestId('recommended-download-' + catalogMedium.id),
-    ).toBeTruthy(),
+    ).toBeEnabled(),
   );
   expect(view.queryByText('Hidden server')).toBeNull();
   expect(view.getAllByText(smallItem.entry.displayName)).toHaveLength(1);
@@ -416,24 +418,16 @@ it('shows 33 models once in 2 categories with accurate counts and search results
   expect(modelStore.rescanModelFolder).toHaveBeenCalledWith({
     importForeign: 'models',
   });
-  const sizes = ['Small', 'Medium', 'Large'];
-  const headers = (count: number) =>
-    sizes.map(
-      (tier, i) =>
-        tier +
-        ' · ' +
-        count +
-        (count === 1 ? ' model' : ' models') +
-        ' · for phones with ' +
-        [6, 8, 12][i] +
-        ' GB memory',
-    );
   expect(view.getAllByRole('header').map(h => h.props.children)).toEqual([
     'Models',
     'Uncensored',
-    ...headers(10),
+    'Small',
+    'Medium',
+    'Large',
     'Censored',
-    ...headers(1),
+    'Small',
+    'Medium',
+    'Large',
   ]);
   const search = view.getByLabelText('Search Hugging Face');
   fireEvent.changeText(search, '  LuCioLe  ');

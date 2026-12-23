@@ -4,6 +4,8 @@ name: Nightly release
 # since the last release tag; at most 1 release per Dallas day. This schedule
 # is allowed by that order. Dallas is UTC-6 in winter and UTC-5 in summer, so
 # 2 crons run; scripts/release/nightly.js skips the one that lands on 23:00.
+# GitHub may start a cron hours late; the late run still releases that day.
+# Each release adds 1 to the patch number: v0.1.17, v0.1.18 (#306).
 on:
   schedule:
     - cron: '0 5 * * *'
@@ -55,9 +57,13 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml
+    # Without this line the called job sees no secret at all, not even those of
+    # its own `release` environment, so the signing key is empty (#309).
+    secrets: inherit
     with:
       tag: ${{ needs.decide.outputs.tag }}
-      prerelease: true
+      # A real release marked Latest, so phones see it as the newest (#304).
+      prerelease: false
 
   alert:
     name: Alert on a failed release

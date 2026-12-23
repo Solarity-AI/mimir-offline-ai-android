@@ -29,6 +29,7 @@ import {
   resolveReasoningCapability,
 } from '../../utils/reasoningCapability';
 import {serverStore} from '../../store';
+import {withMakerSampling} from '../../utils/makerSampling';
 import {ModelOrigin, type Model} from '../../utils/types';
 import {
   replyStops,
@@ -143,11 +144,14 @@ export function localChatParams(
   contextSize: number | undefined,
   promptTokens: number | undefined,
 ): ApiCompletionParams {
-  const settings: CompletionParams = {
-    ...defaultCompletionParams,
-    include_thinking_in_context: false,
-    n_predict: -1,
-  };
+  const settings = withMakerSampling(
+    {
+      ...defaultCompletionParams,
+      include_thinking_in_context: false,
+      n_predict: -1,
+    },
+    model,
+  );
   const messages = assembleMessages([], [], [{role: 'user', content: prompt}]);
   const params = toApiCompletionParams({
     ...settings,

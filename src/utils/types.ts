@@ -696,6 +696,8 @@ export interface ModelFile {
     pointerSize: number;
   };
   canFitInStorage?: boolean;
+  /** True for a catalog file: the download must match `lfs.oid`, never a newer hash of the server. */
+  pinned?: boolean;
   /** Logical parts when a GGUF model is split across multiple shards (00001-of-0000N). */
   splitParts?: ModelFile[];
   /** Total shard count declared by the split filename (e.g. 2 for 00001-of-00002). */

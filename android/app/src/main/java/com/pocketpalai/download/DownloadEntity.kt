@@ -21,6 +21,8 @@ data class DownloadEntity(
     val stalledRuns: Int = 0,
     val failureUnreported: Boolean = false,
     val expectedSha256: String? = null,
+    /** [expectedSha256] is the only file to accept; false on rows from before the flag existed. */
+    val pinned: Boolean = false,
 )
 
 enum class DownloadStatus {

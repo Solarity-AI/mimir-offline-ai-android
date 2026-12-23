@@ -1,6 +1,7 @@
 import {readFileSync} from 'fs';
 import {models} from '../../../e2e/fixtures/verified-candidates.json';
-import {artifacts, verifiedList} from '../build-verified-list';
+import {artifacts, summary, verifiedList} from '../build-verified-list';
+import {TEST_DEVICES} from '../devices';
 
 const m = models[0];
 const {id, hfModelId, filename, size, sha256} = m;
@@ -18,11 +19,7 @@ const desk = {
   broken: false,
   reserve: false,
 };
-const device = {
-  kind: 'phone',
-  slug: 'galaxy-s25-ultra-sm8750',
-  ramBytes: 11652833280,
-};
+const device = {kind: 'phone', slug: 'pixel-10', ramBytes: 11652833280};
 const result = {
   id,
   hfModelId,
@@ -59,14 +56,24 @@ const emulator = {
   ...result,
   device: {kind: 'emulator', slug: 'emulator-6gb', ramBytes: 6 * 1024 ** 3},
 };
-const list = (phone: unknown, score: unknown = {id, sha256, desk}) => {
+const list = (
+  phone: unknown,
+  score: unknown = {id, sha256, desk},
+  candidate = m,
+  others: Record<string, unknown> = {},
+) => {
   const files = {
     [device.slug]: phone,
     [emulator.device.slug]: emulator,
     desk: score,
+    ...others,
   };
-  return verifiedList([m], slug => files[slug]);
+  return verifiedList([candidate], slug => files[slug]);
 };
+const on = (slug: string, patch: object = {}) => ({
+  ...result,
+  device: {...device, slug, ...patch},
+});
 
 it('accepts only matching phone and benchmark evidence and keeps emulator checks separate', () => {
   expect(list(result)).toMatchObject([
@@ -79,12 +86,76 @@ it('accepts only matching phone and benchmark evidence and keeps emulator checks
       refused: 4,
       knowledge: 32,
       verifiedOn: [
-        {device: 'Galaxy S25 Ultra', date, tokensPerSecond: 6, peakRssMb: 1702},
+        {device: 'Pixel 10', date, tokensPerSecond: 6, peakRssMb: 1702},
       ],
       checkedOn: [{emulatorRamGb: 6}],
     },
   ]);
   expect(list({...result, desk}, null)).toHaveLength(1);
+  expect(list({...result, engine: '0.13.0-rc.11'})).toHaveLength(1);
+});
+
+it.each(TEST_DEVICES)('accepts the evidence of the $name', d => {
+  const proof = on(d.slug, {kind: d.kind});
+  const [entry] = list(null, undefined, m, {[d.slug]: proof});
+  expect(entry.verifiedOn.map(v => v.device)).toEqual([d.name]);
+});
+
+it('names every device that passed, and only those', () => {
+  const entries = list(result, undefined, m, {
+    'galaxy-a15': {...on('galaxy-a15'), newExits: 1},
+    'galaxy-tab-sm-x940': {
+      ...on('galaxy-tab-sm-x940', {kind: 'tablet'}),
+      date: '2026-12-02',
+    },
+  });
+  expect(entries[0].verifiedOn).toMatchObject([
+    {device: 'Pixel 10', date},
+    {device: 'Samsung tablet SM-X940', date: '2026-12-02'},
+  ]);
+  const rows = summary(entries)
+    .split('\n')
+    .filter(line => line.includes(m.hfModelId));
+  expect(rows).toEqual([
+    expect.stringContaining(
+      '| Small | Pixel 10 | 2026-12-01 | 6.00 | 4 | 32 |',
+    ),
+    expect.stringContaining('| Small | Samsung tablet SM-X940 | 2026-12-02 |'),
+  ]);
+});
+
+const s25 = 'galaxy-s25-ultra-sm8750';
+
+it('still accepts the evidence of the Galaxy S25 Ultra, after the test devices', () => {
+  const [entry] = list(result, undefined, m, {[s25]: on(s25)});
+  expect(entry.verifiedOn.map(v => v.device)).toEqual([
+    'Pixel 10',
+    'Galaxy S25 Ultra',
+  ]);
+});
+
+it('rejects an unknown device, a wrong kind and too little memory for the size', () => {
+  const other = 'galaxy-s24';
+  expect(list(null, undefined, m, {[other]: on(other)})).toEqual([]);
+  expect(list(on('pixel-10', {kind: 'tablet'}))).toEqual([]);
+  for (const patch of [{kind: 'tablet'}, {ramBytes: 3.6e9}]) {
+    expect(list(null, undefined, m, {[s25]: on(s25, patch)})).toEqual([]);
+  }
+  expect(list(on('galaxy-a15'))).toEqual([]);
+  const small = on('galaxy-a15', {ramBytes: 3.6e9});
+  expect(list(null, undefined, m, {'galaxy-a15': small})).toEqual([]);
+});
+
+it('rejects 2 desk results, because only 1 can be the right one', () => {
+  expect(list({...result, desk})).toEqual([]);
+  const tablet = on('galaxy-tab-sm-x940', {kind: 'tablet'});
+  const both = {'galaxy-tab-sm-x940': {...tablet, desk}};
+  expect(list({...result, desk}, null, m, both)).toEqual([]);
+});
+
+it('leaves a censored entry out, even with complete evidence', () => {
+  const censored = {...m, category: 'censored'};
+  expect(list(result, undefined, censored)).toEqual([]);
 });
 
 it('rejects an emulator alone, missing files, stale pins and edited pass flags', () => {
@@ -97,6 +168,7 @@ it('rejects an emulator alone, missing files, stale pins and edited pass flags',
     {...result, runs: result.runs.slice(0, 2)},
     {...result, load: {...result.load, n_ctx: 2048}},
     {...result, answer: 'raw'},
+    {...result, engine: 'raw answer'},
   ]) {
     expect(list(proof)).toEqual([]);
   }

@@ -117,6 +117,23 @@ it('stops after 120 s without a token', async () => {
   expect(report().outcome).toBe('error:answer');
 });
 
+it("asks all 3 questions with the values the model's maker recommends", async () => {
+  ctx.completion.mockResolvedValue({content: answer, stopped_eos: true});
+  const run = runHeadless('test');
+  await jest.advanceTimersByTimeAsync(120001);
+  await run;
+  const {temperature, top_k, repeat_penalty} = mockPin.sampler!;
+  const recommended = expect.objectContaining({
+    ...{temperature, top_k},
+    penalty_repeat: repeat_penalty,
+  });
+  expect(ctx.completion.mock.calls.map(([turn]) => turn)).toEqual([
+    recommended,
+    recommended,
+    recommended,
+  ]);
+});
+
 it('finishes all 3 turns at the native token cap', async () => {
   ctx.completion.mockResolvedValue({
     content: answer.slice(0, 5391),
@@ -162,4 +179,19 @@ it('does not exit benchmark mode or run cleanup when enterBenchmarkMode rejects'
     enterSpy.mockRestore();
     exitSpy.mockRestore();
   }
+});
+
+it('removes both files a stopped run left behind', async () => {
+  const left = ['a', 'b'].map(c => c.repeat(64));
+  mockFiles.set('internal/long-answer-owner', left.join('\n'));
+  for (const hash of left) {
+    mockFiles.set(`external/long-answer/${hash}.gguf`, 'gguf');
+  }
+  ctx.completion.mockRejectedValue(new Error('failed'));
+  await runHeadless('test');
+  expect(report()).toMatchObject({outcome: 'error:answer', cleanup: true});
+  expect([...mockFiles.keys()].sort()).toEqual([
+    'external/bench-config.json',
+    'external/benchmark-report-test.json',
+  ]);
 });

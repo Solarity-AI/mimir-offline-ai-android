@@ -40,6 +40,29 @@ describe('release workflow', () => {
     expect(callers).toEqual(['nightly-release.yml']);
   });
 
+  // #309: a workflow called with `uses:` gets no secrets, not even those of the
+  // environment its own job names, unless the calling job inherits them.
+  it('inherits secrets wherever a called workflow reads them', () => {
+    const calls = workflowFiles().flatMap(name =>
+      read(name)
+        .split(/\n(?= {2}[\w-]+:\n)/)
+        .map(job => ({
+          job,
+          called: /uses: \.\/\.github\/workflows\/(\S+)/.exec(job),
+        }))
+        .filter(({called}) => called)
+        .filter(({called}) => /secrets\.(?!GITHUB_TOKEN)/.test(read(called[1])))
+        .map(({job, called}) => ({
+          name,
+          called: called[1],
+          inherits: /^ {4}secrets: inherit$/m.test(job),
+        })),
+    );
+    expect(calls).toEqual([
+      {name: 'nightly-release.yml', called: 'release.yml', inherits: true},
+    ]);
+  });
+
   it('runs lint, typecheck and unit tests before the key is written', () => {
     const checks = release.indexOf('yarn lint && yarn typecheck && yarn test');
     expect(checks).toBeGreaterThan(-1);
@@ -101,6 +124,26 @@ describe('release workflow', () => {
     expect(step).toMatch(/Linux:x86_64\|Linux:amd64\|Darwin:\*/);
     expect(check).toBeLessThan(release.indexOf('yarn install'));
     expect(check).toBeLessThan(release.indexOf('base64 --decode'));
+  });
+
+  // #304: every release had been a pre-release, so the repo had no Latest
+  // release. A release from main is real and Latest unless asked otherwise.
+  it('publishes a real Latest release by default, a pre-release only when asked', () => {
+    const inputs = release.slice(
+      release.indexOf('\non:'),
+      release.indexOf('\npermissions:'),
+    );
+    const defaults = [
+      ...inputs.matchAll(/prerelease:\n(?:\s+\w+:.*\n)*?\s+default: (\w+)/g),
+    ].map(m => m[1]);
+    expect(defaults).toEqual(['false', 'false']);
+    const nightly = read('nightly-release.yml');
+    expect(nightly).not.toMatch(/prerelease: true/);
+    const publish = release.slice(
+      release.indexOf('- name: Publish the release'),
+    );
+    expect(publish).toMatch(/--latest\b/);
+    expect(publish).toMatch(/--prerelease --latest=false/);
   });
 
   it('is the only workflow that uses the release runner or release secrets', () => {
