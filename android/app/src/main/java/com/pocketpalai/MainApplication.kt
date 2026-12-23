@@ -21,6 +21,7 @@ import com.pocketpal.NavigationBarPackage
 import com.pocketpal.crash.ProcessExitPackage
 import com.pocketpal.download.DownloadPackage
 import com.pocketpal.modelfolder.ModelFolderPackage
+import com.pocketpal.rag.DocumentTextPackage
 import com.pocketpal.rag.VectorIndexPackage
 import com.pocketpal.speech.SpeechPlaybackPackage
 
@@ -37,6 +38,7 @@ class MainApplication : Application(), ReactApplication {
               add(CapabilityBrokerPackage())
               add(DownloadPackage())
               add(ModelFolderPackage())
+              add(DocumentTextPackage())
               add(NavigationBarPackage())
               add(SpeechPlaybackPackage())
               add(ProcessExitPackage())

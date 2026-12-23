@@ -1829,6 +1829,16 @@
     "galleryErrorTitle": "Gallery Error",
     "galleryErrorMessage": "Failed to select images"
   },
+  "documentText": {
+    "noText": "No text found; OCR comes later",
+    "empty": "This file has no text.",
+    "missing": "This file is no longer there. Pick it again.",
+    "unsupported": "This kind of file can't be read. Pick a PDF, DOCX, Markdown or plain text file.",
+    "damaged": "This file is damaged and can't be read. Try another copy.",
+    "protected": "This file is locked. Save a copy without a password, then pick that copy.",
+    "tooLarge": "This file is too large to read on the phone. Split it into smaller files.",
+    "tooComplex": "This file takes too much time or memory to read on this phone. Try a simpler copy."
+  },
   "simulator": {
     "cameraNotAvailable": "Camera not available in simulator. Please use a physical device."
   },
