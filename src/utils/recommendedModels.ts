@@ -15,7 +15,12 @@ import type {
   TestedOn,
   ThinkingMode,
 } from './modelKinds';
-import {canFitInStorage, MAX_FILE_BYTES} from './modelStorage';
+import {
+  canFitInStorage,
+  MAX_FILE_BYTES,
+  RAM_12GB_THRESHOLD_BYTES,
+  sizeClassForDevice,
+} from './modelStorage';
 import {VERIFIED_MODELS} from './verifiedModels';
 import type {HuggingFaceModel, ModelFile} from './types';
 
@@ -23,15 +28,14 @@ export {
   canFitInStorage,
   requiredStorageBytes,
   MAX_FILE_BYTES,
+  RAM_12GB_THRESHOLD_BYTES,
+  RAM_8GB_THRESHOLD_BYTES,
+  RAM_6GB_THRESHOLD_BYTES,
+  RAM_4GB_THRESHOLD_BYTES,
+  sizeClassForDevice,
 } from './modelStorage';
 export {VERIFIED_MODELS} from './verifiedModels';
 export {candidateDetails} from './modelDescriptions';
-
-/** 12 GB class phones report ~11.4–12.0 GB usable physical RAM (e.g. 11.65 GB on Galaxy S25 Ultra). */
-export const RAM_12GB_THRESHOLD_BYTES = 10 * 1e9;
-export const RAM_8GB_THRESHOLD_BYTES = 7e9;
-export const RAM_6GB_THRESHOLD_BYTES = 5e9;
-export const RAM_4GB_THRESHOLD_BYTES = 3e9;
 
 export type RecommendedModelTier = 'small' | 'medium' | 'large';
 
@@ -165,21 +169,6 @@ export const is12GbClassDevice = (totalMemoryBytes?: number): boolean =>
   typeof totalMemoryBytes === 'number' &&
   Number.isFinite(totalMemoryBytes) &&
   totalMemoryBytes >= RAM_12GB_THRESHOLD_BYTES;
-
-export function sizeClassForDevice(
-  bytes?: number,
-): keyof typeof MAX_FILE_BYTES | null {
-  if (
-    typeof bytes !== 'number' ||
-    !Number.isFinite(bytes) ||
-    bytes < RAM_4GB_THRESHOLD_BYTES
-  ) {
-    return null;
-  }
-  if (bytes < RAM_6GB_THRESHOLD_BYTES) return 'small-light';
-  if (bytes < RAM_8GB_THRESHOLD_BYTES) return 'small';
-  return bytes < RAM_12GB_THRESHOLD_BYTES ? 'medium' : 'large';
-}
 
 export function isTooLargeForDevice(
   entry: VerifiedModelEntry,

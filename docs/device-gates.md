@@ -159,9 +159,24 @@ staged model it marks in its private storage. An unrelated file stops the run.
 node scripts/s25/cli.ts verify-models --class small --device "$ANDROID_SERIAL" --resume
 ```
 
-Use `small`, `medium`, `large` or `all`. A 6 GiB emulator checks Small and an
-8 GiB emulator checks Small and Medium. Only the supported physical phone
-produces phone evidence. Optional flags include `--model small-01`, `--limit 1`
+Use `small`, `medium`, `large` or `all`. The command accepts 3 test devices:
+
+| Test device | Model code | Name in a result |
+| --- | --- | --- |
+| Pixel 10 | `Pixel 10` | `pixel-10` |
+| Galaxy A15 | `SM-A155…` or `SM-A156…` | `galaxy-a15` |
+| Samsung tablet | `SM-X940…` | `galaxy-tab-sm-x940` |
+
+Every other physical device ends with exit 2 and no result file, so a personal
+phone is never used. A 6 GiB and an 8 GiB emulator also run, but they produce
+no device evidence.
+
+A device below a card's memory mark skips that card. The marks are the app's
+own: 5 GB of reported memory for Small, 7 GB for Medium and 10 GB for Large.
+So a 6 GiB emulator checks Small and an 8 GiB emulator checks Small and Medium.
+
+Each result names the device, the app build and `engine`, the llama.rn version
+of that build. Optional flags include `--model small-01`, `--limit 1`
 for exclusive device scheduling, `--out` for a separate results directory and
 `--cache` for a local directory of files named by their SHA-256 plus `.gguf`.
 

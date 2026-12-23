@@ -8,6 +8,7 @@ import {
   PROMPT_IDS,
   passes,
 } from '../../src/utils/longAnswerProof.ts';
+import {identify, runsCard} from './devices.ts';
 
 const pkg = 'com.solarityai.mimir.e2e';
 const folder = '/sdcard/Android/data/' + pkg + '/files';
@@ -28,7 +29,6 @@ export type Candidate = {
   star: boolean;
 };
 
-type Device = {kind: 'phone' | 'emulator'; slug: string; ramBytes: number};
 type Status = Record<string, boolean>;
 type Measure = {peak: number[]; killed: boolean; exits: number};
 const pause = (ms: number) =>
@@ -173,26 +173,6 @@ export function ready(battery: string, disk: string, bytes: number) {
     temp < 420 &&
     free >= bytes + Math.ceil(bytes / 20) + 500 * 1024 ** 2
   );
-}
-
-function identify(prop: (name: string) => string, mem: string): Device {
-  const ramBytes = Number(mem.match(/MemTotal:\s*(\d+)/)?.[1]) * 1024;
-  if (!positive(ramBytes)) {
-    throw new Error('Missing device memory');
-  }
-  if (prop('ro.kernel.qemu') === '1' || prop('ro.boot.qemu') === '1') {
-    const gb = Math.ceil(ramBytes / 1024 ** 3);
-    if (gb === 6 || gb === 8) {
-      return {kind: 'emulator', slug: 'emulator-' + gb + 'gb', ramBytes};
-    }
-  } else if (
-    /^SM-S938[A-Z0-9]+$/.test(prop('ro.product.model')) &&
-    prop('ro.product.manufacturer').toLowerCase() === 'samsung' &&
-    ramBytes >= 10e9
-  ) {
-    return {kind: 'phone', slug: 'galaxy-s25-ultra-sm8750', ramBytes};
-  }
-  throw new Error('Unsupported test device or memory cap');
 }
 
 function atomic(file: string, data: unknown) {
@@ -367,6 +347,8 @@ export function verifyModels(
   const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
     encoding: 'utf8',
   }).trim();
+  const engine: string = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+    .dependencies['llama.rn'];
   const models: Candidate[] = JSON.parse(
     fs.readFileSync('e2e/fixtures/verified-candidates.json', 'utf8'),
   ).models;
@@ -398,9 +380,7 @@ export function verifyModels(
     m =>
       (!flags.model || m.id === flags.model) &&
       (tier === 'all' || tier === m.sizeClass) &&
-      (device.kind === 'phone' ||
-        m.sizeClass === 'small' ||
-        (m.sizeClass === 'medium' && device.slug === 'emulator-8gb')),
+      runsCard(device.ramBytes, m.sizeClass),
   );
   if (!pool.some(m => !m.excluded)) {
     throw new Error('No eligible model');
@@ -462,7 +442,8 @@ export function verifyModels(
       const date = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'America/Chicago',
       }).format(new Date());
-      return {...proof, device, app: {version, commit, flavor: 'e2e'}, date};
+      const app = {version, commit, flavor: 'e2e'};
+      return {...proof, device, app, engine, date};
     }, reconnect);
     atomic(path.join(root, item.id + '.json'), result);
     done[item.id] = result.pass;

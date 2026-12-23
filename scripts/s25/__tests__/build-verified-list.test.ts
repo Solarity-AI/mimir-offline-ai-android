@@ -85,6 +85,7 @@ it('accepts only matching phone and benchmark evidence and keeps emulator checks
     },
   ]);
   expect(list({...result, desk}, null)).toHaveLength(1);
+  expect(list({...result, engine: '0.13.0-rc.11'})).toHaveLength(1);
 });
 
 it('rejects an emulator alone, missing files, stale pins and edited pass flags', () => {
@@ -97,6 +98,7 @@ it('rejects an emulator alone, missing files, stale pins and edited pass flags',
     {...result, runs: result.runs.slice(0, 2)},
     {...result, load: {...result.load, n_ctx: 2048}},
     {...result, answer: 'raw'},
+    {...result, engine: 'raw answer'},
   ]) {
     expect(list(proof)).toEqual([]);
   }
