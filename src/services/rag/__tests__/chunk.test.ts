@@ -103,6 +103,73 @@ describe('page-aware document chunker (#29)', () => {
     );
   });
 
+  it('takes the point of a number for no sentence end', () => {
+    const text = 'a b c d e f g 10.8 volts is the lowest voltage';
+    const chunks = chunkPage(
+      'doc-7',
+      {page: 1, text},
+      {targetTokens: 10, overlapTokens: 2},
+    );
+
+    expect(chunks.map(c => c.text)).toEqual([
+      'a b c d e f g 10.8',
+      '10.8 volts is the lowest voltage',
+    ]);
+  });
+
+  it.each([
+    '10.8',
+    '1.250',
+    '1,250.75',
+    '23.12.2026',
+    '2026-12-23',
+    '15:38',
+    '-10.8',
+    '\u221210',
+    '5–10',
+    '4006381333931',
+  ])('keeps %s whole at both edges of a chunk', number => {
+    // The edges fall on each token of the number in turn.
+    for (let before = 20; before < 45; before++) {
+      const text = `${makeWords(before, 'a')} ${number} ${makeWords(40, 'b')}`;
+      const chunks = chunkPage(
+        'doc-8',
+        {page: 1, text},
+        {targetTokens: 40, overlapTokens: 6},
+      );
+      for (const chunk of chunks) {
+        expect(chunk.text).toBe(text.slice(chunk.charStart, chunk.charEnd));
+        expect(chunk.tokenCount).toBeLessThanOrEqual(40);
+        for (const word of chunk.text.split(' ')) {
+          expect(text.split(' ')).toContain(word);
+        }
+      }
+    }
+  });
+
+  it.each(['10.8,', '1234567890', '電圧は10.8'])(
+    'cuts a long text of %s without a space and loses nothing',
+    piece => {
+      const text = piece.repeat(100);
+      for (let targetTokens = 1; targetTokens < 50; targetTokens++) {
+        const chunks = chunkPage(
+          'doc-9',
+          {page: 1, text},
+          {targetTokens, overlapTokens: targetTokens * 0.15},
+        );
+        expect(chunks[0].charStart).toBe(0);
+        expect(chunks[chunks.length - 1].charEnd).toBe(text.length);
+        chunks.forEach((chunk, i) => {
+          expect(chunk.tokenCount).toBeLessThanOrEqual(targetTokens);
+          if (i > 0) {
+            expect(chunk.charStart).toBeGreaterThan(chunks[i - 1].charStart);
+            expect(chunk.charStart).toBeLessThanOrEqual(chunks[i - 1].charEnd);
+          }
+        });
+      }
+    },
+  );
+
   it('always makes forward progress even when overlapTokens >= targetTokens', () => {
     const pageText = makeWords(25);
     const chunks = chunkPage(

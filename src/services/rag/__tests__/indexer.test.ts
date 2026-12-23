@@ -42,6 +42,7 @@ function makeEngine() {
     memory: 'fits',
     busy: false,
     embedded: [] as string[],
+    tokensOf: (text: string) => text.split(/\s+/).filter(Boolean),
     /** Called with each text before its vector is made. */
     onEmbed: async (_text: string) => {},
     loads: 0,
@@ -64,8 +65,7 @@ function makeEngine() {
     initContext: async () => {
       engine.loads += 1;
       return {
-        tokenize: text =>
-          alone(() => ({tokens: text.split(/\s+/).filter(Boolean)}) as any),
+        tokenize: text => alone(() => ({tokens: engine.tokensOf(text)}) as any),
         embedding: text =>
           alone(async () => {
             engine.embedded.push(text);
@@ -260,6 +260,26 @@ describe('DocumentIndexer', () => {
     // 53 places: 2 for the start and the end, and the engine wants 1 more.
     for (const text of engine.embedded) {
       expect(text.split(' ').length).toBeLessThanOrEqual(50);
+    }
+  });
+
+  it('cuts a page of numbers without a space until each part fits', async () => {
+    engine.tokensOf = text => [...text];
+    const page = '10.8,'.repeat(200);
+    const document = await importReady('numbers.pdf', [page], {
+      ...E5,
+      nCtx: 53,
+    });
+
+    const chunks = await chunksOf(document.id);
+    expect(chunks[0].charStart).toBe(0);
+    chunks.slice(1).forEach(({charStart}, i) => {
+      expect(charStart).toBeLessThanOrEqual(chunks[i].charEnd);
+    });
+    expect(chunks[chunks.length - 1].charEnd).toBe(page.length);
+    // 53 places: 3 are taken, see above.
+    for (const text of engine.embedded) {
+      expect(text.length).toBeLessThanOrEqual(50);
     }
   });
 

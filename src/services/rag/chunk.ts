@@ -72,10 +72,49 @@ export function estimateTokenCount(text: string): number {
   return tokenizeWithSpans(text).length;
 }
 
+// 1 sign can stand between 2 digits: 10.8, 23.12.2026, 15:38. A minus before the
+// 1st digit belongs to the number too.
+const NUMBER_BEFORE = /(?:\p{N}[.,:/]?|[\u2212–-])$/u;
+const NUMBER_AFTER = /^[.,:/\u2212–-]?\p{N}/u;
+
+/** Whether a cut before token `i` falls inside a number like 10.8 or 23.12.2026. */
+function isInNumber(text: string, spans: TokenSpan[], i: number): boolean {
+  const {start} = spans[i];
+  return (
+    NUMBER_BEFORE.test(text.slice(Math.max(0, start - 3), start)) &&
+    NUMBER_AFTER.test(text.slice(start, start + 3))
+  );
+}
+
+/**
+ * The token closest to `idx` with no number cut before it: back to `minIdx`
+ * first, then on to `maxIdx`. `idx` when all of them are inside a number.
+ */
+function keepNumberWhole(
+  text: string,
+  spans: TokenSpan[],
+  idx: number,
+  minIdx: number,
+  maxIdx: number,
+): number {
+  for (let i = idx; i >= minIdx; i--) {
+    if (!isInNumber(text, spans, i)) {
+      return i;
+    }
+  }
+  for (let i = idx + 1; i <= maxIdx; i++) {
+    if (!isInNumber(text, spans, i)) {
+      return i;
+    }
+  }
+  return idx;
+}
+
 /**
  * Finds a natural boundary (blank line or sentence end) near `idealEndIdx`
  * within the final 20% of the chunk window so chunks break cleanly when
- * possible without exceeding `idealEndIdx`.
+ * possible without exceeding `idealEndIdx`. Never cuts a number that fits
+ * into these 20%.
  */
 function pickChunkEndToken(
   text: string,
@@ -97,11 +136,20 @@ function pickChunkEndToken(
   }
   for (let i = idealEndIdx - 1; i >= minCandidate; i--) {
     const tokenText = text.slice(spans[i].start, spans[i].end);
-    if (tokenText === '.' || tokenText === '!' || tokenText === '?') {
+    if (
+      (tokenText === '.' || tokenText === '!' || tokenText === '?') &&
+      !isInNumber(text, spans, i + 1)
+    ) {
       return i + 1;
     }
   }
-  return idealEndIdx;
+  return keepNumberWhole(
+    text,
+    spans,
+    idealEndIdx,
+    minCandidate + 1,
+    idealEndIdx,
+  );
 }
 
 /**
@@ -159,7 +207,13 @@ export function chunkPage(
     }
 
     const nextStart = Math.max(startIdx + 1, endIdx - overlapTokens);
-    startIdx = nextStart;
+    startIdx = keepNumberWhole(
+      page.text,
+      spans,
+      nextStart,
+      Math.max(startIdx + 1, nextStart - overlapTokens),
+      endIdx,
+    );
   }
 
   return chunks;
