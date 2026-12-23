@@ -130,7 +130,7 @@ describe('multimodalHelpers', () => {
 
     it('knows every projector file of the catalog', () => {
       const projectors = (
-        verified.models as {projector?: {hfFilename: string}}[]
+        verified.models as {projector?: {hfFilename: string} | null}[]
       ).flatMap(({projector}) => projector?.hfFilename ?? []);
       expect(projectors.filter(name => !isProjectionModel(name))).toEqual([]);
     });
