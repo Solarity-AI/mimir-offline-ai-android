@@ -9,6 +9,7 @@ import {
   palStore,
 } from '../../store';
 import {styles} from './styles';
+import {makerValuesInUse} from '../../utils/makerSampling';
 import {
   COMPLETION_PARAMS_METADATA,
   validateCompletionSettings,
@@ -356,6 +357,7 @@ const ChatGenerationSettingsSheetImpl = ({
               ? undefined
               : modelStore.activeSamplerDefaults
           }
+          makerValues={makerValuesInUse(settings, modelStore.activeModel)}
         />
       </Sheet.ScrollView>
       <Sheet.Actions>

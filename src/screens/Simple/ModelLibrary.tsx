@@ -45,6 +45,7 @@ import {
 import {Folder, Page, Progress, styles} from './Layout';
 import {ModelSearch} from './ModelSearch';
 import {matchesKinds, orderedSections, readKinds} from './modelSections';
+import {catalogEntryOf, catalogMatch} from '../../utils/catalogMatch';
 import {
   LIBRARY_CATALOG,
   sizeTier,
@@ -85,21 +86,6 @@ const ram = {small: 6, medium: 8, large: 12};
 const verified = (entry?: Entry) =>
   entry && 'verifiedOn' in entry && entry.verifiedOn.length ? entry : undefined;
 
-function catalogMatch(
-  filename: string,
-  size: number,
-  hash?: string,
-  repo?: string,
-) {
-  return LIBRARY_CATALOG.find(entry =>
-    hash
-      ? hash === entry.sha256
-      : filename === entry.hfFilename &&
-        size === entry.sizeBytes &&
-        (!repo || repo === entry.hfRepo),
-  );
-}
-
 function localRow(
   model: Model,
   descriptions: Parameters<typeof candidateDetails>[1],
@@ -107,12 +93,7 @@ function localRow(
 ): Row {
   const loaded = modelStore.activeModelId === model.id && !!modelStore.engine;
   const digest = model.hash || model.hfModelFile?.lfs?.oid;
-  const entry = catalogMatch(
-    model.filename,
-    model.size,
-    digest,
-    model.hfModel?.id,
-  );
+  const entry = catalogEntryOf(model);
   const pinned = digest ? candidateDetails(digest, descriptions) : undefined;
   const fit = fitFor(model, memory);
   return {

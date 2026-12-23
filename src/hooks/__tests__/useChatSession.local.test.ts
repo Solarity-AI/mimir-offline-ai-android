@@ -1,6 +1,7 @@
 import {LlamaContext} from 'llama.rn';
 import {renderHook, act} from '@testing-library/react-native';
 
+import {models} from '../../../e2e/fixtures/verified-candidates.json';
 import {textMessage} from '../../../jest/fixtures';
 import {sessionFixtures} from '../../../jest/fixtures/chatSessions';
 import {
@@ -11,6 +12,7 @@ import {LocalCompletionEngine} from '../../api/completionEngines';
 import {chatSessionStore, modelStore, palStore, ttsStore} from '../../store';
 import {defaultCompletionParams} from '../../utils/completionSettingsVersions';
 import {assistant, user} from '../../utils/chat';
+import {LIBRARY_CATALOG} from '../../utils/libraryCatalog';
 import {ModelOrigin} from '../../utils/types';
 import {useChatSession} from '../useChatSession';
 
@@ -124,6 +126,60 @@ it('uses the embedded template and ignores hidden settings, tools and voice in a
   expect(params.stop).toEqual(['<end>']);
   expect(JSON.stringify(params.messages)).not.toContain('hidden prompt');
   expect(ttsStore.onAssistantMessageComplete).not.toHaveBeenCalled();
+});
+
+// Loads the listed file of the catalog file with this id.
+const loadCatalogModel = (id: string) => {
+  const {sha256} = models.find(m => m.id === id)!;
+  const entry = LIBRARY_CATALOG.find(m => m.sha256 === sha256)!;
+  modelStore.models = [
+    {
+      ...modelsList[0],
+      id: entry.id,
+      origin: ModelOrigin.HF,
+      filename: entry.hfFilename,
+      size: entry.sizeBytes,
+      hash: sha256,
+    },
+  ] as any;
+  modelStore.activeModelId = entry.id;
+};
+
+it("answers with the values of the loaded model's maker, also after a switch in the same chat", async () => {
+  (context.completion as jest.Mock).mockResolvedValue({
+    text: 'Hi',
+    content: 'Hi',
+  });
+  const sent = async () => {
+    await send();
+    const [params] = (context.completion as jest.Mock).mock.calls.slice(-1)[0];
+    const {temperature, top_k, top_p, min_p} = params;
+    const {penalty_repeat, penalty_present} = params;
+    return {temperature, top_k, top_p, min_p, penalty_repeat, penalty_present};
+  };
+
+  loadCatalogModel('small-01');
+  expect(await sent()).toEqual({
+    temperature: 0.1,
+    top_k: 50,
+    top_p: defaultCompletionParams.top_p,
+    min_p: defaultCompletionParams.min_p,
+    penalty_repeat: 1.1,
+    penalty_present: defaultCompletionParams.penalty_present,
+  });
+
+  loadCatalogModel('small-02');
+  expect(await sent()).toEqual({
+    temperature: 1,
+    top_k: 20,
+    top_p: 0.95,
+    min_p: 0,
+    penalty_repeat: 1,
+    penalty_present: 1.5,
+  });
+  expect(chatSessionStore.sessions[0].completionSettings.temperature).toBe(
+    defaultCompletionParams.temperature,
+  );
 });
 
 it('never sends a local-only chat through a restored remote engine', async () => {
