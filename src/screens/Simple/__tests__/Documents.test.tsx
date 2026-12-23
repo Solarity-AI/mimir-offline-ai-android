@@ -198,6 +198,7 @@ describe('search model', () => {
     });
     const view = await openPage();
     expect(view.getByText('Downloading search model · 42%')).toBeTruthy();
+    expect(view.getByText(/^Without a connection it waits/)).toBeTruthy();
     tap(view, 'search-model-cancel');
     expect(store.cancelDownload).toHaveBeenCalledTimes(1);
   });
@@ -321,6 +322,24 @@ describe('adding documents', () => {
     tap(view, 'failed-imports-dismiss');
     expect(store.clearFailedImports).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['ENOENT', "ENOENT: No such file, open 'content://1'", /cloud drive/],
+    ['RNFS', 'Software caused connection abort', /cloud drive/],
+    ['RNFS', 'write failed: ENOSPC (No space left)', /free storage/],
+  ])(
+    'says what to do after the error %s, %s',
+    async (code, message, advice) => {
+      runInAction(() => {
+        store.failedImports = [
+          {name: 'Plan.pdf', error: Object.assign(new Error(message), {code})},
+        ];
+      });
+      const view = await openPage();
+      tap(view, 'failed-imports');
+      expect(view.getByText(advice)).toBeTruthy();
+    },
+  );
 });
 
 describe('a document', () => {
@@ -496,6 +515,20 @@ describe('a long list', () => {
     expect(view.queryByTestId('documents-search-clear')).toBeNull();
   });
 
+  it.each([
+    ['istanbul', 'İSTANBUL teklif.pdf'],
+    ['İstanbul', 'istanbul.pdf'],
+    ['ışık', 'IŞIK.pdf'],
+    ['resume', 'Résumé.pdf'],
+  ])('finds with %s the file %s', async (find, filename) => {
+    runInAction(() => {
+      store.documents = [...docs(5), doc('6', {filename})];
+    });
+    const view = await openPage();
+    fireEvent.changeText(view.getByTestId('documents-search'), find);
+    expect(rows(view)).toEqual(['6']);
+  });
+
   it('starts from the address, and offers the way back without a match', async () => {
     runInAction(() => {
       store.documents = docs(6);
@@ -547,6 +580,7 @@ describe('a long list', () => {
     expect(view.getByText('Delete (4)')).toBeTruthy();
     tap(view, 'documents-delete');
     expect(alert.mock.calls[0][0]).toBe('Delete 4 documents?');
+    expect(alert.mock.calls[0][1]).toMatch(/^Mimir deletes its copies/);
     await confirm();
     expect(store.deleteDocuments).toHaveBeenCalledWith(['12', '11', '10', '1']);
     expect(view.getByTestId('documents-choose')).toBeTruthy();

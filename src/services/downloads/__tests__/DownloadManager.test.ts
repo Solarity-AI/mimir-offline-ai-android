@@ -506,6 +506,30 @@ describe('DownloadManager', () => {
     expect(downloadManager.isDownloading('model1')).toBe(false);
   });
 
+  it('keeps a file that was complete before the cancel arrived', async () => {
+    NativeModules.DownloadModule.startDownload.mockResolvedValue({
+      downloadId: 'download123',
+    });
+    const onComplete = jest.fn();
+    downloadManager.setCallbacks({onComplete});
+    await downloadManager.startDownload(basicModel, '/path/to/model.bin');
+    NativeModules.DownloadModule.cancelDownload.mockImplementationOnce(
+      async () => {
+        const [, complete] = mockEventEmitter.addListener.mock.calls.find(
+          ([name]: [string]) => name === 'onDownloadComplete',
+        );
+        complete({downloadId: 'download123', filePath: '/path/to/model.bin'});
+      },
+    );
+    (RNFS.exists as jest.Mock).mockResolvedValue(true);
+
+    await downloadManager.cancelDownload('model-1');
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(RNFS.unlink).not.toHaveBeenCalled();
+    expect(downloadManager.isDownloading('model-1')).toBe(false);
+  });
+
   it('syncs with active downloads', async () => {
     NativeModules.DownloadModule.getActiveDownloads.mockResolvedValue([
       {

@@ -23,6 +23,7 @@ import {
   NEW_SESSION_TITLE,
   type SessionMetaData,
 } from '../../store';
+import {foldText} from '../../utils/foldText';
 import {ROUTES} from '../../utils/navigationConstants';
 
 import {IconAction, MimirMark} from './Controls';
@@ -43,11 +44,9 @@ export const SimpleHistory = observer(
     const updatedAt = DeviceInfo.getLastUpdateTimeSync();
     const [renaming, setRenaming] = useState<SessionMetaData | null>(null);
     const opening = useRef(false);
-    const normalized = query.trim().toLocaleLowerCase();
+    const normalized = foldText(query.trim());
     const sessions = chatSessionStore.sessions
-      .filter(session =>
-        titleOf(session).toLocaleLowerCase().includes(normalized),
-      )
+      .filter(session => foldText(titleOf(session)).includes(normalized))
       .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 
     const navigate = (route: string) => {

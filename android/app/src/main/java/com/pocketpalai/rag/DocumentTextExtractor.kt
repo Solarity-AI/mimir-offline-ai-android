@@ -2,7 +2,9 @@ package com.pocketpal.rag
 
 import android.os.CancellationSignal
 import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.contentstream.operator.OperatorName
 import com.tom_roush.pdfbox.cos.COSBase
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.io.IOUtils
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.io.RandomAccessBufferedFileInputStream
@@ -33,6 +35,7 @@ enum class DocumentTextError(val code: String) {
     UNSAFE_ARCHIVE("E_DOCUMENT_UNSAFE_ARCHIVE"),
     TOO_SLOW("E_DOCUMENT_TOO_SLOW"),
     NO_MEMORY("E_DOCUMENT_NO_MEMORY"),
+    OCR_FAILED("E_DOCUMENT_OCR_FAILED"),
     STOPPED("E_DOCUMENT_STOPPED"),
 }
 
@@ -67,7 +70,8 @@ object DocumentTextExtractor {
 
     /**
      * The text of each page; a page without text is an empty string, so the numbers stay right.
-     * With [ocr] the picture of such a PDF page is read before. [signal] stops everything.
+     * With [ocr] the picture of such a PDF page is read before, also of a scan with a typed stamp.
+     * [signal] stops everything.
      */
     fun extractPages(
         file: File,
@@ -87,8 +91,8 @@ object DocumentTextExtractor {
         return try {
             val guard = Guard(limits, signal)
             if (mimeType == MIME_PDF) {
-                val pages = readPdf(file, limits, guard, tempDir)
-                ocr?.fill(file, pages, limits, signal) ?: pages
+                val (pages, scans) = readPdf(file, limits, guard, tempDir)
+                ocr?.fill(file, pages, limits, signal, scans) ?: pages
             } else {
                 readDocx(file, limits, guard)
             }
@@ -110,7 +114,8 @@ object DocumentTextExtractor {
         }
     }
 
-    private fun readPdf(file: File, limits: Limits, guard: Guard, tempDir: File?): List<String> {
+    /** The text of each page, and which pages are a scan. */
+    private fun readPdf(file: File, limits: Limits, guard: Guard, tempDir: File?): Pair<List<String>, Set<Int>> {
         val memory = MemoryUsageSetting
             .setupMixed(PDF_BYTES_IN_MEMORY, file.length() + limits.maxUnpackedPdfBytes)
             .setTempDir(tempDir)
@@ -123,7 +128,8 @@ object DocumentTextExtractor {
             parser.parse()
             document = parser.pdDocument
             if (document.numberOfPages > limits.maxPages) throw tooManyPages(limits)
-            return PdfPages(limits, guard).read(document)
+            val reader = PdfPages(limits, guard)
+            return reader.read(document) to reader.scans
         } finally {
             IOUtils.closeQuietly(document)
             IOUtils.closeQuietly(scratch)
@@ -310,6 +316,9 @@ private class GuardedSource(private val source: RandomAccessRead, private val gu
 private class PdfPages(private val limits: DocumentTextExtractor.Limits, private val guard: Guard) :
     PDFTextStripper() {
     private val pages = ArrayList<String>()
+
+    /** The pages where 1 picture covers most of the page. */
+    val scans = HashSet<Int>()
     private val text = StringWriter()
     private var charsOnPage = 0
     private var total = 0
@@ -348,7 +357,23 @@ private class PdfPages(private val limits: DocumentTextExtractor.Limits, private
 
     override fun processOperator(operator: Operator, operands: MutableList<COSBase>) {
         guard.tick(GLYPH_WORK)
+        if (drawsPicture(operator, operands) && coversPage()) scans.add(pages.size)
         super.processOperator(operator, operands)
+    }
+
+    private fun drawsPicture(operator: Operator, operands: List<COSBase>): Boolean = when (operator.name) {
+        OperatorName.DRAW_OBJECT -> (operands.firstOrNull() as? COSName)?.let { resources.isImageXObject(it) } == true
+        OperatorName.BEGIN_INLINE_IMAGE -> true
+        else -> false
+    }
+
+    /** A picture is drawn in the square from 0 to 1, and the matrix puts this square on the page. */
+    private fun coversPage(): Boolean {
+        val corners = listOf(0f to 0f, 0f to 1f, 1f to 0f, 1f to 1f).map { (x, y) -> transformedPoint(x, y) }
+        val page = currentPage.cropBox
+        val width = minOf(corners.maxOf { it.x }, page.upperRightX) - maxOf(corners.minOf { it.x }, page.lowerLeftX)
+        val height = minOf(corners.maxOf { it.y }, page.upperRightY) - maxOf(corners.minOf { it.y }, page.lowerLeftY)
+        return width > 0 && height > 0 && width * height > MOST_OF_PAGE * page.width * page.height
     }
 
     private fun fillTo(count: Int) {
@@ -358,6 +383,9 @@ private class PdfPages(private val limits: DocumentTextExtractor.Limits, private
 
     private companion object {
         const val GLYPH_WORK = 64
+
+        /** Half a slide is 0.5; a scan inside the margins of an A4 page is about 0.57. */
+        const val MOST_OF_PAGE = 0.55f
     }
 }
 

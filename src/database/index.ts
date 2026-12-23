@@ -42,6 +42,8 @@ export const database = new Database({
 });
 
 let documentsDatabase: Database | undefined;
+/** A failed database stays broken: the next call opens the file again. */
+let hasFailed = false;
 
 /**
  * The imported documents have a file of their own that the backup rules in
@@ -49,23 +51,27 @@ let documentsDatabase: Database | undefined;
  * 25 MB there for the whole app and saves nothing above that, so the text of
  * the documents would cost the user the backup of the chats.
  *
- * Opened when it is needed: WatermelonDB throws for a file that can't be
- * opened, and at the start of the app that would take the chats with it.
+ * Opened when it is needed, so that a file that can't be opened does not touch
+ * the chats at the start of the app.
  */
 export function getDocumentsDatabase(): Database {
-  documentsDatabase ??= new Database({
-    adapter: new SQLiteAdapter({
-      schema: documentsSchema,
-      // Without this list a new schema version would empty the file.
-      migrations: schemaMigrations({migrations: []}),
-      dbName: 'documents',
-      jsi: true,
-      onSetUpError: error => {
-        console.error('Documents database setup error:', error);
-      },
-    }),
-    modelClasses: [Document, DocChunk],
-  });
+  if (!documentsDatabase || hasFailed) {
+    hasFailed = false;
+    documentsDatabase = new Database({
+      adapter: new SQLiteAdapter({
+        schema: documentsSchema,
+        // Without this list a new schema version would empty the file.
+        migrations: schemaMigrations({migrations: []}),
+        dbName: 'documents',
+        jsi: true,
+        onSetUpError: error => {
+          console.error('Documents database setup error:', error);
+          hasFailed = true;
+        },
+      }),
+      modelClasses: [Document, DocChunk],
+    });
+  }
   return documentsDatabase;
 }
 

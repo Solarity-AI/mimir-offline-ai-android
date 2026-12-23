@@ -814,6 +814,9 @@ export class DownloadManager {
           // Android cancel emits no failure event, so nothing consumes the
           // cancelled-id marker — clear it here to avoid leaking entries.
           this.cancelledModelIds.delete(modelId);
+          if (!this.downloadJobs.has(modelId)) {
+            return; // It was complete before the cancel arrived: the file stays.
+          }
         }
 
         // Clean up the partial download file

@@ -15,6 +15,7 @@ import {
   type SkippedDocument,
 } from '../../services/rag';
 import {getSearchModel, searchModelFile} from '../../services/rag/searchModel';
+import {acquireKeepAwake} from '../../utils/keepAwake';
 import {DocumentStore, type PromptRoom} from '../DocumentStore';
 
 jest.mock('../../repositories/DocumentRepository', () => ({
@@ -83,6 +84,7 @@ describe('DocumentStore', () => {
   let isDownloading: boolean;
   let events: Required<DownloadEventCallbacks>;
   let store: DocumentStore;
+  const letScreenSleep = jest.fn();
 
   const setStatus = (id: string, status: StoredDocument['status']) => {
     rows = rows.map(item => (item.id === id ? {...item, status} : item));
@@ -93,6 +95,7 @@ describe('DocumentStore', () => {
     rows = [];
     isOnPhone = true;
     isDownloading = false;
+    jest.mocked(acquireKeepAwake).mockReturnValue(letScreenSleep);
     jest.mocked(RNFS.exists).mockImplementation(async () => isOnPhone);
     jest
       .mocked(documentRepository.getDocuments)
@@ -307,6 +310,33 @@ describe('DocumentStore', () => {
       store.clearFailedImports();
       expect(store.failedImports).toEqual([]);
     });
+
+    it('forgets why a file was not added when it is picked again', async () => {
+      const names = () => store.failedImports.map(({name}) => name);
+      indexer.importDocument.mockRejectedValue(new Error('No memory'));
+      await store.importFiles([file('a'), file('b')]);
+      await store.importFiles([file('b')]);
+      expect(names()).toEqual(['a', 'b']);
+
+      const again = importHeld();
+      const importing = store.importFiles([file('b')]);
+      expect(names()).toEqual(['a']);
+      again.resolve();
+      await importing;
+      expect(names()).toEqual(['a']);
+    });
+
+    it('keeps the screen on until every file is done', async () => {
+      const [good, bad] = [importHeld(), importHeld()];
+      const importing = store.importFiles([file('good'), file('scan')]);
+      expect(acquireKeepAwake).toHaveBeenCalledTimes(2);
+      good.resolve();
+      await settle();
+      expect(letScreenSleep).toHaveBeenCalledTimes(1);
+      bad.reject(new Error('No text found'));
+      await importing;
+      expect(letScreenSleep).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('list', () => {
@@ -349,6 +379,17 @@ describe('DocumentStore', () => {
       await store.prepareAgain('a');
       expect(store.errors.size).toBe(0);
       expect(store.documents).toEqual([row('a')]);
+    });
+
+    it('keeps the screen on while a document is prepared again', async () => {
+      const work = hold<boolean>();
+      indexer.indexDocument.mockReturnValueOnce(work.promise);
+      const preparing = store.prepareAgain('a');
+      expect(acquireKeepAwake).toHaveBeenCalledTimes(1);
+      expect(letScreenSleep).not.toHaveBeenCalled();
+      work.reject(new Error('No memory'));
+      await preparing;
+      expect(letScreenSleep).toHaveBeenCalledTimes(1);
     });
 
     it('deletes documents, and shows what is left after an error', async () => {
@@ -455,6 +496,24 @@ describe('DocumentStore', () => {
       expect([...store.errors]).toEqual([['b', error]]);
       await ask([]);
       expect(store.errors.size).toBe(0);
+    });
+
+    it('leave out a document that the last question could not use', async () => {
+      rows = [row('a'), row('b')];
+      await store.open();
+      store.setAsking('all');
+      indexer.findChunks.mockImplementation(async () => {
+        setStatus('b', 'failed');
+        return {chunks: [chunk], skipped: [{id: 'b', error: new Error('')}]};
+      });
+      const ask = () => store.prepareQuestion('How heavy?', store.asked, room);
+      // The question has its answer, also when the list can't be read again.
+      jest
+        .mocked(documentRepository.getDocuments)
+        .mockRejectedValueOnce(new Error('busy'));
+      expect((await ask()).skipped).toBe(1);
+      await ask();
+      expect(store.asked.map(({id}) => id)).toEqual(['a']);
     });
 
     it.each([
