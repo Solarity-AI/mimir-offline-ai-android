@@ -236,6 +236,9 @@ dependencies {
         exclude group: 'org.bouncycastle'
     }
 
+    // Text recognition for scanned PDFs in PdfOcrExtractor: Apache 2.0, never uses the network.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("androidx.test:core-ktx:1.7.0")
@@ -252,6 +255,73 @@ configurations.matching {
     it.name.endsWith('RuntimeClasspath') && !it.name.contains('UnitTest') && !it.name.contains('AndroidTest')
 }.configureEach {
     exclude group: 'org.bouncycastle'
+}
+
+// The language files of the text recognition (#44). The repository holds no model weights, so the build
+// takes them from a fixed commit and stops when a file is not the expected one.
+def ocrFilesCommit = '87416418657359cb625c412a48b6e1d6d41c29bd'
+def ocrLanguages = [
+    eng: '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2',
+    tur: '7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7',
+]
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                url = uri('https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast')
+                patternLayout { artifact '[revision]/[module].[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup 'tesseract-ocr.tessdata_fast' }
+    }
+}
+configurations {
+    ocrLanguageFiles
+}
+dependencies {
+    ocrLanguages.keySet().each { language ->
+        ocrLanguageFiles "tesseract-ocr.tessdata_fast:${language}:${ocrFilesCommit}@traineddata"
+    }
+}
+
+abstract class OcrLanguageAssets extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
+    abstract ConfigurableFileCollection getFiles()
+
+    /** The SHA-256 of each language file. */
+    @Input
+    abstract MapProperty<String, String> getChecksums()
+
+    @OutputDirectory
+    abstract DirectoryProperty getAssets()
+
+    @TaskAction
+    void copy() {
+        def missing = new HashMap<String, String>(checksums.get())
+        def folder = new File(assets.get().asFile, 'tessdata')
+        folder.deleteDir()
+        folder.mkdirs()
+        files.each { file ->
+            def sha = file.bytes.digest('SHA-256')
+            def language = missing.find { it.value == sha }?.key
+            if (language == null) throw new GradleException("Not a known language file: ${file.name}, SHA-256 ${sha}")
+            missing.remove(language)
+            new File(folder, "${language}.traineddata").bytes = file.bytes
+        }
+        if (!missing.isEmpty()) throw new GradleException("No language file for ${missing.keySet()}")
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def task = tasks.register("${variant.name}OcrLanguageAssets", OcrLanguageAssets) {
+            files.from(configurations.ocrLanguageFiles)
+            checksums.set(ocrLanguages)
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(task) { it.assets }
+    }
 }
 
 project.ext.vectoricons = [

@@ -1923,7 +1923,7 @@
     "tryAgain": "Try again"
   },
   "documentText": {
-    "noText": "No text found; OCR comes later",
+    "noText": "No text found, also not in the pictures of the pages. Try a sharper scan.",
     "empty": "This file has no text.",
     "missing": "This file is no longer there. Pick it again.",
     "unsupported": "This kind of file can't be read. Pick a PDF, Word (.docx), Markdown or text file.",

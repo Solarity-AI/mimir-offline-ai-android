@@ -12,7 +12,7 @@ The state of each item that Google Play reviews, for the default build (`EXTENDE
 | Data safety answers | drafted | See [Data safety](#data-safety) |
 | Foreground service types | done | See [Foreground services](#foreground-services) |
 | Storage permissions | done | Both stop at Android 9 (`maxSdkVersion="28"`), so Android 13 and newer never receive them |
-| No bundled weights | done | The repository holds no model weights. The app downloads a model only when the user asks for it |
+| No bundled weights | done | The repository holds no model weights. The app downloads a model only when the user asks for it. The build adds 2 small files that read scanned PDFs in English and Turkish |
 
 ## System prompt
 

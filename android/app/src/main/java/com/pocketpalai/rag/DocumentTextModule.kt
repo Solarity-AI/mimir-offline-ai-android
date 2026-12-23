@@ -1,5 +1,6 @@
 package com.pocketpal.rag
 
+import android.os.CancellationSignal
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -8,6 +9,7 @@ import com.facebook.react.module.annotations.ReactModule
 import com.pocketpal.specs.NativeDocumentTextSpec
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -19,8 +21,14 @@ class DocumentTextModule(private val reactContext: ReactApplicationContext) :
     NativeDocumentTextSpec(reactContext) {
 
     private val worker = Executors.newSingleThreadExecutor()
+    private val ocr = PdfOcrExtractor { TesseractPageReader(reactContext) }
+
+    /** The files that are read or wait for it, by their path. */
+    private val reading = ConcurrentHashMap<String, CancellationSignal>()
 
     override fun extractPages(filePath: String, mimeType: String, promise: Promise) {
+        val signal = CancellationSignal()
+        reading[filePath] = signal
         worker.execute {
             try {
                 // PdfBox keeps its fonts and glyph names in the assets of the app.
@@ -29,6 +37,8 @@ class DocumentTextModule(private val reactContext: ReactApplicationContext) :
                     File(filePath),
                     mimeType,
                     tempDir = reactContext.cacheDir,
+                    ocr = ocr,
+                    signal = signal,
                 )
                 val result = Arguments.createArray()
                 pages.forEachIndexed { index, text ->
@@ -48,11 +58,18 @@ class DocumentTextModule(private val reactContext: ReactApplicationContext) :
                 Log.w(TAG, "No text", e)
                 val error = if (e is OutOfMemoryError) DocumentTextError.NO_MEMORY else DocumentTextError.DAMAGED
                 promise.reject(error.code, e.message, e)
+            } finally {
+                reading.remove(filePath, signal)
             }
         }
     }
 
+    override fun stopReading(filePath: String) {
+        reading[filePath]?.cancel()
+    }
+
     override fun invalidate() {
+        reading.values.forEach { it.cancel() }
         worker.shutdown()
         super.invalidate()
     }

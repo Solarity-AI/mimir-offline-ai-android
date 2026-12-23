@@ -10,11 +10,12 @@ import {
   MAX_TEXT_FILE_BYTES,
   REASON_BY_NATIVE_CODE,
   readDocumentText,
+  stopReadingDocument,
 } from '../documentText';
 
 jest.mock('../../../specs/NativeDocumentText', () => ({
   __esModule: true,
-  default: {extractPages: jest.fn()},
+  default: {extractPages: jest.fn(), stopReading: jest.fn()},
 }));
 
 const extractPages = NativeDocumentText.extractPages as jest.Mock;
@@ -73,13 +74,29 @@ describe('text of a document (#28)', () => {
     ]);
   });
 
-  it('tells the user when a scanned PDF or another file has no text', async () => {
+  it('says nothing about missing text when a page of a scan was read (#44)', async () => {
+    const pages = [
+      {page: 1, text: ''},
+      {page: 2, text: 'Fatura'},
+    ];
+    extractPages.mockResolvedValue(pages);
+    await expect(readDocumentText('/docs/scan.pdf')).resolves.toEqual({pages});
+  });
+
+  it('stops the reader by the path that it got (#44)', () => {
+    stopReadingDocument('file:///docs/my%20scan.pdf');
+    expect(NativeDocumentText.stopReading).toHaveBeenCalledWith(
+      '/docs/my scan.pdf',
+    );
+  });
+
+  it('tells the user when no text was found, also not in the pictures', async () => {
     const pages = [
       {page: 1, text: ''},
       {page: 2, text: ' \n'},
     ];
     extractPages.mockResolvedValue(pages);
-    expect(texts.noText).toBe('No text found; OCR comes later');
+    expect(texts.noText).toMatch(/^No text found, also not in the pictures/);
     await expect(readDocumentText('/docs/scan.pdf')).resolves.toEqual({
       pages,
       notice: texts.noText,

@@ -29,6 +29,10 @@ Other changes made in this fork are listed in its pull requests.
 | Part | Version | License | Used for |
 |---|---|---|---|
 | [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android), a port of [Apache PDFBox](https://pdfbox.apache.org) | 2.0.27.0 | [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Text of PDF files; used unchanged, without its BouncyCastle dependency |
+| [Tesseract4Android](https://github.com/adaptech-cz/Tesseract4Android) with [Tesseract](https://github.com/tesseract-ocr/tesseract) 5.5.1, [Leptonica](http://www.leptonica.org) 1.85.0, libjpeg v9f and libpng 1.6.48 | 4.9.0 | [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0); Leptonica: [BSD 2-Clause](http://www.leptonica.org/about-the-license.html); [libjpeg](https://ijg.org) and [libpng](http://www.libpng.org/pub/png/src/libpng-LICENSE.txt): their own licenses | Text of scanned PDF pages; used unchanged |
+| [Tesseract language files](https://github.com/tesseract-ocr/tessdata_fast) for English and Turkish | `87416418` | [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Text of scanned PDF pages; the build adds them unchanged |
+
+This software is based in part on the work of the Independent JPEG Group.
 
 The notice that comes with PdfBox-Android:
 
