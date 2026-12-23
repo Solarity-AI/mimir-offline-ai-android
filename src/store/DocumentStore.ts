@@ -23,6 +23,7 @@ export class DocumentStore {
   /** Newest first. */
   documents: StoredDocument[] = [];
   isLoaded = false;
+  readonly searchModelBytes = searchModelFile.size;
   searchModelState: SearchModelState = 'checking';
   /** From 0 to 100. */
   downloadProgress = 0;
@@ -61,6 +62,7 @@ export class DocumentStore {
       return;
     }
     this.searchModelState = 'downloading';
+    this.downloadProgress = 0;
     this.downloadError = null;
     try {
       await downloadManager.startDownload(
@@ -81,6 +83,16 @@ export class DocumentStore {
     ) {
       this.endDownload(null);
     }
+  }
+
+  async deleteSearchModel(): Promise<void> {
+    const {modelPath} = getSearchModel();
+    if (await RNFS.exists(modelPath)) {
+      await RNFS.unlink(modelPath);
+    }
+    runInAction(() => {
+      this.searchModelState = 'missing';
+    });
   }
 
   /** Adds picked files. One that can't be added goes to `failedImports`. */

@@ -26,6 +26,7 @@ jest.mock('../../services/downloads', () => {
       startDownload: jest.fn(),
       cancelDownload: jest.fn(),
       setCallbacks: jest.fn(),
+      setCallbacksFor: jest.fn(),
       syncWithActiveDownloads: jest.fn().mockResolvedValue(undefined),
     },
   };

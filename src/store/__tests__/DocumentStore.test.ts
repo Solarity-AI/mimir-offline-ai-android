@@ -184,6 +184,33 @@ describe('DocumentStore', () => {
       expect(store.downloadError).toBe(noNetwork);
     });
 
+    it('is deleted with its file, and can be downloaded again', async () => {
+      await store.open();
+      events.onProgress('', {progress: 100} as any);
+      await store.deleteSearchModel();
+      expect(RNFS.unlink).toHaveBeenCalledWith(getSearchModel().modelPath);
+      expect(store.searchModelState).toBe('missing');
+
+      await store.downloadSearchModel();
+      expect(store.searchModelState).toBe('downloading');
+      expect(store.downloadProgress).toBe(0);
+    });
+
+    it('is still there when its file cannot be deleted', async () => {
+      await store.open();
+      jest.mocked(RNFS.unlink).mockRejectedValueOnce(new Error('busy'));
+      await expect(store.deleteSearchModel()).rejects.toThrow('busy');
+      expect(store.searchModelState).toBe('ready');
+    });
+
+    it('is gone when its file already is', async () => {
+      await store.open();
+      isOnPhone = false;
+      await store.deleteSearchModel();
+      expect(RNFS.unlink).not.toHaveBeenCalled();
+      expect(store.searchModelState).toBe('missing');
+    });
+
     it('shows no error for a download that the user stops', async () => {
       isOnPhone = false;
       await store.open();

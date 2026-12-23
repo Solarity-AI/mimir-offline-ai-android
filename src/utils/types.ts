@@ -673,6 +673,7 @@ export type DraftConfig =
 export type RootDrawerParamList = {
   Chat: undefined;
   Models: undefined;
+  Documents: undefined;
   Settings: undefined;
 };
 
