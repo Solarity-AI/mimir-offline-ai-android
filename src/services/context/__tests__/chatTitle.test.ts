@@ -43,7 +43,13 @@ it.each(['潮汐的形成原理', '月の引力と潮の満ち引き', 'กา�
     expect(cleanTitle(value)).toBe(value);
   },
 );
-it.each(['潮汐', '。。。。', '月 。'])(
+it.each(['東京駅', '月の海', '我 爱 你', 'X Y Z'])(
+  'keeps a title of 3 single characters: %s',
+  value => {
+    expect(cleanTitle(value)).toBe(value);
+  },
+);
+it.each(['潮汐', '潮汐。', '月 海', '。。。。', '月 。'])(
   'rejects a too short or letterless unspaced title: %s',
   value => {
     expect(cleanTitle(value)).toBeUndefined();

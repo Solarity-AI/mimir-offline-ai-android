@@ -320,7 +320,8 @@ it('makes room for an unusually large native template while retaining the system
   });
   await send();
   const messages = (context.completion as jest.Mock).mock.calls[0][0].messages;
-  expect(messages.length * 200).toBeLessThan(2048);
+  // A third of the context stays free for the reply.
+  expect(messages.length * 200).toBeLessThanOrEqual(2048 * 0.67);
   expect(messages[0]).toEqual({role: 'system', content: 'Be concise.'});
   expect(messages[messages.length - 1].content).toBe(textMessage.text);
   expect(rows).toHaveLength(12);
