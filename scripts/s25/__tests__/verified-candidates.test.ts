@@ -16,7 +16,9 @@ describe('verified model candidates', () => {
   ] as const)(
     'keeps the ranked %s pool within its budget',
     (tier, max, last) => {
-      const pool = models.filter(m => m.sizeClass === tier);
+      const pool = models.filter(
+        m => m.category === 'uncensored' && m.sizeClass === tier,
+      );
       expect(pool).toHaveLength(20);
       pool.forEach((m, i) => {
         expect(m.id).toBe(`${tier}-${String(i + 1).padStart(2, '0')}`);
@@ -31,10 +33,33 @@ describe('verified model candidates', () => {
     },
   );
 
+  it.each([
+    ['small', 1.3e9],
+    ['medium', 3.5e9],
+    ['large', 5.9e9],
+  ] as const)(
+    'keeps the ranked censored %s entries within their budget',
+    (tier, max) => {
+      const pool = models.filter(
+        m => m.category === 'censored' && m.sizeClass === tier,
+      );
+      const order = pool.map((_, i) => i + 1);
+      expect(pool.length).toBeGreaterThan(0);
+      expect(pool.map(m => m.id)).toEqual(
+        order.map(n => `c-${tier}-${String(n).padStart(2, '0')}`),
+      );
+      expect(pool.map(m => m.rank).sort((a, b) => a - b)).toEqual(order);
+      for (const m of pool) {
+        expect(m.size).toBeLessThanOrEqual(max);
+        expect(m.additionalFiles).toBeUndefined();
+      }
+    },
+  );
+
   it('pins every distinct file, including both parts of the excluded split model', () => {
     const paths = new Set<string>();
     const hashes = new Set<string>();
-    expect(models).toHaveLength(60);
+    expect(models).toHaveLength(63);
     for (const m of models) {
       expect(m.hfModelId).toMatch(/^[\w.-]+\/[\w.-]+$/);
       for (const file of [m, ...(m.additionalFiles ?? [])]) {
@@ -47,34 +72,37 @@ describe('verified model candidates', () => {
         hashes.add(file.sha256);
       }
     }
-    expect(paths.size).toBe(61);
-    expect(hashes.size).toBe(61);
+    expect(paths.size).toBe(64);
+    expect(hashes.size).toBe(64);
   });
 
   it('gives every entry a category and valid kind fields', () => {
+    // isUncensoredCandidate reads the category from the id.
     expect(models.map(m => m.category)).toEqual(
-      Array(models.length).fill('uncensored'),
+      models.map(m => (m.id.startsWith('c-') ? 'censored' : 'uncensored')),
     );
     expect(models.filter(m => kindFieldProblems(m).length)).toEqual([]);
   });
 
-  it('keeps the 6 restricted starter models link-only', () => {
+  it('keeps the 7 restricted listed models link-only', () => {
     const links = models.filter(
       m => m.star && m.redistribution === 'link-only',
     );
     expect(links.map(m => m.id).join(' ')).toBe(
-      'small-01 small-05 medium-04 medium-10 large-04 large-10',
+      'small-01 small-05 medium-04 medium-10 large-04 large-10 c-medium-01',
     );
     for (const m of models) {
       expect(m.baseReleased).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      for (const field of [
-        'baseModel',
-        'quant',
-        'uncensoredBy',
-        'method',
-        'license',
-      ] as const) {
+      for (const field of ['baseModel', 'quant', 'license'] as const) {
         expect(m[field]).toMatch(/\S/);
+      }
+      // Only an uncensored build has a maker and a method of the change.
+      for (const field of ['uncensoredBy', 'method'] as const) {
+        if (m.category === 'uncensored') {
+          expect(m[field]).toMatch(/\S/);
+        } else {
+          expect(m).not.toHaveProperty(field);
+        }
       }
       expect(['link-only', 'allowed']).toContain(m.redistribution);
       if (m.redistribution === 'allowed') {

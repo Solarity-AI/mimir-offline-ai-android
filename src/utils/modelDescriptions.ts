@@ -185,10 +185,28 @@ const sources: Record<
     cardUrl:
       'https://huggingface.co/AtomicChat/NVIDIA-Nemotron-3.5-Bolt-E4B-Uncensored-GGUF',
   },
+  '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e': {
+    key: 'c-small-01',
+    displayName: 'Qwen2.5 1.5B Instruct',
+    cardUrl: 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF',
+  },
+  '626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d': {
+    key: 'c-medium-01',
+    displayName: 'Qwen2.5 3B Instruct',
+    cardUrl: 'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF',
+  },
+  a96b16179dc6cc9afdf0cf7a96a80c199cbd00b9be207c3465be21cb721cca5e: {
+    key: 'c-large-01',
+    displayName: 'Qwen2.5 7B Instruct',
+    cardUrl: 'https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF',
+  },
 };
 
-export const isUncensoredCandidate = (sha256: string) =>
-  Boolean(sources[sha256]?.key);
+// The key is the entry's id in the catalog file. Censored ids start with "c-".
+export const isUncensoredCandidate = (sha256: string) => {
+  const key = sources[sha256]?.key;
+  return Boolean(key) && !key.startsWith('c-');
+};
 
 export function candidateDetails(sha256: string, descriptions: Descriptions) {
   const source = sources[sha256];

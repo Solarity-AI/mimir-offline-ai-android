@@ -1,3 +1,4 @@
+import childProcess from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -34,7 +35,7 @@ const mockAdb = {
   env: {} as Record<string, string>,
 };
 
-const pool = models as Candidate[];
+const pool = (models as Candidate[]).filter(m => m.category === 'uncensored');
 const m = pool[0];
 const stats = {peak: [300, 350, 320], killed: false, exits: 0};
 const report = {
@@ -163,6 +164,29 @@ it('validates the requested class before using adb', () => {
     }),
   ).toBe(2);
   expect(err).toHaveBeenCalledWith(expect.stringContaining('--class'));
+});
+
+it('refuses a censored entry before it starts a test', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-models-'));
+  const props = {
+    'ro.kernel.qemu': '1',
+    '/proc/meminfo': 'MemTotal: 6000000 kB',
+  };
+  const adb = jest
+    .spyOn(childProcess, 'spawnSync')
+    .mockImplementation((_, args) => {
+      const stdout = props[args?.[args.length - 1] ?? ''] ?? '';
+      return {status: 0, stdout, stderr: ''} as any;
+    });
+  const err = jest.fn();
+  const flags = ['--model', 'c-small-01', '--device', 'test', '--out', out];
+  try {
+    expect(runCli(['verify-models', ...flags], {err, out: jest.fn()})).toBe(2);
+    expect(err).toHaveBeenCalledWith('s25: No eligible model\n');
+  } finally {
+    adb.mockRestore();
+    fs.rmSync(out, {recursive: true});
+  }
 });
 
 it('distinguishes an empty Android exit history from an unreadable dump', () => {

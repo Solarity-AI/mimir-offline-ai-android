@@ -1,4 +1,5 @@
 import {models} from '../../../../e2e/fixtures/verified-candidates.json';
+import type {ModelCategory} from '../../../utils/modelKinds';
 import {orderedSections} from '../modelSections';
 
 it('keeps 3 size groups inside each category and sorts each group by loaded, fit, bytes and name', () => {
@@ -39,7 +40,7 @@ it('places each pinned file in exactly 1 of the 6 groups', () => {
   const picks = models
     .filter(file => file.star)
     .map(file => ({
-      category: 'uncensored' as const,
+      category: file.category as ModelCategory,
       tier: file.sizeClass,
       name: file.filename,
       bytes: file.size,
@@ -47,7 +48,7 @@ it('places each pinned file in exactly 1 of the 6 groups', () => {
   const groups = orderedSections(picks);
   expect(
     groups.flatMap(group => group.sections.map(size => size.rows.length)),
-  ).toEqual([10, 10, 10, 0, 0, 0]);
+  ).toEqual([10, 10, 10, 1, 1, 1]);
   expect(
     new Set(groups.flatMap(group => group.sections.flatMap(size => size.rows)))
       .size,

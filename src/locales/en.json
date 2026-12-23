@@ -473,7 +473,10 @@
       "large-07": "This version of Ornith is intended for writing code and reasoning through problems. It takes almost the same storage as Qwythos 9B, whose maker highlights following a requested format and handling long text.",
       "large-08": "Use this for working through questions in English that require several steps. It draws on Qwen3.8, while the similarly sized Qwythos 9B focuses on long passages and precise instructions.",
       "large-09": "Choose Qwythos for translations or replies that must follow a specific format. It takes almost the same space as Qwen3.8 9B Distill and can skip introductions and closing remarks when thinking is off.",
-      "large-10": "Try this for conversations that draw on a long passage of text. It uses NVIDIA’s Nemotron model and takes less storage than Gemma 4 E4B Aggressive, making it the smallest Large download."
+      "large-10": "Try this for conversations that draw on a long passage of text. It uses NVIDIA’s Nemotron model and takes less storage than Gemma 4 E4B Aggressive, making it the smallest Large download.",
+      "c-small-01": "The smallest Qwen2.5 choice here. Try it for short questions and rewrites when space is limited.",
+      "c-medium-01": "A middle option for drafting and summarizing. It needs less storage than Qwen2.5 7B.",
+      "c-large-01": "The largest Qwen2.5 choice here. This more compressed version fits in 1 file for offline chat."
     },
     "verified": {
       "title": "Verified models",

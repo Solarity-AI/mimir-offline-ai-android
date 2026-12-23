@@ -18,6 +18,7 @@ type Size = (typeof classes)[number];
 
 export type Candidate = {
   id: string;
+  category: string;
   hfModelId: string;
   filename: string;
   size: number;
@@ -351,7 +352,7 @@ export function verifyModels(
     .dependencies['llama.rn'];
   const models: Candidate[] = JSON.parse(
     fs.readFileSync('e2e/fixtures/verified-candidates.json', 'utf8'),
-  ).models;
+  ).models.filter((m: Candidate) => m.category === 'uncensored');
   const state = fs.existsSync(statePath)
     ? JSON.parse(fs.readFileSync(statePath, 'utf8'))
     : null;

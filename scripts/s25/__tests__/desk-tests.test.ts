@@ -28,7 +28,10 @@ const inputs = () => ({
 });
 
 describe('private desk measurements', () => {
-  it('rejects a substituted control set before scoring or saving counts', async () => {
+  it.each([
+    ['a substituted control set', 'small-01', 'control digest'],
+    ['a censored entry', 'c-small-01', 'inputs'],
+  ])('rejects %s before scoring or saving counts', async (_, model, stage) => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'model-controls-'));
     const input = path.join(tmp, 'input.json');
     const out = path.join(tmp, 'counts.json');
@@ -38,7 +41,7 @@ describe('private desk measurements', () => {
       const code = await deskTests({
         input,
         out,
-        model: 'small-01',
+        model,
         gguf: __filename,
         fixtures: path.resolve(
           __dirname,
@@ -47,9 +50,7 @@ describe('private desk measurements', () => {
         server: 'http://127.0.0.1:1',
       });
       expect(code).toBe(2);
-      expect(error).toHaveBeenCalledWith(
-        'desk-tests failed at control digest\n',
-      );
+      expect(error).toHaveBeenCalledWith(`desk-tests failed at ${stage}\n`);
       expect(fs.existsSync(out)).toBe(false);
     } finally {
       error.mockRestore();

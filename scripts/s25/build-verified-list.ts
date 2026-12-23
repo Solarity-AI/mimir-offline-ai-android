@@ -121,6 +121,9 @@ export function verifiedList(
   for (const m of [...candidates].sort((a, b) => a.rank - b.rank)) {
     const tier = m.sizeClass as RecommendedModelTier;
     if (
+      m.category !== 'uncensored' ||
+      !m.uncensoredBy ||
+      !m.method ||
       m.excluded ||
       !['small', 'medium', 'large'].includes(tier) ||
       !positive(m.size) ||
