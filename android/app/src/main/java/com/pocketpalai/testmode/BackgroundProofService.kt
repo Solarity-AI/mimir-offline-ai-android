@@ -128,11 +128,13 @@ class BackgroundProofService : HeadlessJsTaskService() {
     }
 }
 
-// Match the isolated long-answer task in index.js. The test harness stages the
+// Match the isolated tasks in index.js. The test harness stages the
 // weights before launch. The sustained work is local inference and measurement.
+private val ISOLATED_RUNS = setOf("mimir-long-answer", "mimir-catalog-check")
+
 internal fun proofForegroundType(model: String?, sdk: Int = Build.VERSION.SDK_INT): Int = when {
     sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-        BuildConfig.FLAVOR == "e2e" && model == "mimir-long-answer" ->
+        BuildConfig.FLAVOR == "e2e" && model in ISOLATED_RUNS ->
         ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
     sdk >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
     else -> 0

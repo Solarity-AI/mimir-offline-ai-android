@@ -1,0 +1,10 @@
+{
+  "floors": {"small": 4, "medium": 3, "large": 2},
+  "text": {
+    "prompt": "Explain in about 150 words why the sky is blue during the day and red at sunset.",
+    "minChars": 300,
+    "maxTokens": 400,
+    "maxTokensThinking": 2600,
+    "stopAtChars": 1500
+  }
+}
