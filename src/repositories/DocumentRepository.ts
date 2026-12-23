@@ -1,6 +1,6 @@
 import {Q} from '@nozbe/watermelondb';
 
-import {database} from '../database';
+import {getDocumentsDatabase} from '../database';
 import type DocChunk from '../database/models/DocChunk';
 import type Document from '../database/models/Document';
 import type {ChunkKey, StoredChunk} from '../services/rag/retrieve';
@@ -78,7 +78,7 @@ class DocumentRepository {
   }
 
   async createDocument(document: NewDocument): Promise<StoredDocument> {
-    return database.write(async () =>
+    return this.database.write(async () =>
       toStored(
         await this.documents().create(row => {
           // The files of a document have its id in their names.
@@ -95,7 +95,7 @@ class DocumentRepository {
 
   /** False when the document is gone. */
   async setStatus(id: string, status: DocumentStatus): Promise<boolean> {
-    return database.write(async () => {
+    return this.database.write(async () => {
       const row = await this.find(id);
       await row?.update(document => {
         document.status = status;
@@ -110,13 +110,13 @@ class DocumentRepository {
    * After an error set the status: until then this row says `ready` in memory.
    */
   async saveIndex(id: string, index: DocumentIndex): Promise<boolean> {
-    return database.write(async () => {
+    return this.database.write(async () => {
       const row = await this.find(id);
       if (!row) {
         return false;
       }
       const old = await this.chunksOf(id);
-      await database.batch([
+      await this.database.batch([
         ...old.map(chunk => chunk.prepareDestroyPermanently()),
         ...index.chunks.map((chunk, position) =>
           this.chunks().prepareCreate(record => {
@@ -141,14 +141,14 @@ class DocumentRepository {
 
   /** Deletes a document with its chunks. Returns what it was, if it was there. */
   async deleteDocument(id: string): Promise<StoredDocument | null> {
-    return database.write(async () => {
+    return this.database.write(async () => {
       const row = await this.find(id);
       if (!row) {
         return null;
       }
       const deleted = toStored(row);
       const chunks = await this.chunksOf(id);
-      await database.batch(
+      await this.database.batch(
         [...chunks, row].map(record => record.prepareDestroyPermanently()),
       );
       return deleted;
@@ -180,12 +180,16 @@ class DocumentRepository {
     return rows.map(toStoredChunk).sort((a, b) => a.chunkIndex - b.chunkIndex);
   }
 
+  private get database() {
+    return getDocumentsDatabase();
+  }
+
   private documents() {
-    return database.collections.get<Document>('documents');
+    return this.database.collections.get<Document>('documents');
   }
 
   private chunks() {
-    return database.collections.get<DocChunk>('doc_chunks');
+    return this.database.collections.get<DocChunk>('doc_chunks');
   }
 
   private chunksOf(id: string) {

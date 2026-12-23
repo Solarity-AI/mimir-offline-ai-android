@@ -290,5 +290,6 @@ jest.mock('react-native-enriched-markdown', () => {
 jest.mock('../src/database', () => {
   return {
     database: require('../__mocks__/database').mockDatabase,
+    getDocumentsDatabase: () => require('../__mocks__/database').mockDatabase,
   };
 });

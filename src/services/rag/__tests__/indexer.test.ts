@@ -19,7 +19,7 @@ jest.mock('../../../database', () =>
   jest.requireActual('../../../../jest/realDatabase'),
 );
 
-const {database} = jest.requireMock('../../../database');
+const database = jest.requireMock('../../../database').getDocumentsDatabase();
 
 const TOPICS = ['battery', 'screen', 'price'];
 const E5: SearchModel = {
