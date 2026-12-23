@@ -15,22 +15,25 @@ export type Device = {
 
 // Matched on the exact model code. Every other physical device is refused: it
 // may be a personal one.
-const TEST_DEVICES = [
+export const TEST_DEVICES = [
   {
     kind: 'phone',
     slug: 'pixel-10',
+    name: 'Pixel 10',
     maker: 'google',
     model: /^Pixel 10$/,
   },
   {
     kind: 'phone',
     slug: 'galaxy-a15',
+    name: 'Galaxy A15',
     maker: 'samsung',
     model: /^SM-A15[56][A-Z0-9]*$/,
   },
   {
     kind: 'tablet',
     slug: 'galaxy-tab-sm-x940',
+    name: 'Samsung tablet SM-X940',
     maker: 'samsung',
     model: /^SM-X940[A-Z0-9]*$/,
   },
