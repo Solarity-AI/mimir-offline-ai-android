@@ -14,6 +14,13 @@ export class TalentRegistry {
     this.engines.set(engine.name, engine);
   }
 
+  /** Removes this engine; one registered later under the same name stays. */
+  unregister(engine: TalentEngine): void {
+    if (this.engines.get(engine.name) === engine) {
+      this.engines.delete(engine.name);
+    }
+  }
+
   get(name: string): TalentEngine | undefined {
     return this.engines.get(name);
   }
