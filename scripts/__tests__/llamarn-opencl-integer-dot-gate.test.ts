@@ -224,30 +224,55 @@ function returnsUnlessIntegerDot(code: string, fn: Opener): boolean {
   });
 }
 
+// Same length, so offsets into the source stay valid.
+function blankDirectives(code: string): string {
+  return code.replace(/^[ \t]*#[^\n]*/gm, m => ' '.repeat(m.length));
+}
+
+/** Whether `offset` is only reached on a device with integer dot. */
+function isGatedAt(code: string, offset: number, seen: string[] = []): boolean {
+  const openers = openersAt(code, offset);
+  const gatedBlock = openers.some(o => {
+    const m = o.head.match(/^(?:else\s+)?if\s*\(([\s\S]*)\)$/);
+    return !!m && isGateCondition(m[1]);
+  });
+  const fn = openers.find(o => FUNCTION_HEAD.test(o.head));
+  if (gatedBlock || !fn) {
+    return gatedBlock;
+  }
+  return returnsUnlessIntegerDot(code, fn) || callersAreGated(code, fn, seen);
+}
+
+/** A static function is gated when it is called and every call is gated. */
+function callersAreGated(code: string, fn: Opener, seen: string[]): boolean {
+  const name = fn.head.match(/^static\b.*?\b(\w+)\s*\(/)?.[1];
+  if (!name || seen.includes(name)) {
+    return false;
+  }
+  const calls = [...code.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))]
+    .map(match => match.index ?? 0)
+    .filter(at => openersAt(code, at).length > 0);
+  return (
+    calls.length > 0 && calls.every(at => isGatedAt(code, at, [...seen, name]))
+  );
+}
+
 /**
- * Programs whose load site in ggml-opencl.cpp can run on a device without
+ * Programs whose load site in this source file can run on a device without
  * cl_khr_integer_dot_product. A failed build there is fatal (`exit(1)`).
  */
 function ungatedIntegerDotLoads(
   cppSource: string,
   programs: string[],
 ): string[] {
-  const code = stripComments(cppSource);
+  const code = blankDirectives(stripComments(cppSource));
   return programs.filter(program => {
     const sites = [
       ...cppSource.matchAll(
         new RegExp(`#include\\s+"${program.replace('.', '\\.')}\\.h"`, 'g'),
       ),
     ].map(match => match.index ?? 0);
-    return sites.some(site => {
-      const openers = openersAt(code, site);
-      const gatedBlock = openers.some(o => {
-        const m = o.head.match(/^(?:else\s+)?if\s*\(([\s\S]*)\)$/);
-        return !!m && isGateCondition(m[1]);
-      });
-      const fn = openers.find(o => FUNCTION_HEAD.test(o.head));
-      return !gatedBlock && !(fn && returnsUnlessIntegerDot(code, fn));
-    });
+    return sites.some(site => !isGatedAt(code, site));
   });
 }
 
@@ -265,10 +290,18 @@ const installedPrograms = fs
     ),
   )
   .sort();
-const installedCpp = fs.readFileSync(
-  path.join(OPENCL_DIR, 'ggml-opencl.cpp'),
-  'utf-8',
-);
+// Since llama.rn 0.13.0 the backend is split into 1 file per operation (ops/).
+const installedCpp = [OPENCL_DIR, path.join(OPENCL_DIR, 'ops')]
+  .filter(dir => fs.existsSync(dir))
+  .flatMap(dir =>
+    fs
+      .readdirSync(dir)
+      .filter(name => name.endsWith('.cpp'))
+      .map(name => ({
+        name,
+        source: fs.readFileSync(path.join(dir, name), 'utf-8'),
+      })),
+  );
 
 describe('the parse itself', () => {
   it('finds integer-dot programs in the installed llama.rn', () => {
@@ -277,13 +310,22 @@ describe('the parse itself', () => {
 
   it('finds a load site for every integer-dot program', () => {
     expect(
-      installedPrograms.filter(p => loadSiteCount(installedCpp, p) === 0),
+      installedPrograms.filter(p =>
+        installedCpp.every(({source}) => loadSiteCount(source, p) === 0),
+      ),
     ).toEqual([]);
   });
 
-  it('balances the braces of ggml-opencl.cpp', () => {
-    const code = stripComments(installedCpp);
-    expect(openersAt(code, code.length)).toEqual([]);
+  it('balances the braces of every file that loads one', () => {
+    const loaders = installedCpp.filter(({source}) =>
+      installedPrograms.some(p => loadSiteCount(source, p) > 0),
+    );
+    expect(loaders.length).toBeGreaterThan(0);
+    const unbalanced = loaders.filter(({source}) => {
+      const code = blankDirectives(stripComments(source));
+      return openersAt(code, code.length).length > 0;
+    });
+    expect(unbalanced.map(({name}) => name)).toEqual([]);
   });
 
   it('treats an #ifdef-guarded builtin call as guarded', () => {
@@ -294,7 +336,13 @@ describe('the parse itself', () => {
 
 describe('installed llama.rn ggml-opencl', () => {
   it('loads every integer-dot program only when the device has integer dot', () => {
-    expect(ungatedIntegerDotLoads(installedCpp, installedPrograms)).toEqual([]);
+    expect(
+      installedCpp.flatMap(({name, source}) =>
+        ungatedIntegerDotLoads(source, installedPrograms).map(
+          program => `${name}: ${program}`,
+        ),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -360,6 +408,27 @@ static void load_cl_kernels(ggml_backend_opencl_context *backend_ctx) {
 }
 `;
 
+// 1 static loader that loads the program and is called from 2 places.
+const loadThroughCallers = (program: string, secondCaller: string) => `
+static void load_x(ggml_backend_opencl_context * backend_ctx) {
+    {
+        const std::string kernel_src {
+            #include "${program}.h"
+        };
+    }
+}
+static void load_first(ggml_backend_opencl_context * backend_ctx) {
+    if (backend_ctx->has_integer_dot) {
+        load_x(backend_ctx);
+    }
+}
+static void load_second(ggml_backend_opencl_context * backend_ctx) {
+    ${secondCaller}
+        load_x(backend_ctx);
+    }
+}
+`;
+
 describe('ungatedIntegerDotLoads', () => {
   const P = 'gemm_x_dp4a.cl';
 
@@ -416,6 +485,10 @@ static void load_x(ggml_backend_opencl_context * backend_ctx) {
     }
 }`,
     ],
+    [
+      'a static loader with 1 gated and 1 ungated caller',
+      loadThroughCallers(P, '{'),
+    ],
   ])('flags %s', (_name, cpp) => {
     expect(ungatedIntegerDotLoads(cpp, [P])).toEqual([P]);
   });
@@ -465,6 +538,10 @@ static void load_x(ggml_backend_opencl_context * backend_ctx) {
         };
     }
 }`,
+    ],
+    [
+      'a static loader whose callers are all gated',
+      loadThroughCallers(P, 'if (backend_ctx->has_integer_dot) {'),
     ],
   ])('passes %s', (_name, cpp) => {
     expect(ungatedIntegerDotLoads(cpp, [P])).toEqual([]);
