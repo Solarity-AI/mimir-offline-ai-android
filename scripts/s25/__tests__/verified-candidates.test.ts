@@ -1,5 +1,6 @@
 import {models} from '../../../e2e/fixtures/verified-candidates.json';
 import copy from '../../../src/locales/en.json';
+import {kindFieldProblems} from '../../../src/utils/modelKinds';
 
 it('does not infer verification from a memory class', () => {
   expect(copy.models.recommended.subtitle).toBe(
@@ -48,6 +49,13 @@ describe('verified model candidates', () => {
     }
     expect(paths.size).toBe(61);
     expect(hashes.size).toBe(61);
+  });
+
+  it('gives every entry a category and valid kind fields', () => {
+    expect(models.map(m => m.category)).toEqual(
+      Array(models.length).fill('uncensored'),
+    );
+    expect(models.filter(m => kindFieldProblems(m).length)).toEqual([]);
   });
 
   it('keeps the 6 restricted starter models link-only', () => {

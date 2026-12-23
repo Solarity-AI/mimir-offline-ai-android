@@ -8,6 +8,13 @@
 
 import {urls} from '../config';
 import en from '../locales/en.json';
+import type {
+  ModelKind,
+  ModelSampler,
+  ProjectorFile,
+  TestedOn,
+  ThinkingMode,
+} from './modelKinds';
 import {canFitInStorage, MAX_FILE_BYTES} from './modelStorage';
 import {VERIFIED_MODELS} from './verifiedModels';
 import type {HuggingFaceModel, ModelFile} from './types';
@@ -46,6 +53,15 @@ export interface RecommendedModelEntry {
   summary: string;
   description: string;
   cardUrl: string;
+  kindsIn?: readonly ModelKind[];
+  kindsOut?: readonly ModelKind[];
+  thinking?: ThinkingMode;
+  tools?: boolean;
+  sampler?: ModelSampler;
+  projector?: ProjectorFile | null;
+  /** The commit of `hfRepo` that holds the pinned file. */
+  revision?: string;
+  testedOn?: readonly TestedOn[];
 }
 
 export interface VerifiedModelEntry extends RecommendedModelEntry {
