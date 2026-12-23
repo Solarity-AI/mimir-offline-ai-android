@@ -1,6 +1,11 @@
 import {models} from '../../../e2e/fixtures/verified-candidates.json';
 import copy from '../../../src/locales/en.json';
-import {kindFieldProblems} from '../../../src/utils/modelKinds';
+import {candidateDetails} from '../../../src/utils/modelDescriptions';
+import {
+  KIND_CLASSES,
+  kindClass,
+  kindFieldProblems,
+} from '../../../src/utils/modelKinds';
 
 it('does not infer verification from a memory class', () => {
   expect(copy.models.recommended.subtitle).toBe(
@@ -59,7 +64,7 @@ describe('verified model candidates', () => {
   it('pins every distinct file, including both parts of the excluded split model', () => {
     const paths = new Set<string>();
     const hashes = new Set<string>();
-    expect(models).toHaveLength(63);
+    expect(models.length).toBeGreaterThanOrEqual(63);
     for (const m of models) {
       expect(m.hfModelId).toMatch(/^[\w.-]+\/[\w.-]+$/);
       for (const file of [m, ...(m.additionalFiles ?? [])]) {
@@ -72,8 +77,9 @@ describe('verified model candidates', () => {
         hashes.add(file.sha256);
       }
     }
-    expect(paths.size).toBe(64);
-    expect(hashes.size).toBe(64);
+    // 1 file per entry, plus the 2nd part of the split model.
+    expect(paths.size).toBe(models.length + 1);
+    expect(hashes.size).toBe(models.length + 1);
   });
 
   it('gives every entry a category and valid kind fields', () => {
@@ -120,6 +126,61 @@ describe('verified model candidates', () => {
       if (m.redistribution === 'allowed') {
         expect(m.license).toMatch(/^(apache-2\.0|mit)\b/);
       }
+    }
+  });
+});
+
+// A candidate has its facts in the file but is not in the app: `star` is set
+// only after its device test.
+describe('censored candidates', () => {
+  const censored = models.filter(m => m.category === 'censored');
+  const candidates = censored.filter(m => !m.star);
+  const cardOf = (m: (typeof models)[number]) =>
+    candidateDetails(m.sha256, copy.models.descriptions);
+
+  // Per card: the rank of the model that is listed today, then the number of
+  // candidates for text, image, audio, and image with audio.
+  it.each([['small', 5, [4, 5, 0, 0]]] as const)(
+    'ranks the %s candidates in the approved order',
+    (tier, listedRank, perKind) => {
+      const pool = candidates.filter(m => m.sizeClass === tier);
+      expect(
+        KIND_CLASSES.map(
+          kind => pool.filter(m => kindClass(m) === kind).length,
+        ),
+      ).toEqual(perKind);
+      const ranks = pool.map(m => m.rank);
+      expect(ranks).toEqual([...ranks].sort((x, y) => x - y));
+      expect(censored.find(m => m.id === `c-${tier}-01`)?.rank).toBe(
+        listedRank,
+      );
+    },
+  );
+
+  it('states the facts of every candidate and pins a projector for all but text', () => {
+    expect(candidates.length).toBeGreaterThan(0);
+    for (const m of candidates) {
+      expect(m).toMatchObject({
+        excluded: false,
+        thinking: expect.any(String),
+        tools: expect.any(Boolean),
+        sampler: {temperature: expect.any(Number), source: expect.any(String)},
+        revision: expect.any(String),
+      });
+      expect(m).not.toHaveProperty('testedOn');
+      expect(Boolean(m.projector)).toBe(kindClass(m) !== 'text');
+    }
+  });
+
+  it('describes every candidate in 2 sentences that name no other catalog model', () => {
+    const names = models.flatMap(m => cardOf(m)?.displayName ?? []);
+    for (const m of candidates) {
+      const {displayName = '', cardUrl, description = ''} = cardOf(m) ?? {};
+      expect(cardUrl).toBe('https://huggingface.co/' + m.hfModelId);
+      expect(description).toMatch(/^[A-Z].*\.$/);
+      expect(description.split(/(?<=[.!?])\s+/)).toHaveLength(2);
+      expect(names.filter(name => name === displayName)).toHaveLength(1);
+      expect(names.filter(name => description.includes(name))).toEqual([]);
     }
   });
 });
