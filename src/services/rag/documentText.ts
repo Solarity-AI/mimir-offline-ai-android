@@ -4,6 +4,7 @@ import NativeDocumentText from '../../specs/NativeDocumentText';
 import {uiStore} from '../../store';
 
 import type {DocPage} from './chunk';
+import {SAVED_PAGES} from './indexer';
 
 const PDF = 'application/pdf';
 const DOCX =
@@ -92,6 +93,38 @@ function typeOf(path: string, mimeType?: string): string {
   return type;
 }
 
+/** Where the Turkish code page of Windows (1254) differs from `latin1`. */
+const WINDOWS_LETTERS: Record<string, string> = {
+  Ð: 'Ğ',
+  Ý: 'İ',
+  Þ: 'Ş',
+  ð: 'ğ',
+  ý: 'ı',
+  þ: 'ş',
+  '\u0080': '€',
+  '\u0085': '…',
+  '\u0091': '‘',
+  '\u0092': '’',
+  '\u0093': '“',
+  '\u0094': '”',
+  '\u0095': '•',
+  '\u0096': '–',
+  '\u0097': '—',
+};
+
+/** The text of a file that starts with the mark of UTF-16; `bytes` has 1 letter for each byte. */
+function decodeUtf16(bytes: string): string {
+  const lowFirst = bytes.startsWith('ÿþ');
+  let text = '';
+  for (let i = 2; i + 1 < bytes.length; i += 2) {
+    const [first, second] = [bytes.charCodeAt(i), bytes.charCodeAt(i + 1)];
+    text += String.fromCharCode(
+      lowFirst ? first + second * 256 : first * 256 + second,
+    );
+  }
+  return text;
+}
+
 async function readTextFile(path: string): Promise<DocPage[]> {
   const file = await RNFS.stat(path).catch(() => null);
   if (!file?.isFile()) {
@@ -100,9 +133,24 @@ async function readTextFile(path: string): Promise<DocPage[]> {
   if (file.size > MAX_TEXT_FILE_BYTES) {
     throw new DocumentTextError('tooLarge');
   }
-  const text = await RNFS.readFile(path, 'utf8').catch(() => {
-    throw new DocumentTextError('damaged');
-  });
+  const read = (encoding: 'utf8' | 'ascii') =>
+    RNFS.readFile(path, encoding).catch(() => {
+      throw new DocumentTextError('damaged');
+    });
+  let text = await read('utf8');
+  if (text.includes('\uFFFD')) {
+    // Not UTF-8. The library reads `ascii` as `latin1`: 1 letter for each byte.
+    const bytes = await read('ascii');
+    if (/^(ÿþ|þÿ)/.test(bytes)) {
+      text = decodeUtf16(bytes);
+    } else if (!/[\u0080-\uFFFC]/.test(text)) {
+      // With a good letter outside of ASCII it is UTF-8 with a damaged place.
+      text = bytes.replace(
+        /[ÐÝÞðýþ\u0080-\u009F]/g,
+        letter => WINDOWS_LETTERS[letter] ?? letter,
+      );
+    }
+  }
   if (text.includes('\u0000')) {
     // Not text at all, whatever its name says.
     throw new DocumentTextError('damaged');
@@ -110,12 +158,61 @@ async function readTextFile(path: string): Promise<DocPage[]> {
   return [{page: 1, text: text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')}];
 }
 
+/** Raise it when `extractPages` gives other pages for the same file. */
+const SAVED_PAGES_VERSION = 1;
+
+async function readSavedPages(path: string): Promise<DocPage[] | null> {
+  try {
+    const saved = JSON.parse(await RNFS.readFile(path + SAVED_PAGES, 'utf8'));
+    return saved.version === SAVED_PAGES_VERSION ? saved.pages : null;
+  } catch {
+    // Not there, or cut short when the app was closed.
+    return null;
+  }
+}
+
+async function savePages(path: string, pages: DocPage[]): Promise<void> {
+  const text = JSON.stringify({version: SAVED_PAGES_VERSION, pages});
+  if (text.length > MAX_TEXT_FILE_BYTES) {
+    // Too much for the JavaScript thread. A scan has 300 pages at most and stays below.
+    return;
+  }
+  try {
+    await RNFS.writeFile(path + SAVED_PAGES, text, 'utf8');
+    if (!(await RNFS.exists(path))) {
+      // The document was deleted in the meantime.
+      await RNFS.unlink(path + SAVED_PAGES);
+    }
+  } catch (error) {
+    console.warn('The pages of a document were not saved:', error);
+  }
+}
+
+/** The files that are being read, by path: a 2nd caller gets the same pages. */
+const reading = new Map<string, Promise<DocPage[]>>();
+
+function readNativeOnce(path: string, type: string): Promise<DocPage[]> {
+  let pages = reading.get(path);
+  if (!pages) {
+    pages = readNative(path, type).finally(() => reading.delete(path));
+    reading.set(path, pages);
+  }
+  return pages;
+}
+
+/** A scan takes minutes to read, so the pages are kept for the next time. */
 async function readNative(path: string, type: string): Promise<DocPage[]> {
   if (!NativeDocumentText) {
     throw new DocumentTextError('unsupported');
   }
+  const saved = await readSavedPages(path);
+  if (saved) {
+    return saved;
+  }
   try {
-    return await NativeDocumentText.extractPages(path, type);
+    const pages = await NativeDocumentText.extractPages(path, type);
+    await savePages(path, pages);
+    return pages;
   } catch (e) {
     const code = (e as {code?: string} | null)?.code ?? '';
     throw new DocumentTextError(REASON_BY_NATIVE_CODE[code] ?? 'damaged');
@@ -138,7 +235,9 @@ export async function readDocumentText(
   const path = toPath(pathOrUri);
   const type = typeOf(path, mimeType);
   const pages =
-    type === PLAIN ? await readTextFile(path) : await readNative(path, type);
+    type === PLAIN
+      ? await readTextFile(path)
+      : await readNativeOnce(path, type);
   if (pages.some(({text}) => text.trim() !== '')) {
     return {pages};
   }

@@ -33,7 +33,7 @@ const textFile = (text: string, size = text.length) => {
 describe('text of a document (#28)', () => {
   beforeEach(() => {
     extractPages.mockReset();
-    readFile.mockClear();
+    readFile.mockReset();
   });
 
   it.each(['/docs/notes.md', '/docs/NOTES.TXT', '/docs/notes.markdown'])(
@@ -47,6 +47,36 @@ describe('text of a document (#28)', () => {
       expect(extractPages).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['UTF-16', Buffer.from('\uFEFFŞık “ödeme”\r\n', 'utf16le')],
+    [
+      'UTF-16 with the high byte first',
+      Buffer.from('\uFEFFŞık “ödeme”\r\n', 'utf16le').swap16(),
+    ],
+    [
+      'the Turkish letters of Windows',
+      Buffer.from('Þýk \u0093ödeme\u0094\r\n', 'latin1'),
+    ],
+    ['UTF-8', Buffer.from('Şık “ödeme”\r\n')],
+  ])('reads a text file in %s', async (_, bytes) => {
+    stat.mockResolvedValue({isFile: () => true, size: bytes.length});
+    // The library decodes the same way.
+    readFile.mockImplementation(async (_path: string, encoding: string) =>
+      bytes.toString(encoding === 'ascii' ? 'latin1' : 'utf8'),
+    );
+    await expect(readDocumentText('/docs/not.txt')).resolves.toEqual({
+      pages: [{page: 1, text: 'Şık “ödeme”\n'}],
+    });
+  });
+
+  it('keeps the good letters of a UTF-8 file with a damaged place', async () => {
+    textFile('Şık \uFFFD ödeme');
+    readFile.mockResolvedValueOnce('Å\u009eÄ±k ÿ Ã¶deme');
+    await expect(readDocumentText('/docs/a.txt')).resolves.toEqual({
+      pages: [{page: 1, text: 'Şık \uFFFD ödeme'}],
+    });
+  });
 
   it('gives a PDF and a DOCX to the native reader', async () => {
     const pages = [
@@ -81,6 +111,89 @@ describe('text of a document (#28)', () => {
     ];
     extractPages.mockResolvedValue(pages);
     await expect(readDocumentText('/docs/scan.pdf')).resolves.toEqual({pages});
+  });
+
+  describe('the pages of a file that takes minutes to read', () => {
+    const scan = '/docs/scan.pdf';
+    const pages = [
+      {page: 1, text: ''},
+      {page: 2, text: 'Fatura'},
+    ];
+    let saved: Record<string, string>;
+    const newApp = () => {
+      extractPages.mockClear();
+      return readDocumentText(scan);
+    };
+
+    beforeEach(() => {
+      saved = {[scan]: '%PDF'};
+      extractPages.mockResolvedValue(pages);
+      jest.mocked(RNFS.exists).mockImplementation(async path => path in saved);
+      jest.mocked(RNFS.unlink).mockImplementation(async path => {
+        delete saved[path];
+      });
+      jest.mocked(RNFS.writeFile).mockImplementation(async (path, text) => {
+        saved[path] = text;
+      });
+      readFile.mockImplementation(async (path: string) => {
+        if (!(path in saved)) {
+          throw new Error('ENOENT');
+        }
+        return saved[path];
+      });
+    });
+
+    it('are read 1 time, for 2 callers at once and when it is opened again', async () => {
+      await expect(
+        Promise.all([readDocumentText(scan), readDocumentText(scan)]),
+      ).resolves.toEqual([{pages}, {pages}]);
+      expect(extractPages).toHaveBeenCalledTimes(1);
+
+      await expect(newApp()).resolves.toEqual({pages});
+      expect(extractPages).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['cut short', '{"version":1,"pages":[{"page":1,"te'],
+      ['from another version', '{"version":0,"pages":[{"page":1,"text":"?"}]}'],
+    ])('are read again when the saved ones are %s', async (_, text) => {
+      saved[`${scan}.pages`] = text;
+      await expect(newApp()).resolves.toEqual({pages});
+      expect(extractPages).toHaveBeenCalledTimes(1);
+
+      await expect(newApp()).resolves.toEqual({pages});
+      expect(extractPages).not.toHaveBeenCalled();
+    });
+
+    it('are read again after an error', async () => {
+      extractPages.mockRejectedValueOnce(new Error('no code'));
+      await expect(readDocumentText(scan)).rejects.toMatchObject({
+        reason: 'damaged',
+      });
+      await expect(readDocumentText(scan)).resolves.toEqual({pages});
+    });
+
+    it('are not left behind when the document is deleted in the meantime', async () => {
+      extractPages.mockImplementation(async () => {
+        delete saved[scan];
+        return pages;
+      });
+      await readDocumentText(scan);
+      expect(saved).toEqual({});
+    });
+
+    it('are not saved when their text is too long for the JavaScript thread', async () => {
+      const long = [{page: 1, text: 'a'.repeat(MAX_TEXT_FILE_BYTES)}];
+      extractPages.mockResolvedValue(long);
+      await expect(readDocumentText(scan)).resolves.toEqual({pages: long});
+      expect(Object.keys(saved)).toEqual([scan]);
+    });
+
+    it('are shown also when the phone has no space to save them', async () => {
+      jest.spyOn(console, 'warn').mockImplementationOnce(() => {});
+      jest.mocked(RNFS.writeFile).mockRejectedValueOnce(new Error('ENOSPC'));
+      await expect(readDocumentText(scan)).resolves.toEqual({pages});
+    });
   });
 
   it('stops the reader by the path that it got (#44)', () => {

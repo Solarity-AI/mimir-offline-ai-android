@@ -264,6 +264,23 @@ describe('on-device llama.rn embedder (#30)', () => {
     expect(q[1]).toBeCloseTo(1, 5);
   });
 
+  it('counts the loaded search model before an import uses it in tight memory', async () => {
+    const initContext = jest.fn(async () => makeMockContext([1, 0]));
+    // Without the search model there is enough memory.
+    const checkMemory = async (bytes: number) =>
+      ({kind: 'checked', status: bytes > 0 ? 'tight' : 'fits'}) as any;
+    const embedder = new LocalEmbedder({initContext, checkMemory});
+    const forImport = {modelPath: '/models/a.gguf'};
+    const forQuestion = {...forImport, allowTight: true};
+
+    await embedder.load(forQuestion);
+    await expect(embedder.load(forImport)).rejects.toThrow(
+      EmbeddingMemoryError,
+    );
+    await embedder.load(forQuestion);
+    expect(initContext).toHaveBeenCalledTimes(1);
+  });
+
   it('reloads when the same modelPath is loaded with a different candidateId', async () => {
     const ctx1 = makeMockContext([1, 0]);
     const ctx2 = makeMockContext([0, 1]);
