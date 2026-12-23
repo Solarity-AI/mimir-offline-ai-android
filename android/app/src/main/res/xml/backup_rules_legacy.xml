@@ -7,6 +7,24 @@
     <include domain="root" path="pocketpalai.db" requireFlags="clientSideEncryption"/>
     <include domain="root" path="pocketpalai.db-wal" requireFlags="clientSideEncryption"/>
     <include domain="root" path="pocketpalai.db-shm" requireFlags="clientSideEncryption"/>
+    <!-- The same again for a move to a new phone: a line only counts when the backup has every flag
+         it names, and a move is flagged deviceToDeviceTransfer. 2 flags in 1 line would need both. -->
+    <include domain="sharedpref" path="." requireFlags="deviceToDeviceTransfer"/>
+    <include domain="database" path="." requireFlags="deviceToDeviceTransfer"/>
+    <include domain="file" path="profileInstalled" requireFlags="deviceToDeviceTransfer"/>
+    <include domain="file" path="db-migration-complete.flag" requireFlags="deviceToDeviceTransfer"/>
+    <include domain="root" path="pocketpalai.db" requireFlags="deviceToDeviceTransfer"/>
+    <include domain="root" path="pocketpalai.db-wal" requireFlags="deviceToDeviceTransfer"/>
+    <include domain="root" path="pocketpalai.db-shm" requireFlags="deviceToDeviceTransfer"/>
     <!-- Neural TTS files (tts/) are not included in legacy backup by default
          (legacy scheme is include-only), so no exclude is needed here. -->
+    <!-- Imported documents: their text (documents.db), the files and their vectors (files/rag/). Only
+         for a move to a new phone, never for the cloud: they can push the app over its 25mb limit,
+         and then Android saves no chats. Android 9 to 11 read requireFlags; older versions refuse
+         this whole file because of it and save nothing. -->
+    <include domain="root" path="documents.db" requireFlags="deviceToDeviceTransfer"/>
+    <include domain="root" path="documents.db-wal" requireFlags="deviceToDeviceTransfer"/>
+    <include domain="root" path="documents.db-shm" requireFlags="deviceToDeviceTransfer"/>
+    <include domain="file" path="documents/" requireFlags="deviceToDeviceTransfer"/>
+    <include domain="file" path="rag/" requireFlags="deviceToDeviceTransfer"/>
 </full-backup-content>

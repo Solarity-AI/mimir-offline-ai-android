@@ -131,7 +131,7 @@ export default appSchema({
         {name: 'updated_at', type: 'number'},
       ],
     }),
-    // Imported documents and their text chunks; the vectors are in files/rag
+    // Released in version 9, so they stay, but empty: see documentsSchema.ts
     tableSchema({
       name: 'documents',
       columns: [

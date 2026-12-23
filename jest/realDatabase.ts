@@ -2,14 +2,14 @@ import {Database} from '@nozbe/watermelondb';
 
 import LokiJSAdapter from '../node_modules/@nozbe/./watermelondb/adapters/lokijs';
 import {DocChunk, Document} from '../src/database/models';
-import schema from '../src/database/schema';
+import schema from '../src/database/documentsSchema';
 
 /**
- * The real WatermelonDB in memory instead of the mock, for tests of queries
- * and batches. A test also has to undo the mock of `@nozbe/watermelondb`: see
- * `DocumentRepository.test.ts`.
+ * The real database of the documents in memory instead of the mock, for tests
+ * of queries and batches. A test also has to undo the mock of
+ * `@nozbe/watermelondb`: see `DocumentRepository.test.ts`.
  */
-export const database = new Database({
+const documentsDatabase = new Database({
   adapter: new LokiJSAdapter({
     schema,
     useWebWorker: false,
@@ -19,3 +19,5 @@ export const database = new Database({
   }),
   modelClasses: [Document, DocChunk],
 });
+
+export const getDocumentsDatabase = () => documentsDatabase;

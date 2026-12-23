@@ -13,7 +13,7 @@ jest.mock('../../database', () =>
   jest.requireActual('../../../jest/realDatabase'),
 );
 
-const {database} = jest.requireMock('../../database');
+const database = jest.requireMock('../../database').getDocumentsDatabase();
 
 const chunk = (page: number, text: string) => ({
   page,
