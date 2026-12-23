@@ -154,8 +154,9 @@ describe('text of a document (#28)', () => {
     });
 
     it.each([
-      ['cut short', '{"version":1,"pages":[{"page":1,"te'],
-      ['from another version', '{"version":0,"pages":[{"page":1,"text":"?"}]}'],
+      ['cut short', '{"version":2,"pages":[{"page":1,"te'],
+      // From before scans with a stamp were read.
+      ['from version 1', '{"version":1,"pages":[{"page":1,"text":"Signed"}]}'],
     ])('are read again when the saved ones are %s', async (_, text) => {
       saved[`${scan}.pages`] = text;
       await expect(newApp()).resolves.toEqual({pages});
@@ -236,6 +237,15 @@ describe('text of a document (#28)', () => {
     await expect(readDocumentText('/docs/a.pdf')).rejects.toMatchObject({
       reason: 'damaged',
     });
+  });
+
+  it('does not call a file damaged when the text recognition does not work', async () => {
+    extractPages.mockRejectedValueOnce(
+      Object.assign(new Error('x'), {code: 'E_DOCUMENT_OCR_FAILED'}),
+    );
+    const error = await readDocumentText('/docs/scan.pdf').catch(e => e);
+    expect(error.reason).toBe('ocrFailed');
+    expect(error.message).toMatch(/scanned pages.*Free some storage/);
   });
 
   it('knows the same codes as the Kotlin reader', () => {
