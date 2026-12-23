@@ -67,14 +67,24 @@ function similarity(a: Set<string>, b: Set<string>): number {
  * Maximal marginal relevance: picks the chunk that matches the question best
  * and repeats the least of what is already picked, 1 after another. The index
  * returns no vectors, so the words of the chunks say how alike 2 chunks are.
+ *
+ * The scores of a search model lie close together, for example from 0.80 to
+ * 0.85. They are spread to 0 to 1 for the ranking only: a few shared everyday
+ * words would otherwise weigh more than the match with the question.
  */
 export function rerankForDiversity<T extends {text: string; score: number}>(
   candidates: readonly T[],
   topK: number = DEFAULT_TOP_K,
   lambda: number = DEFAULT_LAMBDA,
 ): T[] {
+  const scores = candidates.map(chunk => chunk.score);
+  const lowest = Math.min(...scores);
+  // Equal scores have no range, and 0 / 0 would switch the ranking off.
+  const range = Math.max(...scores) - lowest || 1;
   const left = candidates.map(chunk => ({
     chunk,
+    /** Match with the question, from 0 (worst of these chunks) to 1 (best). */
+    match: (chunk.score - lowest) / range,
     words: wordsOf(chunk.text),
     /** Similarity with the picked chunk that is most like this one. */
     repeats: 0,
@@ -83,8 +93,8 @@ export function rerankForDiversity<T extends {text: string; score: number}>(
   while (left.length > 0 && picked.length < topK) {
     let best = 0;
     let bestValue = -Infinity;
-    left.forEach(({chunk, repeats}, i) => {
-      const value = lambda * chunk.score - (1 - lambda) * repeats;
+    left.forEach(({match, repeats}, i) => {
+      const value = lambda * match - (1 - lambda) * repeats;
       if (value > bestValue) {
         best = i;
         bestValue = value;
