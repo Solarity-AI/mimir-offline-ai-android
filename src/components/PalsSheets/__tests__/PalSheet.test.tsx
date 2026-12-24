@@ -331,6 +331,41 @@ describe('PalSheet', () => {
       });
     });
 
+    it('saves only after an empty required parameter is filled in', async () => {
+      const parameterSchema: ParameterDefinition[] = [
+        {key: 'world', type: 'text', label: 'World', required: true},
+      ];
+      const {getByText, getByTestId, queryByText} = renderPalSheet(
+        createBasicPal({
+          name: 'Storyteller',
+          parameterSchema,
+          parameters: {world: ''},
+        }),
+      );
+
+      fireEvent.press(getByText('Create'));
+
+      await waitFor(() => {
+        expect(getByText('World is required')).toBeTruthy();
+      });
+      expect(palStore.createPal).not.toHaveBeenCalled();
+
+      fireEvent.changeText(getByTestId('dynamic-field-world'), 'Atlantis');
+      await waitFor(() => {
+        expect(queryByText('World is required')).toBeNull();
+      });
+      fireEvent.press(getByText('Create'));
+
+      await waitFor(() => {
+        expect(palStore.createPal).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: 'Storyteller',
+            parameters: {world: 'Atlantis'},
+          }),
+        );
+      });
+    });
+
     it('does not show validation error when name is provided', async () => {
       const {getByText, getByTestId, queryByText} =
         renderPalSheet(createBasicPal());
