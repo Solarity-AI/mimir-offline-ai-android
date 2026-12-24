@@ -351,8 +351,10 @@ describe('PalSheet', () => {
       expect(palStore.createPal).not.toHaveBeenCalled();
 
       fireEvent.changeText(getByTestId('dynamic-field-world'), 'Atlantis');
+      // Compared before expect: a failed toBeNull() prints the whole element
+      // tree on each poll, which can use up the time limit of waitFor.
       await waitFor(() => {
-        expect(queryByText('World is required')).toBeNull();
+        expect(queryByText('World is required') === null).toBe(true);
       });
       fireEvent.press(getByText('Create'));
 
