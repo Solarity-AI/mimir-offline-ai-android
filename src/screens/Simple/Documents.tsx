@@ -352,8 +352,7 @@ function useDocumentView() {
   const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
   // useRoute throws without a screen.
   const params = useContext(NavigationRouteContext)?.params as
-    | {find?: unknown; state?: unknown; sort?: unknown}
-    | undefined;
+    {find?: unknown; state?: unknown; sort?: unknown} | undefined;
   const all = documentStore.documents;
   // A choice in the address hides nothing once its controls are gone.
   const isLong = all.length >= LONG_LIST;

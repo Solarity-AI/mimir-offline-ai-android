@@ -243,7 +243,7 @@ export const isCatalogPair = (
 ) =>
   Boolean(
     modelFile?.pinned &&
-      hfModel?.siblings?.some(file => file.ggufRole === 'projector'),
+    hfModel?.siblings?.some(file => file.ggufRole === 'projector'),
   );
 
 /** The projector a catalog model starts with; a model of 1 file has none. */

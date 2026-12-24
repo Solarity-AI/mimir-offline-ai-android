@@ -88,8 +88,7 @@ export const ModelLoadProblemSheet: React.FC<ModelLoadProblemSheetProps> = ({
 
   const diagnosis: ModelLoadDiagnosis = useMemo(() => {
     const existing = error?.metadata?.diagnosis as
-      | ModelLoadDiagnosis
-      | undefined;
+      ModelLoadDiagnosis | undefined;
     if (existing) {
       return existing;
     }
@@ -120,8 +119,7 @@ export const ModelLoadProblemSheet: React.FC<ModelLoadProblemSheetProps> = ({
         occurredAt: error?.metadata?.occurredAt,
         diagnosis,
         contextParams: error?.metadata?.contextParams as
-          | Record<string, unknown>
-          | undefined,
+          Record<string, unknown> | undefined,
       }),
     [error, screen, deviceFacts, diagnosis],
   );

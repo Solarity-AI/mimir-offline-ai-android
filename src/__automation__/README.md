@@ -20,7 +20,7 @@ buildType `releaseE2e`) is the production-like build that sets
 
 Two independent guardrails enforce the contract:
 
-1. **ESLint `no-restricted-imports`** — in `.eslintrc.js`, files outside
+1. **ESLint `no-restricted-imports`** — in `eslint.config.js`, files outside
    this folder may not import from `src/__automation__/...` EXCEPT for
    the allow-listed entry points (`App.tsx`, `src/hooks/useDeepLinking.ts`).
 2. **CI bundle-grep** — in `.github/workflows/ci.yml`, the `build-android`

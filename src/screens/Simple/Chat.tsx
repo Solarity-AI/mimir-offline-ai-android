@@ -306,9 +306,9 @@ export const SimpleChat = observer(() => {
   const active = modelStore.activeModel;
   const ready = Boolean(
     active &&
-      active.origin !== ModelOrigin.REMOTE &&
-      modelStore.engine &&
-      !modelStore.isContextLoading,
+    active.origin !== ModelOrigin.REMOTE &&
+    modelStore.engine &&
+    !modelStore.isContextLoading,
   );
   const busy =
     sending || chatSessionStore.isGenerating || chatSessionStore.isStopping;

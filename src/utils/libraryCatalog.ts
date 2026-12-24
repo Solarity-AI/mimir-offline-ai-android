@@ -15,20 +15,19 @@ export type LibraryEntry = (RecommendedModelEntry | VerifiedModelEntry) & {
 };
 
 /** The fields of a catalog file row that the app reads. */
-interface CatalogRow
-  extends Pick<
-    RecommendedModelEntry,
-    | 'sha256'
-    | 'quant'
-    | 'kindsIn'
-    | 'kindsOut'
-    | 'thinking'
-    | 'tools'
-    | 'sampler'
-    | 'projector'
-    | 'revision'
-    | 'testedOn'
-  > {
+interface CatalogRow extends Pick<
+  RecommendedModelEntry,
+  | 'sha256'
+  | 'quant'
+  | 'kindsIn'
+  | 'kindsOut'
+  | 'thinking'
+  | 'tools'
+  | 'sampler'
+  | 'projector'
+  | 'revision'
+  | 'testedOn'
+> {
   id: string;
   category: ModelCategory;
   star: boolean;

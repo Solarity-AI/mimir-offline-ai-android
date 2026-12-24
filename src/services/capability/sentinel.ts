@@ -100,11 +100,7 @@ export const IMPORTANCE_VISIBLE = 200;
  * - `sentinel-only`: no exit history (below Android 11, or no record).
  */
 export type CrashCause =
-  | 'native-crash'
-  | 'crash'
-  | 'low-memory'
-  | 'killed-mid-load'
-  | 'sentinel-only';
+  'native-crash' | 'crash' | 'low-memory' | 'killed-mid-load' | 'sentinel-only';
 
 export type LeftoverVerdict =
   | {quarantine: true; cause: CrashCause; exit?: ExitRecord}

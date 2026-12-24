@@ -11,8 +11,7 @@ export const APPLE_MEDIA_TERMS_URL =
 export type HfBaseUrlError = 'notHttps' | 'credentials' | 'invalid';
 
 export type HfBaseUrlResult =
-  | {ok: true; value: string}
-  | {ok: false; error: HfBaseUrlError};
+  {ok: true; value: string} | {ok: false; error: HfBaseUrlError};
 
 /**
  * Validates a Hugging Face base URL (the official site or a mirror).
