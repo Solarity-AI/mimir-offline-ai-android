@@ -17,8 +17,15 @@ const {assetExts, sourceExts} = defaultConfig.resolver;
 // METRO_MAX_WORKERS to keep the pool small; a --max-workers flag still wins.
 const metroMaxWorkers = Number.parseInt(process.env.METRO_MAX_WORKERS, 10);
 
+// A folder that keeps the transformed files between builds. Only the Android
+// build of a pull request sets it.
+const keptCacheFolder = process.env.METRO_KEPT_CACHE;
+
 const config = {
   ...(metroMaxWorkers > 0 ? {maxWorkers: metroMaxWorkers} : {}),
+  ...(keptCacheFolder
+    ? require('./scripts/ci/metro-kept-cache')(keptCacheFolder, __dirname)
+    : {}),
   resolver: {
     //nodeModulesPaths: [...localPackagePaths], // update to resolver
     assetExts: assetExts.filter(ext => ext !== 'svg'),

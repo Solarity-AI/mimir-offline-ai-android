@@ -1,19 +1,22 @@
 /**
- * Every Android build compiled all C++ and Kotlin again: the checkout wipes the
- * build folders and no cache was on. Compiled code now stays on the runner's
- * disk. These tests guard that only the debug build uses it, that the JVM tests
- * still run every time, and that no cache can fail a build or fill the disk.
+ * Every Android build compiled all C++ and Kotlin and transformed all JavaScript
+ * again: the checkout wipes the build folders and no cache was on. The results
+ * now stay on the runner's disk. These tests guard that only the debug build
+ * uses them, that the JVM tests still run every time, and that no cache can
+ * fail a build, hand out an old result or fill the disk.
  */
 const {spawnSync} = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {pathToFileURL} = require('url');
+const metroCache = require('metro-cache');
+const metroKeptCache = require('../ci/metro-kept-cache');
 const {resolveBash} = require('../lib/bash');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SETUP = path.join(ROOT, 'scripts', 'ci', 'setup-ccache.sh');
-const TRIM = path.join(ROOT, 'scripts', 'ci', 'trim-gradle-cache.js');
+const TRIM = path.join(ROOT, 'scripts', 'ci', 'trim-build-caches.js');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const slashes = file => file.replace(/\\/g, '/');
 
@@ -36,9 +39,17 @@ describe('Android build workflow', () => {
     expect(gradleCall('assembleProdDebug')).toContain(' --build-cache ');
   });
 
-  it('sets up both caches before the build', () => {
+  it('keeps the transformed JavaScript for the APK only', () => {
+    const lines = workflow.split('\n').map(line => line.trim());
+    const set = lines.indexOf('export METRO_KEPT_CACHE="$HOME/.cache/metro"');
+    expect(set).toBeGreaterThan(-1);
+    expect(lines[set + 1]).toMatch(/^\.\/gradlew .* assembleProdDebug$/);
+    expect(workflow.match(/METRO_KEPT_CACHE/g)).toHaveLength(1);
+  });
+
+  it('sets up the caches before the build', () => {
     const setup = workflow.indexOf('bash scripts/ci/setup-ccache.sh');
-    const trim = workflow.indexOf('node scripts/ci/trim-gradle-cache.js');
+    const trim = workflow.indexOf('node scripts/ci/trim-build-caches.js');
     expect(setup).toBeGreaterThan(-1);
     expect(trim).toBeGreaterThan(-1);
     expect(Math.max(setup, trim)).toBeLessThan(workflow.indexOf('./gradlew'));
@@ -54,10 +65,10 @@ describe('Android build workflow', () => {
     );
   });
 
-  it('keeps the signed release free of both caches', () => {
+  it('keeps the signed release free of all 3 caches', () => {
     const release = read('.github/workflows/release.yml');
     expect(release).toContain('./gradlew');
-    expect(release).not.toMatch(/--build-cache|ccache/);
+    expect(release).not.toMatch(/--build-cache|ccache|METRO_KEPT_CACHE/);
   });
 });
 
@@ -116,40 +127,106 @@ describe('setup-ccache.sh', () => {
   });
 });
 
-describe('trim-gradle-cache.js', () => {
-  const cache = () => path.join(dir, 'caches', 'build-cache-1');
+describe('metro-kept-cache.js', () => {
+  const KEY = Buffer.from('0123456789abcdef', 'hex');
+  const store = () =>
+    metroKeptCache(path.join(dir, 'kept'), ROOT).cacheStores(metroCache)[0];
+  const project = () => {
+    fs.mkdirSync(path.join(dir, 'patches'), {recursive: true});
+    for (const file of [
+      'babel.config.js',
+      'metro.config.js',
+      'package.json',
+      'yarn.lock',
+      'patches/a.patch',
+    ]) {
+      fs.writeFileSync(path.join(dir, file), file);
+    }
+  };
+  const version = () => metroKeptCache('unused', dir).cacheVersion;
+
+  // Metro empties its stores in every Gradle build (--reset-cache).
+  it('still has a transformed file after Metro emptied its stores', async () => {
+    await store().set(KEY, {code: 'kept'});
+    store().clear();
+    expect(await store().get(KEY)).toEqual({code: 'kept'});
+  });
+
+  it('transforms again what it cannot read', async () => {
+    fs.mkdirSync(path.join(dir, 'kept', '01', '23456789abcdef'), {
+      recursive: true,
+    });
+    expect(await store().get(KEY)).toBeNull();
+  });
+
+  it.each([
+    'babel.config.js',
+    'metro.config.js',
+    'package.json',
+    'yarn.lock',
+    'patches/a.patch',
+    'patches/new.patch',
+  ])('finds no old result after a change to %s', file => {
+    project();
+    const before = version();
+    expect(version()).toBe(before);
+    fs.appendFileSync(path.join(dir, file), ' changed');
+    expect(version()).not.toBe(before);
+  });
+
+  it('is off unless a build asks for it', () => {
+    const versionOf = env =>
+      spawnSync(
+        process.execPath,
+        ['-p', "require('./metro.config.js').cacheVersion"],
+        {cwd: ROOT, encoding: 'utf8', env: {...process.env, ...env}},
+      ).stdout.trim();
+    expect(versionOf({METRO_KEPT_CACHE: ''})).toBe('1.0');
+    expect(versionOf({METRO_KEPT_CACHE: dir})).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('trim-build-caches.js', () => {
   const run = () =>
     spawnSync(process.execPath, [TRIM], {
       encoding: 'utf8',
       env: {
         ...process.env,
-        GRADLE_USER_HOME: dir,
+        HOME: dir,
+        USERPROFILE: dir,
+        GRADLE_USER_HOME: '',
         GRADLE_BUILD_CACHE_MAX_MB: '1',
+        METRO_KEPT_CACHE_MAX_MB: '1',
       },
     });
-  const add = (name, daysOld) => {
-    const file = path.join(cache(), name);
-    fs.mkdirSync(cache(), {recursive: true});
-    fs.writeFileSync(file, Buffer.alloc(400 * 1024));
+  const add = (file, daysOld) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), {recursive: true});
+    fs.writeFileSync(path.join(dir, file), Buffer.alloc(400 * 1024));
     const time = Date.now() / 1000 - daysOld * 24 * 60 * 60;
-    fs.utimesSync(file, time, time);
+    fs.utimesSync(path.join(dir, file), time, time);
   };
+  const has = file => fs.existsSync(path.join(dir, file));
 
-  it('removes the oldest entries until the rest fits', () => {
-    const [newest, middle, oldest] = ['a', 'b', 'c'].map(hex => hex.repeat(32));
+  it.each([
+    ['Gradle', '.gradle/caches/build-cache-1', key => key],
+    // The folder android-build.yml passes to Metro.
+    ['Metro', '.cache/metro', key => `${key.slice(0, 2)}/${key.slice(2)}`],
+  ])('removes the oldest %s entries until the rest fits', (_, folder, name) => {
+    const [newest, middle, oldest] = ['a', 'b', 'c'].map(
+      hex => `${folder}/${name(hex.repeat(32))}`,
+    );
     add(middle, 2);
     add(oldest, 3);
     add(newest, 1);
-    add('build-cache-1.lock', 9);
+    add(`${folder}/build-cache-1.lock`, 9);
     expect(run().status).toBe(0);
-    expect(fs.readdirSync(cache()).sort()).toEqual(
-      [newest, middle, 'build-cache-1.lock'].sort(),
-    );
+    expect([newest, middle, oldest].map(has)).toEqual([true, true, false]);
+    expect(has(`${folder}/build-cache-1.lock`)).toBe(true);
   });
 
   it('passes on a runner that has no cache yet', () => {
     const {status, stdout} = run();
     expect(status).toBe(0);
-    expect(stdout).toContain('0 removed');
+    expect(stdout.match(/ 0 entries, .* 0 removed\./g)).toHaveLength(2);
   });
 });

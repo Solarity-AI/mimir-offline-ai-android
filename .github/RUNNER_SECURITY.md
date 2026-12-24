@@ -33,6 +33,6 @@ This public repository runs pull-request CI only on self-hosted runners; the sig
 
 ## Known limits
 
-- Pull-request jobs from this repository's branches share the `pocketpal-ci` runner and its Gradle, compiler (ccache) and yarn caches. Only people with write access can push those branches, and the signed release uses none of these caches.
+- Pull-request jobs from this repository's branches share the `pocketpal-ci` runner and its Gradle, compiler (ccache), Metro and yarn caches. Only people with write access can push those branches, and the signed release uses none of these caches.
 
 - The organization is on GitHub's free plan, which has no runner groups, so a runner label cannot be limited to one workflow. The job-started hook and the guard test cover that instead.
