@@ -49,13 +49,16 @@ describe('Android build workflow', () => {
 
   // The packer holds the whole APK in memory. With the 2 GB of
   // gradle.properties, 2 of the 1st 10 builds with these caches ran out of it.
-  it('gives the APK build 4 GB of Java memory', () => {
-    const [, megabytes, rest] = gradleCall('assembleProdDebug').match(
-      / -Dorg\.gradle\.jvmargs="-Xmx(\d+)m ([^"]+)" /,
+  // A higher limit alone (-Xmx) did not help: Java had only grown to 1.5 GB by
+  // then and was as full as before, so it has to start with all of it (-Xms).
+  it('gives the APK build 4 GB of Java memory from the start', () => {
+    const [, options] = gradleCall('assembleProdDebug').match(
+      / -Dorg\.gradle\.jvmargs="([^"]+)" /,
     );
-    expect(Number(megabytes)).toBeGreaterThanOrEqual(4096);
+    const [start, limit, ...rest] = options.split(' ');
+    expect([start, limit]).toEqual(['-Xms4096m', '-Xmx4096m']);
     // The flag replaces the whole line of gradle.properties, this limit too.
-    expect(read('android/gradle.properties')).toContain(` ${rest}\n`);
+    expect(read('android/gradle.properties')).toContain(` ${rest.join(' ')}\n`);
   });
 
   it('sets up the caches before the build', () => {
