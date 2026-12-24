@@ -28,6 +28,7 @@ jest.mock('../../services/rag', () => ({
     importDocument: jest.fn(),
     indexDocument: jest.fn(),
     deleteDocument: jest.fn(),
+    deleteLeftovers: jest.fn(),
   },
 }));
 jest.mock('../../services/downloads', () => ({
@@ -115,6 +116,7 @@ describe('DocumentStore', () => {
     indexer.deleteDocument.mockImplementation(async id => {
       rows = rows.filter(item => item.id !== id);
     });
+    indexer.deleteLeftovers.mockResolvedValue(undefined);
     store = new DocumentStore();
     const [[id, callbacks]] = downloads.setCallbacksFor.mock.calls;
     expect(id).toBe(searchModelFile.id);
@@ -426,6 +428,28 @@ describe('DocumentStore', () => {
         'Phone is full',
       );
       expect(store.documents).toEqual([row('c')]);
+    });
+  });
+
+  describe('files of deleted documents (#426)', () => {
+    it('are deleted at each visit, and the list does not wait', async () => {
+      rows = [row('a')];
+      indexer.deleteLeftovers.mockReturnValue(hold().promise);
+      await store.open();
+      await store.open();
+      expect(store.documents).toEqual([row('a')]);
+      expect(indexer.deleteLeftovers).toHaveBeenCalledTimes(2);
+    });
+
+    it('do not break the list when they can not be deleted', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      rows = [row('a')];
+      indexer.deleteLeftovers.mockRejectedValue(new Error('No access'));
+      await store.open();
+      await settle();
+      expect(store.documents).toEqual([row('a')]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
     });
   });
 

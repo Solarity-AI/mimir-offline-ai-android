@@ -170,6 +170,12 @@ export class DocumentStore {
   async open(): Promise<void> {
     await Promise.all([this.readDocuments(), this.findSearchModel()]);
     this.finishCutShort();
+    // Nobody has to wait for this, and the next visit tries it again.
+    documentIndexer
+      .deleteLeftovers()
+      .catch(error =>
+        console.warn('The files of deleted documents were not deleted:', error),
+      );
   }
 
   async downloadSearchModel(): Promise<void> {
