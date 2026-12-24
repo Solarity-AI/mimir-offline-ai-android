@@ -23,6 +23,10 @@ import {
 import {retrieveChunks, type RetrievedChunk} from './retrieve';
 
 const DOCUMENTS_FOLDER = 'documents';
+/** Where `NativeVectorIndex` keeps its files. */
+const VECTORS_FOLDER = 'rag';
+/** The id at the start of the name of each file of a document. */
+const FILE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\.|$)/;
 /** The end of the name of a file that is still being copied. */
 const PART = '.part';
 /** The end of the name of the file next to a document that keeps its pages. */
@@ -89,6 +93,23 @@ export const documentPath = ({filePath}: Pick<StoredDocument, 'filePath'>) =>
 
 const isBrokenIndex = (error: unknown) =>
   BROKEN_INDEX_CODES.includes((error as {code?: string} | null)?.code ?? '');
+
+const namesIn = async (folder: string): Promise<string[]> => {
+  const path = `${RNFS.DocumentDirectoryPath}/${folder}`;
+  // The folder comes with the first document.
+  return (await RNFS.exists(path))
+    ? (await RNFS.readDir(path)).map(({name}) => name)
+    : [];
+};
+
+const removeFile = async (path: string) => {
+  if (await RNFS.exists(path)) {
+    await RNFS.unlink(path);
+  }
+};
+
+const warnNotDeleted = (reason: unknown) =>
+  console.warn('A file of a document was not deleted:', reason);
 
 /** Vectors of another model give wrong matches without an error. */
 const isReady = (document: StoredDocument | null, model: SearchModel) =>
@@ -221,6 +242,36 @@ export class DocumentIndexer {
   }
 
   /**
+   * Deletes the files of documents that are gone: the app was closed before
+   * `deleteDocument` came to them, or they could not be deleted then.
+   */
+  async deleteLeftovers(): Promise<void> {
+    const [files, vectorFiles] = await Promise.all([
+      namesIn(DOCUMENTS_FOLDER),
+      namesIn(VECTORS_FOLDER),
+    ]);
+    // The rows are read last: an import makes its row before its files, so
+    // each file found above that is still in use has a row by now.
+    const documents = await this.deps.repository.getDocuments();
+    const kept = new Set(documents.map(({id}) => id));
+    const leftoverId = (name: string) => {
+      const id = FILE_ID.exec(name)?.[0];
+      return id && !kept.has(id) ? id : undefined;
+    };
+    // Sorted, a document comes before its pages, see `deleteFiles`.
+    for (const name of files.filter(leftoverId).sort()) {
+      await removeFile(
+        `${RNFS.DocumentDirectoryPath}/${DOCUMENTS_FOLDER}/${name}`,
+      ).catch(warnNotDeleted);
+    }
+    for (const id of new Set(vectorFiles.map(leftoverId))) {
+      if (id) {
+        await this.deps.vectorIndex.deleteIndex(id).catch(warnNotDeleted);
+      }
+    }
+  }
+
+  /**
    * The parts of these documents that answer a question, best first. Finds
    * nothing once `signal` stops it.
    */
@@ -304,20 +355,15 @@ export class DocumentIndexer {
 
   private async deleteFiles(document: StoredDocument): Promise<void> {
     const path = documentPath(document);
-    const remove = async (file: string) => {
-      if (await RNFS.exists(file)) {
-        await RNFS.unlink(file);
-      }
-    };
     const results = await Promise.allSettled([
       this.deps.vectorIndex.deleteIndex(document.id),
-      remove(`${path}${PART}`),
+      removeFile(`${path}${PART}`),
       // The pages go last: without the document nothing saves them again.
-      remove(path).finally(() => remove(`${path}${SAVED_PAGES}`)),
+      removeFile(path).finally(() => removeFile(`${path}${SAVED_PAGES}`)),
     ]);
     for (const result of results) {
       if (result.status === 'rejected') {
-        console.warn('A file of a document was not deleted:', result.reason);
+        warnNotDeleted(result.reason);
       }
     }
   }

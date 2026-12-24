@@ -1,3 +1,5 @@
+import {randomUUID} from 'crypto';
+
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import {documentRepository} from '../../../repositories/DocumentRepository';
@@ -395,6 +397,105 @@ describe('DocumentIndexer', () => {
     });
     expect(await importFile('a.pdf', ['battery'])).toBeNull();
     await expectNothingLeft();
+  });
+
+  describe('files of deleted documents (#426)', () => {
+    const DIR = RNFS.DocumentDirectoryPath;
+    const GONE = '0b1f7a52-3c4d-4e5f-8a9b-0c1d2e3f4a5b';
+    const onPhone = () =>
+      Object.keys(files).filter(path => path.startsWith(DIR));
+
+    beforeEach(() => {
+      // Ids as on the phone: they are in the names of the files.
+      jest
+        .spyOn(jest.requireMock('uuid'), 'v4')
+        .mockImplementation(() => randomUUID());
+      jest
+        .mocked(RNFS.exists)
+        .mockImplementation(
+          async path =>
+            path in files || [`${DIR}/documents`, `${DIR}/rag`].includes(path),
+        );
+      jest.mocked(RNFS.readDir).mockImplementation(async folder => {
+        const names =
+          folder === `${DIR}/rag`
+            ? [...vectorIndex.files.keys()].map(id => `${id}.f32`)
+            : onPhone().map(path => path.slice(`${folder}/`.length));
+        return names.map(name => ({name})) as any;
+      });
+    });
+
+    afterEach(() => {
+      jest.mocked(jest.requireMock('uuid').v4).mockRestore();
+    });
+
+    it('are deleted after the app was closed in between', async () => {
+      const kept = await importReady('kept.pdf', ['battery']);
+      const gone = await importReady('gone.pdf', ['price']);
+      const [keptPath, gonePath] = [kept, gone].map(
+        ({filePath}) => `${DIR}/${filePath}`,
+      );
+      files[`${keptPath}.pages`] = files[`${gonePath}.pages`] = ['saved'];
+      files[`${DIR}/documents/${GONE}.pdf.part`] = ['half'];
+      files[`${DIR}/documents/${GONE}`] = ['no extension'];
+      files[`${DIR}/documents/other.txt`] = ['not a document'];
+      // Only the rows are deleted.
+      await documentRepository.deleteDocument(gone.id);
+
+      await indexer.deleteLeftovers();
+      expect(onPhone().sort()).toEqual(
+        [keptPath, `${keptPath}.pages`, `${DIR}/documents/other.txt`].sort(),
+      );
+      expect([...vectorIndex.files.keys()]).toEqual([kept.id]);
+    });
+
+    it('are tried again, and 1 that fails does not stop the others', async () => {
+      const paths = ['.docx', '.pdf'].map(
+        end => `${DIR}/documents/${GONE}${end}`,
+      );
+      paths.forEach(path => (files[path] = ['text']));
+      vectorIndex.files.set(GONE, {dim: 1, values: [1]});
+      jest.mocked(RNFS.unlink).mockRejectedValueOnce(new Error('Busy'));
+
+      await indexer.deleteLeftovers();
+      expect(onPhone()).toEqual([paths[0]]);
+      expect(vectorIndex.files.size).toBe(0);
+      await indexer.deleteLeftovers();
+      expect(onPhone()).toEqual([]);
+    });
+
+    it('do not include those of an import that starts meanwhile', async () => {
+      const list = jest.mocked(RNFS.readDir).getMockImplementation()!;
+      let imported: Promise<unknown> | undefined;
+      // Its files are there when the clean-up looks, its row came after the start.
+      const importOnce = () =>
+        (imported ??= importFile('new.pdf', ['battery']));
+      jest.mocked(RNFS.readDir).mockImplementation(async folder => {
+        await importOnce();
+        return list(folder);
+      });
+
+      await indexer.deleteLeftovers();
+      expect(onPhone()).toHaveLength(1);
+      expect(vectorIndex.files.size).toBe(1);
+    });
+
+    it('stay when the list can not be read', async () => {
+      const path = `${DIR}/documents/${GONE}.pdf`;
+      files[path] = ['text'];
+      const read = jest
+        .spyOn(documentRepository, 'getDocuments')
+        .mockRejectedValueOnce(new Error('database'));
+      await expect(indexer.deleteLeftovers()).rejects.toThrow('database');
+      read.mockRestore();
+      expect(onPhone()).toEqual([path]);
+    });
+
+    it('are none before the first document', async () => {
+      jest.mocked(RNFS.exists).mockResolvedValue(false);
+      jest.mocked(RNFS.readDir).mockRejectedValue(new Error('No folder'));
+      await expect(indexer.deleteLeftovers()).resolves.toBeUndefined();
+    });
   });
 
   it('finds the parts that answer a question, only in the chosen documents', async () => {
