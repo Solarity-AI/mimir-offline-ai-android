@@ -1,5 +1,5 @@
 import * as RNFS from '@dr.pogodin/react-native-fs';
-import {makeAutoObservable, observable, runInAction} from 'mobx';
+import {makeAutoObservable, observable, observableRef, runInAction} from 'mobx';
 
 import {
   documentRepository,
@@ -69,8 +69,8 @@ export class DocumentStore {
 
   constructor() {
     makeAutoObservable(this, {
-      documents: observable.ref,
-      asking: observable.ref,
+      documents: observableRef,
+      asking: observableRef,
     });
     downloadManager.setCallbacksFor(searchModelFile.id, {
       onProgress: (_id, {progress}) =>

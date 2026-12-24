@@ -27,7 +27,7 @@ module.exports = {
   setupFiles: ['./jest/setup.ts'],
   setupFilesAfterEnv: ['./jest/setupFilesAfterEnv.ts'],
   transformIgnorePatterns: [
-    'node_modules/(?!(@flyerhq|@react-native|react-native|react-native-url-polyfill|uuid|react-native-reanimated|react-native-gesture-handler|react-native-vector-icons|react-native-image-viewing|react-native-parsed-text|@react-navigation/.*|@react-native-masked-view/masked-view|react-native-linear-gradient|react-native-picker-select|react-native-paper|react-native-keyboard-controller|react-native-drawer-layout|react-native-code-highlighter|react-native-enriched-markdown|react-syntax-highlighter|trim-newlines|react-native-worklets)/)',
+    'node_modules/(?!(@flyerhq|mobx|mobx-react|mobx-react-lite|@react-native|react-native|react-native-url-polyfill|uuid|react-native-reanimated|react-native-gesture-handler|react-native-vector-icons|react-native-image-viewing|react-native-parsed-text|@react-navigation/.*|@react-native-masked-view/masked-view|react-native-linear-gradient|react-native-picker-select|react-native-paper|react-native-keyboard-controller|react-native-drawer-layout|react-native-code-highlighter|react-native-enriched-markdown|react-syntax-highlighter|trim-newlines|react-native-worklets)/)',
   ],
   testMatch: [
     '**/__tests__/**/*.test.[jt]s?(x)',
@@ -76,7 +76,8 @@ module.exports = {
       '<rootDir>/__mocks__/external/@nozbe/watermelondb/Model.js',
     '@nozbe/simdjson': '<rootDir>/__mocks__/external/@nozbe/simdjson.js',
     '@nozbe/sqlite': '<rootDir>/__mocks__/external/@nozbe/sqlite.js',
-    'mobx-persist-store': '<rootDir>/__mocks__/external/mobx-persist-store.js',
+    '^mobx-persist-store$':
+      '<rootDir>/__mocks__/external/mobx-persist-store.js',
     'react-native-image-picker':
       '<rootDir>/__mocks__/external/react-native-image-picker.js',
     'react-native-vision-camera':
