@@ -78,6 +78,16 @@ describe('the eval set', () => {
   });
 });
 
+describe('the scanned handbook', () => {
+  it('has 3 pages that are only pictures, so its text comes from the text recognition', () => {
+    const pdf = readFileSync(join(DIR, 'scans/handbook-scan.pdf'), 'latin1');
+    expect(pdf.match(/\/Type \/Page\s/g)).toHaveLength(3);
+    expect(pdf.match(/\/DCTDecode/g)).toHaveLength(3);
+    expect(pdf).not.toContain('/Font');
+    expect(pdf.length).toBeLessThan(200 * 1024);
+  });
+});
+
 describe('validateEvalDataset', () => {
   const check = (questions: unknown) => () =>
     validateEvalDataset({questions}, {'a.pdf': 3});
