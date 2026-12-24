@@ -111,9 +111,11 @@ describe('ModelCard', () => {
     act(() => {
       fireEvent.press(getByText(l10n.en.common.dismiss));
     });
+    // The 1st poll still finds the snackbar. Compare before `expect`: a failed
+    // `toBeNull()` prints the whole element tree, which takes seconds.
     await waitFor(() => {
-      expect(queryByText(l10n.en.common.dismiss)).toBeNull();
-      expect(queryByTestId('memory-warning-snackbar')).toBeNull();
+      expect(queryByText(l10n.en.common.dismiss) === null).toBe(true);
+      expect(queryByTestId('memory-warning-snackbar') === null).toBe(true);
     });
   }, 10000);
 
