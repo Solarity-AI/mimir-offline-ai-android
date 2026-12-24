@@ -47,6 +47,17 @@ describe('Android build workflow', () => {
     expect(workflow.match(/METRO_KEPT_CACHE/g)).toHaveLength(1);
   });
 
+  // The packer holds the whole APK in memory. With the 2 GB of
+  // gradle.properties, 2 of the 1st 10 builds with these caches ran out of it.
+  it('gives the APK build 4 GB of Java memory', () => {
+    const [, megabytes, rest] = gradleCall('assembleProdDebug').match(
+      / -Dorg\.gradle\.jvmargs="-Xmx(\d+)m ([^"]+)" /,
+    );
+    expect(Number(megabytes)).toBeGreaterThanOrEqual(4096);
+    // The flag replaces the whole line of gradle.properties, this limit too.
+    expect(read('android/gradle.properties')).toContain(` ${rest}\n`);
+  });
+
   it('sets up the caches before the build', () => {
     const setup = workflow.indexOf('bash scripts/ci/setup-ccache.sh');
     const trim = workflow.indexOf('node scripts/ci/trim-build-caches.js');
@@ -138,6 +149,7 @@ describe('metro-kept-cache.js', () => {
       'metro.config.js',
       'package.json',
       'yarn.lock',
+      '.svgrrc',
       'patches/a.patch',
     ]) {
       fs.writeFileSync(path.join(dir, file), file);
@@ -164,6 +176,8 @@ describe('metro-kept-cache.js', () => {
     'metro.config.js',
     'package.json',
     'yarn.lock',
+    '.svgrrc',
+    'svgr.config.js',
     'patches/a.patch',
     'patches/new.patch',
   ])('finds no old result after a change to %s', file => {

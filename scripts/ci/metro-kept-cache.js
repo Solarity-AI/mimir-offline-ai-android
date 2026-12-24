@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 
 // What shapes a transform besides the file itself: the configs, the package
-// versions (yarn.lock) with the patches on top of them, and the variables
-// babel.config.js reads.
+// versions (yarn.lock) with the patches on top of them, the settings for SVG
+// files, and the variables babel.config.js reads.
 const FILES = [
   'babel.config.js',
   'metro.config.js',
@@ -26,6 +26,8 @@ const FILES = [
 const VARIABLES = ['BABEL_ENV', 'NODE_ENV', 'E2E_BUILD', 'E2E_SKIP_ONBOARDING'];
 
 function cacheVersion(root) {
+  // .svgrrc today; svgr.config.js and a few other names work too.
+  const svgSettings = fs.readdirSync(root).filter(name => /svgr/.test(name));
   const patches = fs
     .readdirSync(path.join(root, 'patches'), {
       recursive: true,
@@ -36,7 +38,7 @@ function cacheVersion(root) {
   // The checkout folder too: the 2 runners of a host share its disk, and a
   // result may hold the path it was made at.
   const hash = createHash('sha256').update(JSON.stringify(root));
-  for (const file of [...FILES, ...patches.sort()]) {
+  for (const file of [...FILES, ...svgSettings.sort(), ...patches.sort()]) {
     const content = fs.readFileSync(path.join(root, file));
     hash.update(JSON.stringify([file, content.length])).update(content);
   }

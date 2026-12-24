@@ -60,6 +60,10 @@ jobs:
           bash scripts/ci/setup-ccache.sh
           node scripts/ci/trim-build-caches.js
 
+      # The packer loads the whole APK into Java memory, on all cores at once. In
+      # the 2 GB of gradle.properties the garbage collector cannot always keep up,
+      # and a build then ends with "Java heap space". 4 GB leaves room to pack
+      # without waiting for it.
       - name: Build the debug APK
         working-directory: android
         run: |
@@ -67,7 +71,7 @@ jobs:
           export ANDROID_NDK_LINK_JOBS="${ANDROID_NDK_LINK_JOBS:-1}"
           export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$ANDROID_NDK_MAX_JOBS}"
           export METRO_KEPT_CACHE="$HOME/.cache/metro"
-          ./gradlew --no-daemon --build-cache --stacktrace --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdDebug
+          ./gradlew --no-daemon --build-cache --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=512m" --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdDebug
           if [ -n "${CCACHE_STATSLOG:-}" ]; then "$CMAKE_CXX_COMPILER_LAUNCHER" --show-log-stats || true; fi
 
       # Without the build cache: with it, Gradle takes the last result of a test
