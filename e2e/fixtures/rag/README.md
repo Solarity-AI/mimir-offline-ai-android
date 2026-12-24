@@ -10,6 +10,10 @@
 
 The products, companies and numbers are made up. The files have the same license as this repository. Their text is not compressed, so a test can read it without a PDF library.
 
+## `scans/handbook-scan.pdf`
+
+Pages 1 to 3 of `handbook.pdf` as slightly tilted, blurred and noisy pictures, without any typed text. It is not part of the eval set: `e2e/specs/features/scanned-pdf-ocr.spec.ts` uses it to check that the phone reads scanned pages and cites the right one.
+
 ## `qa.json`
 
 `questions` holds 10 questions per file:
