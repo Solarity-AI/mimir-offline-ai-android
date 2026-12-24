@@ -117,6 +117,17 @@ describe('citationsIn', () => {
     expect(cited('A [1, 3] and B [2,1].')).toEqual([1, 3, 2]);
   });
 
+  it('reads a range of numbers', () => {
+    expect(cited('A [1-3].')).toEqual([1, 2, 3]);
+    expect(cited('A [2 – 3] and B [1].')).toEqual([2, 3, 1]);
+    expect(cited('A [3, 1-2].')).toEqual([3, 1, 2]);
+  });
+
+  it('takes from a range only the numbers with a source', () => {
+    expect(cited('A [2-999999999999].')).toEqual([2, 3]);
+    expect(cited('A [7-9], B [2026-12-23].')).toEqual([]);
+  });
+
   it('ignores a number without a source', () => {
     expect(cited('A [99], B [0], C [-1], D [x], E [].')).toEqual([]);
     expect(cited('A [2, 99].')).toEqual([2]);
@@ -135,6 +146,15 @@ describe('withoutCitations', () => {
   it('takes out the markers with the blank before them', () => {
     expect(withoutCitations('Every 500 hours [2]. Use oil [1, 3][4].')).toBe(
       'Every 500 hours. Use oil.',
+    );
+  });
+
+  it('takes out a range, but not a date', () => {
+    expect(withoutCitations('Use oil [1-3], no water [1, 2–3].')).toBe(
+      'Use oil, no water.',
+    );
+    expect(withoutCitations('Signed [2026-12-23].')).toBe(
+      'Signed [2026-12-23].',
     );
   });
 
