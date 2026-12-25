@@ -148,11 +148,15 @@ export class ASRStore {
   }
 
   /**
-   * True while a local chat model generates on the CPU. Whisper competes
-   * with it for the same cores, so transcription waits for the reply.
+   * True while a local chat model generates on the CPU, for the chat or for a
+   * request to the local API server. Whisper competes with it for the same
+   * cores, so transcription waits for the reply.
    */
   get chatBusyOnCpu(): boolean {
-    return modelStore.inferencing && modelStore.context?.gpu === false;
+    return (
+      (modelStore.inferencing || modelStore.isGenerationHeld) &&
+      modelStore.context?.gpu === false
+    );
   }
 
   /**
