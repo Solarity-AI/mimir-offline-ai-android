@@ -1,7 +1,8 @@
-import {toJS} from 'mobx';
+import {toJS, when} from 'mobx';
 
 import {LocalCompletionEngine} from '../../api/completionEngines';
 import {
+  asrStore,
   chatSessionStore,
   defaultCompletionSettings,
   modelStore,
@@ -161,6 +162,18 @@ async function completeStreaming(
 }
 
 /**
+ * Waits until whisper has written down the dictation segment it works on.
+ * Call it with the lease held: the next segment then waits for this request.
+ */
+async function dictationSettled({signal}: GenerationLease): Promise<void> {
+  if (signal.aborted || !asrStore.decodingOnCpu) {
+    return;
+  }
+  // Rejects only when the lease is aborted, which the caller checks.
+  await when(() => !asrStore.decodingOnCpu, {signal}).catch(() => {});
+}
+
+/**
  * Serves one validated chat request on the generation lease. Every path that
  * is granted a lease ends it, last, once the completion has settled.
  */
@@ -207,9 +220,14 @@ export async function serveChatCompletion(
     channel,
   };
   const onAbort = () => stopQuietly(() => lease.engine.stopCompletion());
-  lease.signal.addEventListener('abort', onAbort, {once: true});
   const unsubscribeClose = channel.onClose(() => lease.abort());
   try {
+    await dictationSettled(lease);
+    if (lease.signal.aborted) {
+      writeError(channel, ABORTED.status, ABORTED);
+      return;
+    }
+    lease.signal.addEventListener('abort', onAbort, {once: true});
     if (request.stream) {
       await completeStreaming(run, request.includeUsage);
     } else {

@@ -282,6 +282,31 @@ describe('ASRStore', () => {
     });
   });
 
+  describe('decodingOnCpu', () => {
+    it.each([
+      [false, true],
+      [true, false],
+    ])('on gpu %s → %s until the last decode settled', async (gpu, busy) => {
+      modelStore.context = {gpu} as any;
+      const [first, second] = [deferred(), deferred()];
+      const cancelled = store.trackDecode(() => first.promise);
+      const next = store.trackDecode(async () => {
+        await second.promise;
+        throw new Error('decode failed');
+      });
+      expect(store.decodingOnCpu).toBe(busy);
+
+      store.resetCapture();
+      first.resolve();
+      await cancelled;
+      expect(store.decodingOnCpu).toBe(busy);
+
+      second.resolve();
+      await expect(next).rejects.toThrow('decode failed');
+      expect(store.decodingOnCpu).toBe(false);
+    });
+  });
+
   describe('spoken language', () => {
     it('starts undetected and keeps what it is set to', () => {
       expect(store.spokenLanguage).toBeNull();

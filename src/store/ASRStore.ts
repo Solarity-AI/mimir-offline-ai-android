@@ -90,6 +90,9 @@ export class ASRStore {
   recordingStartedAt: number | null = null;
   // True while transcription waits for a CPU-bound chat reply to finish.
   waitingForChat: boolean = false;
+  // Dictation segments whisper decodes right now. A cancelled decode counts
+  // until it has settled, so resetCapture leaves this alone.
+  private runningDecodes: number = 0;
   // Not persisted, so after the app is killed the next dictation warns again.
   acceptedCaptureBytes: number | null = null;
 
@@ -158,6 +161,16 @@ export class ASRStore {
       (modelStore.inferencing || modelStore.isGenerationBusy) &&
       modelStore.context?.gpu === false
     );
+  }
+
+  /**
+   * True while whisper writes down dictation next to a chat model on the CPU.
+   * The reverse of `chatBusyOnCpu`: a request to the local API server waits
+   * for it. False while the dictation itself waits, so the two never wait for
+   * each other.
+   */
+  get decodingOnCpu(): boolean {
+    return this.runningDecodes > 0 && modelStore.context?.gpu === false;
   }
 
   /**
@@ -289,6 +302,18 @@ export class ASRStore {
 
   setWaitingForChat(value: boolean): void {
     this.waitingForChat = value;
+  }
+
+  /** Runs one whisper decode and counts it until it has settled. */
+  async trackDecode<T>(decode: () => Promise<T>): Promise<T> {
+    this.runningDecodes += 1;
+    try {
+      return await decode();
+    } finally {
+      runInAction(() => {
+        this.runningDecodes -= 1;
+      });
+    }
   }
 
   async refreshFreeDisk(): Promise<void> {
