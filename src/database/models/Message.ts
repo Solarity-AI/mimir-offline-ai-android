@@ -9,8 +9,12 @@ const optionalText = (value: unknown) =>
   value === undefined || typeof value === 'string';
 const validStep = (step: unknown) =>
   isObject(step) &&
-  optionalText(step.content) &&
-  optionalText(step.reasoningContent) &&
+  // Imports can store null for absent fields alongside valid answer text.
+  // A row containing only nulls has no recoverable step.
+  (Object.keys(step).length === 0 ||
+    Object.values(step).some(value => value !== null)) &&
+  optionalText(step.content ?? undefined) &&
+  optionalText(step.reasoningContent ?? undefined) &&
   (step.toolCalls == null ||
     (Array.isArray(step.toolCalls) && step.toolCalls.every(isObject)));
 

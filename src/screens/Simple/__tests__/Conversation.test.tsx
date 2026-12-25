@@ -60,6 +60,16 @@ it('renders a saved text reply that contains model thinking tags', () => {
   expect(view.queryByText(/<think>/)).toBeNull();
 });
 
+it('renders an imported answer with a null thinking field', () => {
+  const steps = JSON.parse('[{"content":"Kept","reasoningContent":null}]');
+  const view = render(
+    <Conversation messages={[{...turn, steps}]} generating={false} />,
+  );
+  expect(view.getByText('Kept')).toBeTruthy();
+  expect(view.queryByText('Thinking')).toBeNull();
+  expect(view.queryByText(EMPTY_REPLY)).toBeNull();
+});
+
 it('shows emphasis in an answer and leaves code examples intact', () => {
   const finished = {...turn, steps: [{content: 'The sky is **blue**.'}]};
   const view = render(

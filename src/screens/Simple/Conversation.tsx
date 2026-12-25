@@ -286,7 +286,7 @@ const MessageRow = observer(
         const reply = {
           ...readChatReply({
             content: visibleStepContent(step),
-            reasoningContent: step.reasoningContent,
+            reasoningContent: step.reasoningContent ?? undefined,
             partial: partial || interrupted,
           }),
           partial,
