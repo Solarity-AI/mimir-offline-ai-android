@@ -95,13 +95,12 @@ export function useVoiceCapture(
         const prompt = textsRef.current.join(' ').slice(-ASR_PROMPT_CHARS);
         const fixedLanguage = asrStore.spokenLanguage;
         try {
-          const {text, language} = await whisperAsrEngine.transcribe(
-            fromByteArray(pcm),
-            {
+          const {text, language} = await asrStore.trackDecode(() =>
+            whisperAsrEngine.transcribe(fromByteArray(pcm), {
               tier: asrStore.selectedTier,
               language: fixedLanguage ?? undefined,
               prompt: prompt || undefined,
-            },
+            }),
           );
           if (session === sessionRef.current && text.length > 0) {
             textsRef.current.push(text);

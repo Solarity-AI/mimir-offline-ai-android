@@ -396,7 +396,13 @@ describe('a request to the local server during an answer about a document', () =
 
 describe('a voice question about a document', () => {
   /** Records the speech of the fixture. Whisper hears `text` in it. */
-  async function record(text: string): Promise<jest.Mock> {
+  async function record(
+    text: string,
+    transcribe: typeof whisperAsrEngine.transcribe = async () => ({
+      text,
+      language: 'en',
+    }),
+  ): Promise<jest.Mock> {
     let onAudio!: (chunk: string) => void;
     runInAction(() => {
       asrStore.userASROverride = true;
@@ -411,9 +417,7 @@ describe('a voice question about a document', () => {
     jest
       .spyOn(micPermission, 'ensureMicPermission')
       .mockResolvedValue('granted');
-    jest
-      .spyOn(whisperAsrEngine, 'transcribe')
-      .mockResolvedValue({text, language: 'en'});
+    jest.spyOn(whisperAsrEngine, 'transcribe').mockImplementation(transcribe);
     jest.spyOn(whisperAsrEngine, 'release').mockResolvedValue(undefined);
     jest.mocked(AudioRecord.on).mockImplementation(((
       _event: string,
@@ -503,6 +507,78 @@ describe('a voice question about a document', () => {
     expect(onTranscript.mock.calls[0][0]).toBe('When does the contract end?');
     expect(answerOf(second)).toBe('Pear.');
     expect(asrStore.waitingForChat).toBe(false);
+  });
+
+  describe('while whisper writes it down on the CPU', () => {
+    let hear: (text: string) => void;
+    let onTranscript: jest.Mock;
+
+    beforeEach(async () => {
+      runInAction(() => {
+        (modelStore.context as any).gpu = false;
+      });
+      onTranscript = await record(
+        '',
+        () =>
+          new Promise(resolve => {
+            hear = text => resolve({text, language: 'en'});
+          }),
+      );
+      await waitFor(() =>
+        expect(whisperAsrEngine.transcribe).toHaveBeenCalledTimes(1),
+      );
+    });
+
+    it('holds back a request until it is written down', async () => {
+      const request = post('Name a color.');
+      await act(nextTick);
+      expect(modelStore.isGenerationBusy).toBe(true);
+      expect(calls).toHaveLength(0);
+
+      await act(async () => hear('When does the contract end?'));
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await waitFor(() => expect(onTranscript).toHaveBeenCalledTimes(1));
+      expect(onTranscript.mock.calls[0][0]).toBe('When does the contract end?');
+      await act(async () => calls[0].finish('Blue.'));
+      await waitFor(() => expect(request.ended).toBe(true));
+      expect(answerOf(request)).toBe('Blue.');
+      expect(modelStore.isGenerationBusy).toBe(false);
+    });
+
+    it('lets go of a held request that is stopped, without an answer', async () => {
+      const request = post('Name a color.');
+      await act(nextTick);
+      expect(calls).toHaveLength(0);
+
+      modelStore.abortActiveGeneration();
+      await waitFor(() => expect(request.ended).toBe(true));
+      expect(statusOf(request)).toBe(503);
+      expect(modelStore.isGenerationBusy).toBe(false);
+      await act(async () => hear('When does the contract end?'));
+      await waitFor(() => expect(onTranscript).toHaveBeenCalledTimes(1));
+      expect(calls).toHaveLength(0);
+    });
+  });
+
+  it('does not hold back a request when the model runs on the GPU', async () => {
+    runInAction(() => {
+      (modelStore.context as any).gpu = true;
+    });
+    let hear!: (text: string) => void;
+    const onTranscript = await record(
+      '',
+      () =>
+        new Promise(resolve => {
+          hear = text => resolve({text, language: 'en'});
+        }),
+    );
+    const request = post('Name a color.');
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => calls[0].finish('Blue.'));
+    await waitFor(() => expect(request.ended).toBe(true));
+    expect(onTranscript).not.toHaveBeenCalled();
+    await act(async () => hear('When does the contract end?'));
+    await waitFor(() => expect(onTranscript).toHaveBeenCalledTimes(1));
   });
 
   it('waits for a request that the server answers, and keeps its source', async () => {

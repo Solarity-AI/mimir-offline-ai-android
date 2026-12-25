@@ -41,6 +41,7 @@ class MockASRStore {
   inputLevels: number[] = [];
   recordingStartedAt: number | null = null;
   waitingForChat = false;
+  runningDecodes = 0;
   acceptedCaptureBytes: number | null = null;
 
   init: jest.Mock;
@@ -50,6 +51,7 @@ class MockASRStore {
   selectTier: jest.Mock;
   setSpokenLanguage: jest.Mock;
   setWaitingForChat: jest.Mock;
+  trackDecode: jest.Mock;
   refreshFreeDisk: jest.Mock;
   downloadModel: jest.Mock;
   deleteModel: jest.Mock;
@@ -68,6 +70,7 @@ class MockASRStore {
       selectTier: false,
       setSpokenLanguage: false,
       setWaitingForChat: false,
+      trackDecode: false,
       refreshFreeDisk: false,
       downloadModel: false,
       deleteModel: false,
@@ -107,6 +110,18 @@ class MockASRStore {
       runInAction(() => {
         this.waitingForChat = value;
       });
+    });
+    this.trackDecode = jest.fn(async (decode: () => Promise<unknown>) => {
+      runInAction(() => {
+        this.runningDecodes += 1;
+      });
+      try {
+        return await decode();
+      } finally {
+        runInAction(() => {
+          this.runningDecodes -= 1;
+        });
+      }
     });
     this.refreshFreeDisk = jest.fn().mockResolvedValue(undefined);
     this.downloadModel = jest.fn().mockResolvedValue(undefined);
@@ -154,6 +169,10 @@ class MockASRStore {
       (mockModelStore.inferencing || mockModelStore.isGenerationBusy) &&
       mockModelStore.context?.gpu === false
     );
+  }
+
+  get decodingOnCpu(): boolean {
+    return this.runningDecodes > 0 && mockModelStore.context?.gpu === false;
   }
 
   get asrAvailable(): boolean {
