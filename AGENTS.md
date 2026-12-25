@@ -65,6 +65,12 @@ The fork plan adds these modules; new code for them goes in their own folders:
 
 ## More
 
+- What the app is for and what it never does: [docs/PRODUCT.md](docs/PRODUCT.md).
+
+- How it looks: [DESIGN.md](DESIGN.md).
+
+- What it protects and which changes need a maintainer: [docs/SECURITY.md](docs/SECURITY.md).
+
 - Labels: [docs/LABELS.md](docs/LABELS.md).
 
 - E2E builds and specs: [e2e/README.md](e2e/README.md).
