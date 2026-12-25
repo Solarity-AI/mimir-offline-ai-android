@@ -109,6 +109,8 @@ export async function startLocalApiHarness(): Promise<LocalApiHarness> {
   const slot = new GenerationSlot();
   replaceModule('api/completionEngines', {LocalCompletionEngine: StubEngine});
   replaceModule('store', {
+    // No dictation runs here, so no request waits for it.
+    asrStore: {decodingOnCpu: false},
     chatSessionStore: {newChatCompletionSettings: {}},
     defaultCompletionSettings: {},
     modelStore: {
