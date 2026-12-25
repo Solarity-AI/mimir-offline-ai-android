@@ -1,4 +1,4 @@
-import React, {useContext, useState} from 'react';
+import React, {useContext, useLayoutEffect, useRef, useState} from 'react';
 import {
   Alert,
   FlatList,
@@ -23,6 +23,9 @@ import {ANSWER_REPORT_URL, formatAnswerReport} from '../../utils/answerReport';
 import {userId, visibleStepContent} from '../../utils/chat';
 import {MessageType} from '../../utils/types';
 import {useSimpleColors} from './theme';
+
+const initialRows = 10;
+const listOrigin = {x: 0, y: 0};
 
 // Keep generated links and images inert. Format ordinary emphasis without
 // interpreting code examples or changing what is stored in chat history.
@@ -195,13 +198,37 @@ const MessageRow = observer(
   ({
     message,
     busy,
+    retryQuestion,
+    onRetry,
     onOpenSource,
   }: {
     message: MessageType.Any;
     busy: boolean;
+    retryQuestion?: string;
+    onRetry?: (text: string) => void;
     onOpenSource?: OpenSource;
   }) => {
     const c = useSimpleColors();
+    const l10n = useContext(L10nContext);
+    const interrupted = message.metadata?.interrupted === true;
+    const recovery = (interrupted || retryQuestion) && (
+      <View>
+        <Text style={[styles.label, {color: c.muted}]}>
+          {l10n.components.bubble.interrupted}
+        </Text>
+        {retryQuestion && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={!onRetry}
+            onPress={() => onRetry?.(retryQuestion)}
+            style={styles.disclosure}>
+            <Text style={[styles.label, {color: onRetry ? c.accent : c.muted}]}>
+              {l10n.chat.tryAgain}
+            </Text>
+          </Pressable>
+        )}
+      </View>
+    );
     // An answer with its result is finished, also while another chat is answered.
     const generating = busy && !message.metadata?.completionResult;
 
@@ -221,7 +248,7 @@ const MessageRow = observer(
           ...readChatReply({
             content: visibleStepContent(step),
             reasoningContent: step.reasoningContent,
-            partial,
+            partial: partial || interrupted,
           }),
           partial,
         };
@@ -231,6 +258,7 @@ const MessageRow = observer(
           {replies.map((reply, i) => (
             <Reply key={i} {...reply} />
           ))}
+          {recovery}
           {!generating && (
             <Sources
               replies={replies}
@@ -249,10 +277,12 @@ const MessageRow = observer(
           text: message.text,
           content: completion?.content,
           reasoningContent: completion?.reasoning_content,
+          partial: interrupted,
         });
         return (
           <View testID="ai-message" style={styles.response}>
             <Reply {...reply} />
+            {recovery}
             {!generating && <ReportAnswer replies={[reply]} />}
           </View>
         );
@@ -267,6 +297,7 @@ const MessageRow = observer(
           <Text selectable style={[styles.body, {color: c.text}]}>
             {message.text}
           </Text>
+          {recovery}
         </View>
       );
     }
@@ -282,11 +313,15 @@ const MessageRow = observer(
 export function Conversation({
   messages,
   generating,
+  openAtNewest = false,
+  onRetry,
   compactHeight = false,
   onOpenSource,
 }: {
   messages: MessageType.Any[];
   generating: boolean;
+  openAtNewest?: boolean;
+  onRetry?: (text: string) => void;
   /** Size the list to its messages, so a short chat ends at the composer. */
   compactHeight?: boolean;
   /** Opens the place in a document that an answer names. */
@@ -294,11 +329,57 @@ export function Conversation({
 }) {
   const {height} = useWindowDimensions();
   const latest = messages[0];
-  // New tokens grow below the existing rows. Only a drag moves the viewport.
+  const list = useRef<FlatList<MessageType.Any>>(null);
+  const [opening] = useState(() =>
+    openAtNewest && !generating && latest
+      ? {id: latest.id, index: Math.max(0, messages.length - initialRows)}
+      : undefined,
+  );
+  const followingLayout = useRef(!!opening);
+  const stopFollowing = () => {
+    followingLayout.current = false;
+  };
+  useLayoutEffect(() => {
+    if (generating || latest?.id !== opening?.id) {
+      followingLayout.current = false;
+    }
+  }, [generating, latest?.id, opening]);
+  const ordered = [...messages].reverse();
+  const retryQuestion = (message: MessageType.Any, index: number) => {
+    if (message.type === 'text' && message.author.id === userId) {
+      return !generating && message.id === latest?.id
+        ? message.text
+        : undefined;
+    }
+    if (message.metadata?.interrupted) {
+      for (let i = index - 1; i >= 0; i--) {
+        const prior = ordered[i];
+        if (prior.type === 'text' && prior.author.id === userId) {
+          return prior.text;
+        }
+      }
+    }
+    return undefined;
+  };
   return (
     <FlatList
+      ref={list}
+      initialNumToRender={initialRows}
+      initialScrollIndex={opening?.index}
+      // Mount the newest batch, then align it using the measured native height.
+      contentOffset={opening ? listOrigin : undefined}
+      onContentSizeChange={(_, contentHeight) => {
+        if (followingLayout.current && contentHeight > 0) {
+          list.current?.scrollToOffset({
+            offset: contentHeight,
+            animated: false,
+          });
+        }
+      }}
+      onTouchStart={stopFollowing}
+      onScrollBeginDrag={stopFollowing}
       scrollsChildToFocus={false}
-      data={[...messages].reverse()}
+      data={ordered}
       keyboardDismissMode="none"
       scrollsToTop={false}
       keyExtractor={message => message.id}
@@ -312,10 +393,12 @@ export function Conversation({
         },
       ]}
       keyboardShouldPersistTaps="handled"
-      renderItem={({item}) => (
+      renderItem={({item, index}) => (
         <MessageRow
           message={item}
           busy={generating && item.id === latest?.id}
+          retryQuestion={retryQuestion(item, index)}
+          onRetry={onRetry}
           onOpenSource={onOpenSource}
         />
       )}

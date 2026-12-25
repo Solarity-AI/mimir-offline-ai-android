@@ -3,4 +3,6 @@
     <string name="download_channel_name">Model downloads</string>
     <string name="background_proof_channel_name">Test runs</string>
     <string name="background_proof_title">Mimir test run</string>
+    <string name="answer_channel">Chat replies</string>
+    <string name="writing_answer">Mimir is writing a reply</string>
 </resources>

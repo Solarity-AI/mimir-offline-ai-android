@@ -78,6 +78,71 @@ const prompt: MessageType.Text = {
   text: 'Which city?',
 };
 
+it('offers recovery when an answer was interrupted before displaying text', () => {
+  const retry = jest.fn();
+  const cut = {...turn, steps: [], metadata: {interrupted: true}};
+  const view = render(
+    <Conversation
+      messages={[cut, prompt]}
+      generating={false}
+      onRetry={retry}
+    />,
+  );
+  expect(view.getByText('Interrupted')).toBeTruthy();
+  expect(view.queryByText(EMPTY_REPLY)).toBeNull();
+  expect(view.queryByText('Writing…')).toBeNull();
+  fireEvent.press(view.getByRole('button', {name: 'Try again'}));
+  expect(retry).toHaveBeenCalledWith(prompt.text);
+});
+
+it.each(['drag', 'send'])(
+  'opens a saved chat at the measured end across 36 uneven rows, then holds it on %s',
+  action => {
+    const rows = Array.from({length: 36}, (_, index) => ({
+      ...turn,
+      id: String(index),
+      steps: [{content: String(index).repeat(10 + index * 17)}],
+    })).reverse();
+    const view = render(
+      <Conversation messages={rows} generating={false} openAtNewest />,
+    );
+    const list = () => view.UNSAFE_getByType(FlatList);
+    expect(view.queryByText(rows[0].steps[0].content)).toBeTruthy();
+    let height = 950;
+    let offset = 0;
+    const viewport = 400;
+    const scroll = jest
+      .spyOn(list().instance, 'scrollToOffset')
+      .mockImplementation((...args) => {
+        const position = args[0] as {offset: number};
+        offset = Math.min(height - viewport, position.offset);
+      });
+    // Layout can correct its estimate when uneven cells are measured.
+    act(() => list().props.onContentSizeChange?.(360, height));
+    height = 2971;
+    act(() => list().props.onContentSizeChange?.(360, height));
+    expect(offset).toBe(height - viewport);
+    scroll.mockClear();
+    if (action === 'drag') {
+      act(() =>
+        list().props.onScrollBeginDrag?.({
+          nativeEvent: {contentOffset: {x: 0, y: 600}},
+        }),
+      );
+    } else {
+      view.rerender(
+        <Conversation
+          messages={[turn, prompt, ...rows]}
+          generating
+          openAtNewest
+        />,
+      );
+    }
+    act(() => list().props.onContentSizeChange?.(360, 3400));
+    expect(scroll).not.toHaveBeenCalled();
+  },
+);
+
 it.each([false, true])(
   'keeps the reading offset on send and across 51 streamed chunks (manually scrolled: %s)',
   manual => {

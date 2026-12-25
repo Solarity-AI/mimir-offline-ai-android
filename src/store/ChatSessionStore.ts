@@ -1,6 +1,7 @@
 import {makeAutoObservable, runInAction} from 'mobx';
 import {differenceInCalendarDays, isToday, isYesterday} from 'date-fns';
 import * as RNFS from '@dr.pogodin/react-native-fs';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
   AgentStep,
@@ -67,6 +68,22 @@ const DEFAULT_GROUP_NAMES = {
 };
 
 export const NEW_CHAT_DRAFT_KEY = '__new_chat__';
+const LAST_CHAT = 'ChatSessionStore.lastChat';
+const draftKey = (id: string) => `ChatSessionStore.draft.${id}`;
+
+// Submit edits directly to Android's serial storage queue. A debounce timer
+// may never run after Home. Never log a storage error containing draft text.
+async function remember(key: string, value: string | null) {
+  try {
+    if (value === null) {
+      await AsyncStorage.removeItem(key);
+    } else {
+      await AsyncStorage.setItem(key, value);
+    }
+  } catch {
+    console.warn('Could not save the current chat or draft.');
+  }
+}
 
 export const defaultCompletionSettings = {...defaultCompletionParams};
 delete defaultCompletionSettings.prompt;
@@ -98,8 +115,9 @@ class ChatSessionStore {
   // Migration status
   isMigrating: boolean = false;
   migrationComplete: boolean = false;
-  // Draft autosave: ephemeral map of sessionId → unsent input text
   sessionDrafts: Map<string, string> = new Map();
+  private selectionVersion = 0;
+  private editedDuringStartup?: Set<string>;
   // Selection mode state
   isSelectionMode: boolean = false;
   selectedSessionIds: Set<string> = new Set();
@@ -131,6 +149,8 @@ class ChatSessionStore {
   }
 
   async initialize() {
+    const version = this.selectionVersion;
+    this.editedDuringStartup = new Set();
     try {
       // First check if migration is needed without setting isMigrating flag
       // This is a quick check that just looks for the flag file
@@ -158,6 +178,7 @@ class ChatSessionStore {
 
       // Load data from database (whether migration happened or not)
       await this.loadSessionList();
+      await this.resumeChat(version);
       await this.loadGlobalSettings();
     } catch (error) {
       console.error('Failed to initialize ChatSessionStore:', error);
@@ -165,7 +186,48 @@ class ChatSessionStore {
         this.isMigrating = false;
         this.migrationComplete = false;
       });
+    } finally {
+      runInAction(() => {
+        this.editedDuringStartup = undefined;
+      });
     }
+  }
+
+  private async resumeChat(version: number) {
+    // Only read drafts belonging to chats that still exist. Messages stay
+    // in their original database and only the selected chat is opened.
+    const ids = [NEW_CHAT_DRAFT_KEY, ...this.sessions.map(s => s.id)];
+    let saved: Map<string, string | null>;
+    try {
+      saved = new Map(
+        await AsyncStorage.multiGet([LAST_CHAT, ...ids.map(draftKey)]),
+      );
+    } catch {
+      console.warn('Could not restore the current chat or drafts.');
+      return;
+    }
+    runInAction(() => {
+      for (const id of ids) {
+        const draft = saved.get(draftKey(id));
+        if (draft && !this.editedDuringStartup?.has(id)) {
+          this.sessionDrafts.set(id, draft);
+        }
+      }
+    });
+    const last = saved.get(LAST_CHAT);
+    if (
+      last &&
+      version === this.selectionVersion &&
+      this.sessions.some(s => s.id === last)
+    ) {
+      await this.setActiveSession(last);
+    }
+  }
+
+  private selectChat(id: string | null) {
+    this.selectionVersion++;
+    this.activeSessionId = id;
+    remember(LAST_CHAT, id);
   }
 
   // Helper method to check if migration is needed without setting isMigrating flag
@@ -260,6 +322,7 @@ class ChatSessionStore {
 
   async loadSessionList(): Promise<void> {
     try {
+      const knownIds = new Set(this.sessions.map(s => s.id));
       const sessions = await chatSessionRepository.getAllSessions();
 
       // Convert to SessionMetaData format
@@ -302,7 +365,12 @@ class ChatSessionStore {
       }
 
       runInAction(() => {
-        this.sessions = sessionMetadata;
+        // A first send can create a chat while the history read is pending.
+        const added = this.sessions.filter(s => !knownIds.has(s.id));
+        this.sessions = [
+          ...sessionMetadata.filter(s => !added.some(a => a.id === s.id)),
+          ...added,
+        ];
       });
     } catch (error) {
       console.error('Failed to load session list:', error);
@@ -332,7 +400,7 @@ class ChatSessionStore {
 
       runInAction(() => {
         this.sessions = this.sessions.filter(session => session.id !== id);
-        this.sessionDrafts.delete(id);
+        this.clearDraft(id);
         this.dismissedBannerVariants = new Set();
       });
     } catch (error) {
@@ -360,7 +428,7 @@ class ChatSessionStore {
       // Do not copy completion settings from session to global settings
       // Instead, preserve global settings as they are
       this.exitEditMode();
-      this.activeSessionId = null;
+      this.selectChat(null);
       this.lastCompletionResult = undefined;
       this.dismissedBannerVariants = new Set();
       this.consecutiveFullFailures = 0;
@@ -394,16 +462,23 @@ class ChatSessionStore {
   }
 
   async setActiveSession(sessionId: string): Promise<void> {
+    const version = ++this.selectionVersion;
     const session = this.sessions.find(s => s.id === sessionId);
 
     // Lazy-load messages if not already loaded
     if (session && !session.messagesLoaded) {
       await this.loadSessionMessages(sessionId);
+      if (
+        version !== this.selectionVersion ||
+        !this.sessions.includes(session)
+      ) {
+        return;
+      }
     }
 
     runInAction(() => {
       this.exitEditMode();
-      this.activeSessionId = sessionId;
+      this.selectChat(sessionId);
       // Don't modify global settings when changing sessions
       this.newChatPalId = undefined;
       this.newChatSettingsSource = 'pal'; // Reset for consistency
@@ -654,7 +729,7 @@ class ChatSessionStore {
 
       runInAction(() => {
         this.sessions.push(metaData);
-        this.activeSessionId = newSession.id;
+        this.selectChat(newSession.id);
         this.newChatPalId = undefined;
         this.newChatThinkingOverride = undefined;
         this.newChatReasoningEffort = undefined;
@@ -1424,7 +1499,7 @@ class ChatSessionStore {
 
       // Update local state and exit selection mode
       runInAction(() => {
-        idsToDelete.forEach(deletedId => this.sessionDrafts.delete(deletedId));
+        idsToDelete.forEach(deletedId => this.clearDraft(deletedId));
         this.sessions = this.sessions.filter(
           session => !idsToDelete.includes(session.id),
         );
@@ -1451,13 +1526,22 @@ class ChatSessionStore {
     }
   }
 
-  // Draft autosave methods (ephemeral, not persisted to DB)
   saveDraft(sessionId: string, text: string) {
+    this.editedDuringStartup?.add(sessionId);
+    if (
+      this.editedDuringStartup &&
+      sessionId === NEW_CHAT_DRAFT_KEY &&
+      !this.activeSessionId
+    ) {
+      // Typing into the new-chat composer takes precedence over a late restore.
+      this.selectChat(null);
+    }
     if (text.trim()) {
       this.sessionDrafts.set(sessionId, text);
     } else {
       this.sessionDrafts.delete(sessionId);
     }
+    remember(draftKey(sessionId), this.sessionDrafts.get(sessionId) ?? null);
   }
 
   getDraft(sessionId: string): string {
@@ -1465,7 +1549,7 @@ class ChatSessionStore {
   }
 
   clearDraft(sessionId: string) {
-    this.sessionDrafts.delete(sessionId);
+    this.saveDraft(sessionId, '');
   }
 
   restoreUnsentText(sessionId: string | null, text: string) {

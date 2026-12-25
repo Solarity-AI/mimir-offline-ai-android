@@ -1,5 +1,5 @@
 import React, {useRef} from 'react';
-import {AccessibilityInfo} from 'react-native';
+import {AccessibilityInfo, AppState} from 'react-native';
 
 import {toJS} from 'mobx';
 import type {JinjaFormattedChatResult} from 'llama.rn';
@@ -54,7 +54,7 @@ import {
   removeThinkingParts,
   visibleStepContent,
 } from '../utils/chat';
-import {acquireKeepAwake} from '../utils/keepAwake';
+import {acquireKeepAwake, setAnswering} from '../utils/keepAwake';
 import {vtrace} from '../utils/voiceTrace';
 import {LLAMARN_ERROR_PATTERNS} from '../utils/llamaRnErrors';
 import {withMakerSampling} from '../utils/makerSampling';
@@ -776,6 +776,9 @@ async function applyEventToStore(
           copyable: true,
           multimodal: ctx.hasImages && ctx.isMultimodalEnabled,
           completionResult: snapshot,
+          ...(ctx.localChatOnly && finalResult.interrupted
+            ? {interrupted: true}
+            : {}),
           ...(event.result.hitMaxTurns ? {hitMaxTurns: true} : {}),
         },
       });
@@ -837,15 +840,18 @@ async function applyEventToStore(
  */
 function yieldToTouches(signal: AbortSignal): Promise<void> {
   return new Promise(resolve => {
-    if (signal.aborted) {
+    if (signal.aborted || AppState.currentState === 'background') {
       resolve();
       return;
     }
     const done = () => {
       clearTimeout(timer);
+      listener?.remove();
       signal.removeEventListener('abort', done);
       resolve();
     };
+    // Home can suspend an already scheduled timer. Drain this yield on exit.
+    const listener = AppState.addEventListener('change', done);
     const timer = setTimeout(done, 0);
     signal.addEventListener('abort', done);
   });
@@ -929,14 +935,10 @@ export const useChatSession = (
     return counter;
   };
   const leaseRef = useRef<GenerationLease | null>(null);
-  /** The run that the user stopped. The app stops one too, in the background. */
+  /** Distinguish Stop from a model switch or another app interruption. */
   const stoppedLeaseRef = useRef<GenerationLease | null>(null);
   const stopsBeforeLease = useRef(0);
-  /**
-   * The last question of a chat that got no answer from the app, and its rows.
-   * Its text is back in the field. The rows stay until it is sent again: the
-   * text in the field is lost when Android ends the app.
-   */
+  /** Remove empty attempts only after a replacement question is saved. */
   const unansweredRef = useRef(
     new Map<string, {text: string; rows: string[]}>(),
   );
@@ -1019,7 +1021,12 @@ export const useChatSession = (
       lease.signal.addEventListener('abort', uiStop);
     }
 
+    const protect =
+      !lease.signal.aborted && (!EXTENDED_UI || opts.localChatOnly);
     try {
+      if (protect) {
+        setAnswering(true);
+      }
       return await sendUnderLease(message, lease, opts, {
         stop: uiStop,
         isStopped: () => uiStopped,
@@ -1030,6 +1037,9 @@ export const useChatSession = (
         },
       });
     } finally {
+      if (protect) {
+        setAnswering(false);
+      }
       lease.signal.removeEventListener('abort', uiStop);
       uiStop();
       if (leaseRef.current === lease) {
@@ -1319,6 +1329,14 @@ export const useChatSession = (
 
     let undone: UndoneSend | undefined;
     let answered = false;
+    const rememberInterruption = () => {
+      if (!answered) {
+        unansweredRef.current.set(messageInfo.sessionId, {
+          text: message.text,
+          rows: [textMessage.id, messageInfo.id],
+        });
+      }
+    };
     try {
       const activeModel = modelStore.activeModel;
       const mayThink =
@@ -1498,12 +1516,15 @@ export const useChatSession = (
           throw event.error;
         }
       }
-      if (localChatOnly && !answered && stoppedByApp()) {
-        await chatSessionStore.deleteMessageFromSession(
-          messageInfo.sessionId,
+      if (localChatOnly && stoppedByApp()) {
+        await chatSessionStore.updateMessage(
           messageInfo.id,
+          messageInfo.sessionId,
+          {
+            metadata: {interrupted: true},
+          },
         );
-        giveBack(messageInfo.sessionId, [textMessage.id]);
+        rememberInterruption();
       }
     } catch (error) {
       console.error('Completion error:', error);
@@ -1563,7 +1584,11 @@ export const useChatSession = (
         currentMsg?.type === 'text' && !!(currentMsg as MessageType.Text).text;
       const hasPartialContent = hasAnyStepContent || hasLegacyText;
 
-      if (hasPartialContent) {
+      const interrupted = localChatOnly && stoppedByApp();
+      if (hasPartialContent || interrupted) {
+        if (interrupted) {
+          rememberInterruption();
+        }
         // No finalResult on the abort path, so no turn reported a count.
         // truncationLikely is the n_ctx-exhaustion signal: when set, treat
         // the turn as full and pin `used` to the context window so the
@@ -1628,8 +1653,6 @@ export const useChatSession = (
       if (turnAbsorbedError) {
         // Footer already surfaces interrupted / truncationLikely; nothing
         // more to add to chat.
-      } else if (localChatOnly && !hasPartialContent && stoppedByApp()) {
-        giveBack(messageInfo.sessionId, [textMessage.id]);
       } else if (error instanceof RemoteModelRequestWithdrawnError) {
         if (!hasPartialContent) {
           await chatSessionStore.deleteMessageFromSession(

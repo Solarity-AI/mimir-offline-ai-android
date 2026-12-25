@@ -6,7 +6,12 @@ import {
   initLlama as initializeLlama,
   loadLlamaModelInfo,
 } from 'llama.rn';
-import {Alert, AppStateStatus, Platform} from 'react-native';
+import {
+  Alert,
+  AppStateStatus,
+  DeviceEventEmitter,
+  Platform,
+} from 'react-native';
 
 import {
   downloadManager,
@@ -2410,7 +2415,7 @@ describe('ModelStore', () => {
       modelStore.activeModelId = undefined;
     });
 
-    it('should handle app state changes correctly', async () => {
+    it('keeps a model on Home with the saved useAutoRelease setting until memory pressure', async () => {
       // Setup
       modelStore.useAutoRelease = true;
       const mockRelease = jest.fn();
@@ -2423,6 +2428,10 @@ describe('ModelStore', () => {
       // Simulate going to background
       await modelStore.handleAppStateChange('background');
 
+      expect(mockRelease).not.toHaveBeenCalled();
+      expect(modelStore.wasAutoReleased).toBe(false);
+      DeviceEventEmitter.emit('MimirMemoryPressure');
+      await (modelStore as any).contextOperationMutex;
       // Check if context was released
       expect(mockRelease).toHaveBeenCalled(); // Check the mock function directly
       expect(modelStore.context).toBeUndefined();
@@ -2440,6 +2449,7 @@ describe('ModelStore', () => {
       // Simulate going to background
       await modelStore.handleAppStateChange('background');
 
+      await modelStore.handleMemoryPressure();
       // Check that context was not released
       expect(mockRelease).not.toHaveBeenCalled(); // Check the mock function directly
       expect(modelStore.context).toBeDefined();
@@ -2567,10 +2577,21 @@ describe('ModelStore', () => {
       });
     };
 
-    const startQuickSwitch = async (leave: AppStateStatus[]) => {
-      const handlers = [...leave, 'active' as const].map(state =>
+    const backgroundPressure = () => {
+      modelStore.handleAppStateChange('background');
+      return modelStore.handleMemoryPressure();
+    };
+
+    // Exercise the irreversible case separately: native teardown has begun.
+    const startQuickSwitch = async (
+      leave: AppStateStatus[] = ['background'],
+    ) => {
+      const handlers = leave.map(state =>
         modelStore.handleAppStateChange(state),
       );
+      handlers.push(modelStore.handleMemoryPressure());
+      await flushTicks();
+      handlers.push(modelStore.handleAppStateChange('active'));
       await flushTicks();
       expect(modelStore.wasAutoReleased).toBe(false);
       expect(checkNowMock).not.toHaveBeenCalled();
@@ -2648,6 +2669,47 @@ describe('ModelStore', () => {
       initLlama.mockReset();
     });
 
+    it.each([['background'], ['inactive', 'background']] as AppStateStatus[][])(
+      'a short switch via %s keeps the same engine and an active answer',
+      async (...states) => {
+        await modelStore.selectModel(modelA);
+        const lease = await modelStore.acquireGeneration();
+        expect(lease).not.toBeNull();
+        try {
+          const handlers = states.map(state =>
+            modelStore.handleAppStateChange(state),
+          );
+          await flushTicks();
+          expect(lease!.signal.aborted).toBe(false);
+          await modelStore.handleMemoryPressure();
+          await settle(...handlers, modelStore.handleAppStateChange('active'));
+          expect(lease!.signal.aborted).toBe(false);
+          expect(modelStore.engine).toBe(lease!.engine);
+          expect(loaded[0].release).not.toHaveBeenCalled();
+          expect(initLlama).toHaveBeenCalledTimes(1);
+        } finally {
+          lease!.end();
+        }
+      },
+    );
+
+    it('a return cancels queued memory pressure even across a second exit', async () => {
+      await modelStore.selectModel(modelA);
+      let resume!: () => void;
+      (modelStore as any).contextOperationMutex = new Promise<void>(resolve => {
+        resume = resolve;
+      });
+      const leave = modelStore.handleAppStateChange('background');
+      DeviceEventEmitter.emit('MimirMemoryPressure');
+      const back = modelStore.handleAppStateChange('active');
+      const again = modelStore.handleAppStateChange('background');
+      resume();
+      await settle(leave, back, again);
+      expect(loaded[0].release).not.toHaveBeenCalled();
+      expect(modelStore.wasAutoReleased).toBe(false);
+      expect(initLlama).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
       ['android', ['background']],
       ['ios', ['inactive', 'background']],
@@ -2673,7 +2735,7 @@ describe('ModelStore', () => {
       holdReleaseOfA();
       releaseHeld();
 
-      await modelStore.handleAppStateChange('background');
+      await backgroundPressure();
       await settle(modelStore.handleAppStateChange('active'));
 
       expect(events).toEqual(['release:a', `init:${modelA.fullPath}`]);
@@ -2684,10 +2746,7 @@ describe('ModelStore', () => {
     it('late release keeps the last app state received', async () => {
       holdReleaseOfA();
 
-      const handlers = [
-        modelStore.handleAppStateChange('background'),
-        modelStore.handleAppStateChange('active'),
-      ];
+      const handlers = await startQuickSwitch();
       releaseHeld();
       await settle(...handlers);
 
@@ -2696,10 +2755,7 @@ describe('ModelStore', () => {
 
     it('model loaded by hand after a quick switch is released and reloaded on the next trip', async () => {
       holdReleaseOfA();
-      const trip = [
-        modelStore.handleAppStateChange('background'),
-        modelStore.handleAppStateChange('active'),
-      ];
+      const trip = await startQuickSwitch();
       releaseHeld();
       await settle(...trip);
 
@@ -2707,7 +2763,7 @@ describe('ModelStore', () => {
       await modelStore.selectModel(modelB);
 
       logSpy = jest.spyOn(console, 'log');
-      await modelStore.handleAppStateChange('background');
+      await backgroundPressure();
 
       expect(logSpy).toHaveBeenCalledWith(
         'App state change: active → background',
@@ -2733,13 +2789,10 @@ describe('ModelStore', () => {
       holdReleaseOfA();
       holdNextInit();
 
-      const handlers = [
-        modelStore.handleAppStateChange('background'),
-        modelStore.handleAppStateChange('active'),
-      ];
+      const handlers = await startQuickSwitch();
       releaseHeld();
       await waitUntil(() => initLlama.mock.calls.length === 1);
-      handlers.push(modelStore.handleAppStateChange('background'));
+      handlers.push(backgroundPressure());
       openInitGate();
       await settle(...handlers);
 
@@ -2765,7 +2818,7 @@ describe('ModelStore', () => {
       expect(modelStore.wasAutoReleased).toBe(false);
       expect(modelStore.lastAutoReleasedModelId).toBeUndefined();
 
-      await modelStore.handleAppStateChange('background');
+      await backgroundPressure();
       await modelStore.handleAppStateChange('active');
 
       expect(initContext).toHaveBeenCalledTimes(1);
@@ -2793,10 +2846,7 @@ describe('ModelStore', () => {
         );
       holdReleaseOfA();
 
-      const handlers = [
-        modelStore.handleAppStateChange('background'),
-        modelStore.handleAppStateChange('active'),
-      ];
+      const handlers = await startQuickSwitch();
       await flushTicks();
       releaseHeld();
       await settle(...handlers);
@@ -2812,9 +2862,8 @@ describe('ModelStore', () => {
     it('leaving again during the release leaves the reload to the next return', async () => {
       holdReleaseOfA();
 
-      const handlers = (['background', 'active', 'background'] as const).map(
-        state => modelStore.handleAppStateChange(state),
-      );
+      const handlers = await startQuickSwitch();
+      handlers.push(backgroundPressure());
       releaseHeld();
       await settle(...handlers);
 
@@ -2836,10 +2885,7 @@ describe('ModelStore', () => {
     it('model picked during the release wins over the reload', async () => {
       holdReleaseOfA();
 
-      const handlers = [
-        modelStore.handleAppStateChange('background'),
-        modelStore.handleAppStateChange('active'),
-      ];
+      const handlers = await startQuickSwitch();
       const pick = modelStore.selectModel(modelB);
       releaseHeld();
       await settle(...handlers, pick);
@@ -2867,10 +2913,7 @@ describe('ModelStore', () => {
       });
       holdReleaseOfA();
 
-      const handlers = [
-        modelStore.handleAppStateChange('background'),
-        modelStore.handleAppStateChange('active'),
-      ];
+      const handlers = await startQuickSwitch();
       const pick = modelStore.selectModel(remote);
       releaseHeld();
       await settle(...handlers, pick);
@@ -2886,10 +2929,7 @@ describe('ModelStore', () => {
     it('eject during the release wins over the reload', async () => {
       holdReleaseOfA();
 
-      const handlers = [
-        modelStore.handleAppStateChange('background'),
-        modelStore.handleAppStateChange('active'),
-      ];
+      const handlers = await startQuickSwitch();
       const eject = modelStore.manualReleaseContext();
       releaseHeld();
       await settle(...handlers, eject);
@@ -2975,7 +3015,7 @@ describe('ModelStore', () => {
 
       it('a reload cancelled at the low-memory prompt on return', async () => {
         await modelStore.selectModel(modelA);
-        await modelStore.handleAppStateChange('background');
+        await backgroundPressure();
         checkNowMock.mockResolvedValueOnce({...fitsCheck, status: 'wont_fit'});
         alertSpy = jest
           .spyOn(Alert, 'alert')
@@ -2995,7 +3035,7 @@ describe('ModelStore', () => {
 
       it('a reload whose native load fails on return', async () => {
         await modelStore.selectModel(modelA);
-        await modelStore.handleAppStateChange('background');
+        await backgroundPressure();
         initLlama.mockImplementationOnce(async () => {
           throw new Error('load failed');
         });
@@ -3011,7 +3051,7 @@ describe('ModelStore', () => {
 
       it('a return after the auto-released model file is gone', async () => {
         await modelStore.selectModel(modelA);
-        await modelStore.handleAppStateChange('background');
+        await backgroundPressure();
         runInAction(() => {
           modelStore.models = [{...modelA, isDownloaded: false}, modelB];
         });
@@ -3079,7 +3119,7 @@ describe('ModelStore', () => {
 
       it('a send right after the return waits for the reload instead of failing', async () => {
         await modelStore.selectModel(modelA);
-        await modelStore.handleAppStateChange('background');
+        await backgroundPressure();
         holdNextInit();
 
         const resume = modelStore.handleAppStateChange('active');
@@ -3101,7 +3141,7 @@ describe('ModelStore', () => {
 
         const pick = modelStore.selectModel(modelB);
         await waitUntil(() => checkNowMock.mock.calls.length === 2);
-        const leave = modelStore.handleAppStateChange('background');
+        const leave = backgroundPressure();
         answer();
         await settle(pick, leave);
         await settle(modelStore.handleAppStateChange('active'));
@@ -3182,7 +3222,7 @@ describe('ModelStore', () => {
           expect(modelStore.wasAutoReleased).toBe(false);
           expect(modelStore.lastAutoReleasedModelId).toBeUndefined();
 
-          await modelStore.handleAppStateChange('background');
+          await backgroundPressure();
           await settle(modelStore.handleAppStateChange('active'));
           expect(initLlama).not.toHaveBeenCalled();
         });
@@ -3246,7 +3286,7 @@ describe('ModelStore', () => {
         it('a model auto-released by this process still reloads after an earlier crash', async () => {
           lastProcessCrashedInALoad();
           await modelStore.selectModel(modelA);
-          await modelStore.handleAppStateChange('background');
+          await backgroundPressure();
 
           await settle(modelStore.handleAppStateChange('active'));
 

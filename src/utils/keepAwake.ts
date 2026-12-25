@@ -39,3 +39,12 @@ export const acquireKeepAwake = (): (() => void) => {
     }
   };
 };
+
+/** A foreground service is best effort. A denied start must never lose a send. */
+export function setAnswering(active: boolean) {
+  try {
+    NativeKeepAwake.setAnswering?.(active);
+  } catch {
+    console.warn('Background answer protection unavailable');
+  }
+}

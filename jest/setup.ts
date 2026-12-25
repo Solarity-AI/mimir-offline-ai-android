@@ -267,6 +267,7 @@ jest.mock('react-native-worklets', () =>
 
 jest.mock('../src/utils/keepAwake', () => ({
   acquireKeepAwake: jest.fn(() => jest.fn()),
+  setAnswering: jest.fn(),
 }));
 
 jest.mock('react-native-share', () => ({

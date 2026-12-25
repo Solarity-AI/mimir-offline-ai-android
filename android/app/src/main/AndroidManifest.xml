@@ -75,6 +75,12 @@
             android:foregroundServiceType="dataSync"
             android:exported="false" />
 
+        <service
+            android:name=".AnswerService"
+            android:foregroundServiceType="shortService"
+            android:stopWithTask="true"
+            android:exported="false" />
+
         <!-- adb-only background proof run (#122). Only the adb shell holds
              DUMP, so no app or screen can start it. -->
         <service

@@ -1,5 +1,6 @@
 jest.unmock('../ChatSessionStore'); // this is not really needed, as only importing from store is mocked.
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   NEW_CHAT_DRAFT_KEY,
   chatSessionStore,
@@ -9,6 +10,17 @@ import {chatSessionRepository} from '../../repositories/ChatSessionRepository';
 
 import {MessageType} from '../../utils/types';
 import {waitFor} from '@testing-library/react-native';
+
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const saved = new Map<string, string>();
+  return {
+    multiGet: async (keys: string[]) => keys.map(key => [key, saved.get(key)]),
+    getItem: async (key: string) => saved.get(key) ?? null,
+    setItem: async (key: string, value: string) => saved.set(key, value),
+    removeItem: async (key: string) => saved.delete(key),
+    clear: async () => saved.clear(),
+  };
+});
 
 // Use the mock from __mocks__/repositories/ChatSessionRepository.js
 //jest.mock('../../repositories/ChatSessionRepository');
@@ -46,6 +58,145 @@ describe('chatSessionStore', () => {
     chatSessionStore.activeSessionId = null;
     chatSessionStore.isSelectionMode = false;
     chatSessionStore.selectedSessionIds.clear();
+  });
+
+  describe('resume after restart', () => {
+    const restart = () => {
+      chatSessionStore.sessions = [];
+      chatSessionStore.sessionDrafts.clear();
+      chatSessionStore.activeSessionId = null;
+      return chatSessionStore.initialize();
+    };
+
+    beforeEach(async () => {
+      await AsyncStorage.clear();
+      const rows = ['a', 'b'].map(id => ({
+        id,
+        title: id,
+        date: new Date().toISOString(),
+      }));
+      (chatSessionRepository.getAllSessions as jest.Mock).mockResolvedValue(
+        rows,
+      );
+      (
+        chatSessionRepository.getSessionMetadataWithSettings as jest.Mock
+      ).mockResolvedValue({
+        completionSettings: {getSettings: () => defaultCompletionSettings},
+      });
+      (chatSessionRepository.getSessionById as jest.Mock).mockResolvedValue({
+        messages: [{toMessageObject: () => mockMessage}],
+        completionSettings: {getSettings: () => defaultCompletionSettings},
+      });
+      await restart();
+    });
+
+    it('opens only the last chat with its messages and exact unsent text', async () => {
+      await chatSessionStore.setActiveSession('b');
+      chatSessionStore.saveDraft('a', 'other draft');
+      chatSessionStore.saveDraft('b', 'typing');
+      chatSessionStore.saveDraft('b', 'typing\nagain ');
+      jest.clearAllMocks();
+      await restart();
+
+      expect(chatSessionStore.activeSessionId).toBe('b');
+      expect(chatSessionStore.currentSessionMessages).toEqual([mockMessage]);
+      expect(chatSessionRepository.getSessionById).toHaveBeenCalledTimes(1);
+      expect(chatSessionStore.getDraft('b')).toBe('typing\nagain ');
+      expect(chatSessionStore.getDraft('a')).toBe('other draft');
+    });
+
+    it('reopens the chat created by a first send', async () => {
+      (chatSessionRepository.createSession as jest.Mock).mockResolvedValueOnce({
+        id: 'b',
+        date: new Date().toISOString(),
+      });
+      chatSessionStore.sessions = [];
+      await chatSessionStore.createNewSession('First message', [mockMessage]);
+      await restart();
+      expect(chatSessionStore.activeSessionId).toBe('b');
+      expect(chatSessionStore.currentSessionMessages).toEqual([mockMessage]);
+    });
+
+    it('keeps a first send made while the history list is loading', async () => {
+      let finish!: () => void;
+      (chatSessionRepository.getAllSessions as jest.Mock).mockReturnValueOnce(
+        new Promise(resolve => {
+          finish = () => resolve([]);
+        }),
+      );
+      chatSessionStore.sessions = [];
+      const starting = chatSessionStore.loadSessionList();
+      (chatSessionRepository.createSession as jest.Mock).mockResolvedValueOnce({
+        id: 'b',
+        date: new Date().toISOString(),
+      });
+      await chatSessionStore.createNewSession('First message', [mockMessage]);
+      finish();
+      await starting;
+      expect(chatSessionStore.activeSessionId).toBe('b');
+      expect(chatSessionStore.currentSessionMessages).toEqual([mockMessage]);
+    });
+
+    it('remembers a new chat and removes sent and deleted drafts', async () => {
+      await chatSessionStore.setActiveSession('a');
+      chatSessionStore.saveDraft('a', 'remove me');
+      chatSessionStore.saveDraft('b', 'sent');
+      chatSessionStore.clearDraft('b');
+      await chatSessionStore.deleteSession('a');
+      chatSessionStore.saveDraft(NEW_CHAT_DRAFT_KEY, 'next question');
+      await restart();
+
+      expect(chatSessionStore.activeSessionId).toBeNull();
+      expect([...chatSessionStore.sessionDrafts]).toEqual([
+        [NEW_CHAT_DRAFT_KEY, 'next question'],
+      ]);
+    });
+
+    it('does not reopen a chat removed since the last visit', async () => {
+      await chatSessionStore.setActiveSession('b');
+      chatSessionStore.saveDraft('b', 'old');
+      chatSessionStore.saveDraft('a', 'keep');
+      (chatSessionRepository.getAllSessions as jest.Mock).mockResolvedValue([
+        {id: 'a', title: 'a', date: new Date().toISOString()},
+      ]);
+      await restart();
+      expect(chatSessionStore.activeSessionId).toBeNull();
+      expect([...chatSessionStore.sessionDrafts]).toEqual([['a', 'keep']]);
+    });
+
+    it('removes bulk-deleted drafts and preserves the active chat', async () => {
+      await chatSessionStore.setActiveSession('b');
+      chatSessionStore.saveDraft('a', 'deleted');
+      chatSessionStore.saveDraft('b', 'keep');
+      chatSessionStore.selectedSessionIds.add('a');
+      await chatSessionStore.bulkDeleteSessions();
+      await restart();
+      expect(chatSessionStore.activeSessionId).toBe('b');
+      expect([...chatSessionStore.sessionDrafts]).toEqual([['b', 'keep']]);
+    });
+
+    it('keeps a new chat chosen during a slow message read', async () => {
+      const opening = chatSessionStore.setActiveSession('b');
+      chatSessionStore.resetActiveSession();
+      chatSessionStore.saveDraft(NEW_CHAT_DRAFT_KEY, 'new');
+      await opening;
+      expect(chatSessionStore.activeSessionId).toBeNull();
+      await restart();
+      expect(chatSessionStore.getDraft(NEW_CHAT_DRAFT_KEY)).toBe('new');
+    });
+
+    it('keeps text typed before startup finishes reading the last chat', async () => {
+      await chatSessionStore.setActiveSession('b');
+      chatSessionStore.saveDraft('b', 'previous');
+      const starting = restart();
+      chatSessionStore.saveDraft(NEW_CHAT_DRAFT_KEY, 'typing now');
+      await starting;
+      expect(chatSessionStore.activeSessionId).toBeNull();
+      expect(chatSessionStore.getDraft(NEW_CHAT_DRAFT_KEY)).toBe('typing now');
+      expect(chatSessionStore.getDraft('b')).toBe('previous');
+      await restart();
+      expect(chatSessionStore.activeSessionId).toBeNull();
+    });
   });
 
   describe('loadSessionList', () => {
