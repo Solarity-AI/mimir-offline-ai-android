@@ -907,6 +907,73 @@ describe('useVoiceCapture', () => {
     expect(onTranscript).not.toHaveBeenCalled();
   });
 
+  describe('when the app leaves the foreground while the mic is starting', () => {
+    const initialState = AppState.currentState;
+    const setAppState = (state: typeof AppState.currentState) => {
+      AppState.currentState = state;
+    };
+
+    beforeEach(() => setAppState('active'));
+    afterEach(() => setAppState(initialState));
+
+    it.each<[string, (settle: Promise<void>) => void]>([
+      [
+        'the memory check',
+        settle =>
+          mockMemoryFit.mockReturnValueOnce(
+            settle.then(() => ({status: 'fits', neededBytes: 0})),
+          ),
+      ],
+      [
+        'the permission check',
+        settle =>
+          mockEnsureMicPermission.mockReturnValueOnce(
+            settle.then(() => 'granted' as const),
+          ),
+      ],
+      ['the audio setup', settle => mockAudioInit.mockReturnValueOnce(settle)],
+    ])('during %s, opens no mic and can start again', async (_step, hold) => {
+      let settle!: () => void;
+      hold(new Promise<void>(resolve => (settle = resolve)));
+      const {result} = renderHook(() =>
+        useVoiceCapture({onTranscript: jest.fn()}),
+      );
+      await act(async () => {
+        result.current.start();
+      });
+      expect(asrStore.captureState).toBe('requesting_perm');
+
+      setAppState('background');
+      await act(async () => {
+        settle();
+      });
+
+      expect(mockAudioStart).not.toHaveBeenCalled();
+      expect(asrStore.captureState).toBe('idle');
+      expect(asrStore.lastError).toBeNull();
+
+      setAppState('active');
+      await act(async () => {
+        result.current.start();
+      });
+      expect(mockAudioStart).toHaveBeenCalledTimes(1);
+      expect(asrStore.captureState).toBe('recording');
+    });
+
+    it('records when the permission dialog closes and the app is active again', async () => {
+      mockEnsureMicPermission.mockImplementationOnce(async () => {
+        setAppState('background');
+        await Promise.resolve();
+        setAppState('active');
+        return 'granted';
+      });
+
+      await startRecording();
+
+      expect(mockAudioStart).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('finishes the capture when the app goes to the background', async () => {
     let appStateHandler: ((s: string) => void) | null = null;
     jest

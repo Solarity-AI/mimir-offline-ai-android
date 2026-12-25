@@ -429,12 +429,15 @@ class VoiceModeController {
     previous: string | null | undefined,
     next: AppStateStatus,
   ): void {
+    if (next === 'background') {
+      // Also drops an entry whose checks still run, so it opens no mic there.
+      this.exit('background');
+      return;
+    }
     if (!this.open) {
       return;
     }
-    if (next === 'background') {
-      this.exit('background');
-    } else if (next === 'active' && this.pausedByInterruption) {
+    if (next === 'active' && this.pausedByInterruption) {
       this.resumeAfterInterruption('foreground');
     } else if (
       next === 'active' &&
