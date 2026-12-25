@@ -1895,6 +1895,13 @@
       "deleteFailed": "Could not delete the search model. Try again."
     }
   },
+  "savedChats": {
+    "listFailed": "Your saved chats could not be read.",
+    "chatFailed": "This chat could not be read. Its messages are not shown.",
+    "messageDamaged": "This message is damaged and could not be read in full.",
+    "interrupted": "This answer was interrupted.",
+    "tryAgain": "Try again"
+  },
   "documentChat": {
     "ask": "Ask your documents",
     "asking": "Your question goes to {{count}} documents",

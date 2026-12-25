@@ -776,6 +776,9 @@ async function applyEventToStore(
           copyable: true,
           multimodal: ctx.hasImages && ctx.isMultimodalEnabled,
           completionResult: snapshot,
+          ...(ctx.localChatOnly && (ctx.stopped || finalResult.interrupted)
+            ? {interrupted: true}
+            : {}),
           ...(event.result.hitMaxTurns ? {hitMaxTurns: true} : {}),
         },
       });
@@ -1561,7 +1564,15 @@ export const useChatSession = (
         );
       const hasLegacyText =
         currentMsg?.type === 'text' && !!(currentMsg as MessageType.Text).text;
-      const hasPartialContent = hasAnyStepContent || hasLegacyText;
+      // Thinking is worth keeping too. A question that the app itself stopped
+      // before an answer goes back to the text field instead.
+      const hasThinking =
+        localChatOnly &&
+        !stoppedByApp() &&
+        currentMsg?.type === 'assistant_turn' &&
+        (currentMsg.steps ?? []).some(s => !!s.reasoningContent);
+      const hasPartialContent =
+        hasAnyStepContent || hasLegacyText || hasThinking;
 
       if (hasPartialContent) {
         // No finalResult on the abort path, so no turn reported a count.

@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useContext, useRef, useState} from 'react';
 import {
   Alert,
   FlatList,
@@ -23,10 +23,11 @@ import {
   NEW_SESSION_TITLE,
   type SessionMetaData,
 } from '../../store';
+import {L10nContext} from '../../utils';
 import {foldText} from '../../utils/foldText';
 import {ROUTES} from '../../utils/navigationConstants';
 
-import {IconAction, MimirMark} from './Controls';
+import {IconAction, MimirMark, ReadFailure} from './Controls';
 import {useSimpleColors} from './theme';
 
 function titleOf(session: SessionMetaData) {
@@ -38,6 +39,7 @@ function titleOf(session: SessionMetaData) {
 export const SimpleHistory = observer(
   ({navigation}: DrawerContentComponentProps) => {
     const c = useSimpleColors();
+    const {savedChats: copy} = useContext(L10nContext);
     const insets = useSafeAreaInsets();
     const {width} = useWindowDimensions();
     const [query, setQuery] = useState('');
@@ -141,6 +143,14 @@ export const SimpleHistory = observer(
             style={[styles.searchInput, {color: c.text}]}
           />
         </View>
+        {chatSessionStore.sessionListError && (
+          <ReadFailure
+            testID="history-failed"
+            text={copy.listFailed}
+            action={copy.tryAgain}
+            onRetry={() => chatSessionStore.retrySessionList()}
+          />
+        )}
         <FlatList
           scrollsChildToFocus={false}
           data={sessions}
@@ -150,11 +160,14 @@ export const SimpleHistory = observer(
           contentContainerStyle={styles.listContent}
           extraData={chatSessionStore.activeSessionId}
           ListEmptyComponent={
-            <Text style={[styles.empty, {color: c.muted}]}>
-              {normalized
-                ? 'No chats found'
-                : 'Your conversations will appear here.'}
-            </Text>
+            // "No chats" is only true when the saved chats were read.
+            chatSessionStore.sessionListError ? undefined : (
+              <Text style={[styles.empty, {color: c.muted}]}>
+                {normalized
+                  ? 'No chats found'
+                  : 'Your conversations will appear here.'}
+              </Text>
+            )
           }
           renderItem={({item}) => {
             const selected = chatSessionStore.activeSessionId === item.id;

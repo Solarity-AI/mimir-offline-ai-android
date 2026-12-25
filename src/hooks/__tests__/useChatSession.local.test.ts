@@ -676,6 +676,39 @@ describe('a question that got no answer', () => {
     expect(field()).toBe('');
   });
 
+  it('keeps the thinking of an answer that failed, and marks it as interrupted', async () => {
+    const {ask} = openChat();
+    answerUntilStopped(
+      {reasoning_content: 'The battery'},
+      new Error('native failure'),
+    );
+    await ask(question, {
+      during: async () => {
+        // The words reach the chat in batches.
+        await new Promise(resolve => setTimeout(resolve, 60));
+        context.stopCompletion();
+      },
+    });
+    const [turn] = realChatStore.currentSessionMessages;
+    expect(turn).toMatchObject({
+      type: 'assistant_turn',
+      steps: [{reasoningContent: 'The battery'}],
+      metadata: {interrupted: true},
+    });
+    expect(field()).toBe('');
+  });
+
+  it('marks an answer that was stopped, and not one that finished', async () => {
+    const {ask, stop} = openChat();
+    answerUntilStopped({reasoning_content: 'The battery'});
+    await ask(question, {during: stop});
+    const newest = () => realChatStore.currentSessionMessages[0].metadata;
+    expect(newest()?.interrupted).toBe(true);
+    await ask(question);
+    expect(newest()?.completionResult).toBeTruthy();
+    expect(newest()?.interrupted).toBeUndefined();
+  });
+
   it('comes back in the chat that asked when another one is opened during the notice', async () => {
     const {ask} = openChat();
     (modelStore.acquireGeneration as jest.Mock).mockResolvedValueOnce(null);

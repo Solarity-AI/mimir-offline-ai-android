@@ -32,6 +32,9 @@ export const mockDefaultCompletionSettings = {
 
 export const mockChatSessionStore = {
   sessions: sessionFixtures,
+  sessionListError: false,
+  currentSessionUnreadable: false,
+  retrySessionList: jest.fn().mockResolvedValue(undefined),
   //currentSessionMessages: [],
   activeSessionId: 'session-1',
   newChatCompletionSettings: mockDefaultCompletionSettings,

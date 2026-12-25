@@ -143,4 +143,32 @@ describe('Message.toMessageObject', () => {
     const obj = msg.toMessageObject();
     expect(obj.type).toBe('image');
   });
+
+  it.each(['{"steps":[{"con', 'null', '[]', '"text"'])(
+    'keeps the row and marks it when its metadata is damaged: %s',
+    metadata => {
+      const text = makeMessage({text: 'Which city?', metadata});
+      expect(text.toMessageObject()).toMatchObject({
+        text: 'Which city?',
+        author: {id: 'author-id'},
+        metadata: {damaged: true},
+      });
+      const answer = makeMessage({type: 'assistant_turn', metadata});
+      expect(answer.toMessageObject()).toMatchObject({
+        steps: [],
+        metadata: {damaged: true},
+      });
+    },
+  );
+
+  it('keeps the readable steps of an answer next to a damaged one', () => {
+    const answer = makeMessage({
+      type: 'assistant_turn',
+      metadata: JSON.stringify({steps: [null, {content: 'Paris.'}]}),
+    });
+    expect(answer.toMessageObject()).toMatchObject({
+      steps: [{content: 'Paris.'}],
+      metadata: {damaged: true},
+    });
+  });
 });

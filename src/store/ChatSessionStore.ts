@@ -46,6 +46,8 @@ export interface SessionMetaData {
   pinned?: boolean;
   settingsSource: 'pal' | 'custom'; // Explicit choice: use pal settings or custom settings
   messagesLoaded?: boolean; // Track if messages are loaded for lazy loading
+  /** The saved messages could not be read. The chat is not empty. */
+  messagesError?: boolean;
 }
 
 interface SessionGroup {
@@ -74,6 +76,8 @@ delete defaultCompletionSettings.stop;
 
 class ChatSessionStore {
   sessions: SessionMetaData[] = [];
+  /** The saved chats could not be read. `sessions` can lack some or all. */
+  sessionListError: boolean = false;
   activeSessionId: string | null = null;
   isEditMode: boolean = false;
   editingMessageId: string | null = null;
@@ -164,7 +168,17 @@ class ChatSessionStore {
       runInAction(() => {
         this.isMigrating = false;
         this.migrationComplete = false;
+        this.sessionListError = true;
       });
+    }
+  }
+
+  /** Reads the saved chats again after `sessionListError`. */
+  async retrySessionList(): Promise<void> {
+    if (this.migrationComplete) {
+      await this.loadSessionList();
+    } else {
+      await this.initialize();
     }
   }
 
@@ -259,6 +273,7 @@ class ChatSessionStore {
   }
 
   async loadSessionList(): Promise<void> {
+    const known = new Set(this.sessions.map(session => session.id));
     try {
       const sessions = await chatSessionRepository.getAllSessions();
 
@@ -271,16 +286,12 @@ class ChatSessionStore {
           await chatSessionRepository.getSessionMetadataWithSettings(
             session.id,
           );
-        if (!sessionData) {
-          continue;
-        }
-
         // DON'T load messages - leave array empty
         const messages: MessageType.Any[] = [];
 
-        // Handle case where completionSettings might be null
+        // Missing settings are no reason to leave a saved chat out
         let completionSettings = defaultCompletionSettings;
-        if (sessionData.completionSettings) {
+        if (sessionData?.completionSettings) {
           completionSettings = sessionData.completionSettings.getSettings();
         } else {
           console.warn(
@@ -302,10 +313,28 @@ class ChatSessionStore {
       }
 
       runInAction(() => {
-        this.sessions = sessionMetadata;
+        // An opened chat keeps its messages. A chat that was started during the
+        // read stays in the list, and one that was deleted does not come back.
+        const open = new Map(
+          this.sessions
+            .filter(session => session.messagesLoaded || session.messagesError)
+            .map(session => [session.id, session]),
+        );
+        const current = new Set(this.sessions.map(session => session.id));
+        const read = new Set(sessionMetadata.map(session => session.id));
+        this.sessions = [
+          ...sessionMetadata
+            .filter(({id}) => current.has(id) || !known.has(id))
+            .map(session => open.get(session.id) ?? session),
+          ...this.sessions.filter(({id}) => !known.has(id) && !read.has(id)),
+        ];
+        this.sessionListError = false;
       });
     } catch (error) {
       console.error('Failed to load session list:', error);
+      runInAction(() => {
+        this.sessionListError = true;
+      });
     }
   }
 
@@ -340,13 +369,21 @@ class ChatSessionStore {
     }
   }
 
+  /** Rejects when the messages cannot be read: an empty copy would mislead. */
   async duplicateSession(id: string) {
     const session = this.sessions.find(s => s.id === id);
     if (session) {
+      if (!session.messagesLoaded) {
+        await this.loadSessionMessages(id);
+      }
+      const source = this.sessions.find(s => s.id === id);
+      if (!source || source.messagesError) {
+        throw new Error('The chat to duplicate could not be read');
+      }
       await this.createNewSession(
-        `${session.title} - Copy`,
-        session.messages,
-        session.completionSettings,
+        `${source.title} - Copy`,
+        source.messages,
+        source.completionSettings,
       );
     }
   }
@@ -370,14 +407,14 @@ class ChatSessionStore {
 
   // Helper method to load messages for a session
   private async loadSessionMessages(sessionId: string): Promise<void> {
+    // Looked up after the read: the list can be read again meanwhile.
+    const find = () => this.sessions.find(s => s.id === sessionId);
     try {
       const sessionData = await chatSessionRepository.getSessionById(sessionId);
       if (!sessionData) {
-        console.warn(`Session ${sessionId} not found when loading messages`);
-        return;
+        throw new Error('The record of the chat is missing');
       }
-
-      const session = this.sessions.find(s => s.id === sessionId);
+      const session = find();
       if (!session) {
         return;
       }
@@ -387,9 +424,16 @@ class ChatSessionStore {
       runInAction(() => {
         session.messages = messages;
         session.messagesLoaded = true;
+        session.messagesError = false;
       });
     } catch (error) {
       console.error(`Failed to load messages for session ${sessionId}:`, error);
+      runInAction(() => {
+        const session = find();
+        if (session) {
+          session.messagesError = true;
+        }
+      });
     }
   }
 
@@ -558,6 +602,12 @@ class ChatSessionStore {
     }
   }
 
+  /** The open chat has saved messages that could not be read. */
+  get currentSessionUnreadable(): boolean {
+    return !!this.sessions.find(s => s.id === this.activeSessionId)
+      ?.messagesError;
+  }
+
   get currentSessionMessages(): MessageType.Any[] {
     if (this.activeSessionId) {
       const session = this.sessions.find(s => s.id === this.activeSessionId);
@@ -614,19 +664,26 @@ class ChatSessionStore {
         birthSource,
       );
 
-      // Get the full session data
-      const sessionData = await chatSessionRepository.getSessionById(
-        newSession.id,
-      );
-      if (!sessionData) {
-        return;
+      // Get the full session data. The chat is saved by now, so when it cannot
+      // be read back it is listed as unreadable instead of left out.
+      let sessionData: Awaited<
+        ReturnType<typeof chatSessionRepository.getSessionById>
+      > = null;
+      let messagesError = false;
+      try {
+        sessionData = await chatSessionRepository.getSessionById(newSession.id);
+        messagesError = !sessionData;
+      } catch (error) {
+        console.error('Failed to read the new session back:', error);
+        messagesError = true;
       }
 
-      const messages = sessionData.messages.map(msg => msg.toMessageObject());
+      const messages =
+        sessionData?.messages.map(msg => msg.toMessageObject()) ?? [];
 
       // Handle case where completionSettings might be null
       let settings = completionSettings; // Use the settings passed to createNewSession as fallback
-      if (sessionData.completionSettings) {
+      if (sessionData?.completionSettings) {
         settings = sessionData.completionSettings.getSettings();
       } else {
         console.warn(
@@ -643,7 +700,8 @@ class ChatSessionStore {
         completionSettings: settings,
         settingsSource: birthSource, // 'custom' if a thinking override was staged, else stored source
         pinned: false,
-        messagesLoaded: true, // Mark as loaded since we have the messages
+        messagesLoaded: !messagesError,
+        messagesError,
       };
 
       if (this.newChatPalId) {
@@ -1325,14 +1383,12 @@ class ChatSessionStore {
             await chatSessionRepository.deleteMessage(msg.id);
           }
 
-          const updatedSession = await chatSessionRepository.getSessionById(
-            this.activeSessionId,
-          );
-
           // Update local state
           runInAction(() => {
-            session.messages =
-              updatedSession?.messages?.map(msg => msg.toMessageObject()) || [];
+            const removed = new Set(messagesToRemove.map(msg => msg.id));
+            session.messages = session.messages.filter(
+              msg => !removed.has(msg.id),
+            );
             // The frozen completion snapshot described the pre-edit
             // conversation; editing/regenerating shortens the context, so the
             // banner state is stale. Clear it and let the next turn re-evaluate.

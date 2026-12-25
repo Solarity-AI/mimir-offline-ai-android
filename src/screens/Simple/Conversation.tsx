@@ -88,6 +88,57 @@ const Reply = ({
   );
 };
 
+type Retry = (question: MessageType.Text) => void;
+
+/** Says that an answer is incomplete. The newest one can be asked for again. */
+const Interrupted = ({
+  onRetry,
+  disabled,
+}: {
+  onRetry?: () => void;
+  disabled: boolean;
+}) => {
+  const c = useSimpleColors();
+  const {savedChats: copy} = useContext(L10nContext);
+  return (
+    <View testID="answer-interrupted">
+      <Text style={[styles.label, {color: c.muted}]}>{copy.interrupted}</Text>
+      {onRetry && (
+        <Pressable
+          testID="answer-retry"
+          accessibilityRole="button"
+          accessibilityState={{disabled}}
+          disabled={disabled}
+          onPress={onRetry}
+          style={styles.disclosure}>
+          <Icon
+            name="refresh"
+            size={18}
+            color={disabled ? c.muted : c.accent}
+          />
+          <Text style={[styles.label, {color: disabled ? c.muted : c.accent}]}>
+            {copy.tryAgain}
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  );
+};
+
+const Damaged = () => {
+  const c = useSimpleColors();
+  const {savedChats: copy} = useContext(L10nContext);
+  return (
+    <Text testID="message-damaged" style={[styles.label, {color: c.muted}]}>
+      {copy.messageDamaged}
+    </Text>
+  );
+};
+
+/** The view explains an incomplete answer itself, so its text can stay empty. */
+const withoutEmptyReply = <T extends {content: string}>(reply: T): T =>
+  reply.content === EMPTY_REPLY ? {...reply, content: ''} : reply;
+
 type OpenSource = (source: AnswerSource) => void;
 
 /** The places in the documents that an answer names, each 1 tap away. */
@@ -196,17 +247,31 @@ const MessageRow = observer(
     message,
     busy,
     onOpenSource,
+    onRetry,
+    canRetry,
   }: {
     message: MessageType.Any;
     busy: boolean;
+    onRetry?: () => void;
+    canRetry: boolean;
     onOpenSource?: OpenSource;
   }) => {
     const c = useSimpleColors();
     // An answer with its result is finished, also while another chat is answered.
     const generating = busy && !message.metadata?.completionResult;
+    const damaged = !!message.metadata?.damaged;
+    const interrupted = <Interrupted onRetry={onRetry} disabled={!canRetry} />;
 
     if (message.type === 'assistant_turn') {
       const steps = message.steps ?? [];
+      // Android can close the app during an answer. Then the row has no result:
+      // its last step is still marked as partial, or it never got a step.
+      const cut =
+        !generating &&
+        !damaged &&
+        (!!message.metadata?.interrupted ||
+          !!steps[steps.length - 1]?.partial ||
+          (steps.length === 0 && !message.metadata?.completionResult));
       // A historical tool step can have no visible text of its own.
       const visible = steps.filter(
         (step, i) =>
@@ -217,7 +282,7 @@ const MessageRow = observer(
       const replies = (visible.length ? visible : [{}]).map(step => {
         const partial =
           generating && (step.partial === true || steps.length === 0);
-        return {
+        const reply = {
           ...readChatReply({
             content: visibleStepContent(step),
             reasoningContent: step.reasoningContent,
@@ -225,12 +290,15 @@ const MessageRow = observer(
           }),
           partial,
         };
+        return cut || damaged ? withoutEmptyReply(reply) : reply;
       });
       return (
         <View testID="ai-message" style={styles.response}>
           {replies.map((reply, i) => (
             <Reply key={i} {...reply} />
           ))}
+          {damaged && <Damaged />}
+          {cut && interrupted}
           {!generating && (
             <Sources
               replies={replies}
@@ -245,14 +313,18 @@ const MessageRow = observer(
     if (message.type === 'text') {
       if (message.author.id !== userId && !message.metadata?.system) {
         const completion = message.metadata?.completionResult;
-        const reply = readChatReply({
+        const cut = !generating && !!message.metadata?.interrupted;
+        const parsed = readChatReply({
           text: message.text,
           content: completion?.content,
           reasoningContent: completion?.reasoning_content,
         });
+        const reply = cut || damaged ? withoutEmptyReply(parsed) : parsed;
         return (
           <View testID="ai-message" style={styles.response}>
             <Reply {...reply} />
+            {damaged && !reply.content && <Damaged />}
+            {cut && interrupted}
             {!generating && <ReportAnswer replies={[reply]} />}
           </View>
         );
@@ -270,6 +342,9 @@ const MessageRow = observer(
         </View>
       );
     }
+    if (damaged) {
+      return <Damaged />;
+    }
     // Retain a useful history entry for older chats with attachments.
     const label =
       message.type === 'file' || message.type === 'image' ? message.name : '';
@@ -284,6 +359,8 @@ export function Conversation({
   generating,
   compactHeight = false,
   onOpenSource,
+  onRetry,
+  canRetry = false,
 }: {
   messages: MessageType.Any[];
   generating: boolean;
@@ -291,9 +368,17 @@ export function Conversation({
   compactHeight?: boolean;
   /** Opens the place in a document that an answer names. */
   onOpenSource?: OpenSource;
+  /** Asks the question of an interrupted answer again. */
+  onRetry?: Retry;
+  canRetry?: boolean;
 }) {
   const {height} = useWindowDimensions();
   const latest = messages[0];
+  const question = messages.find(
+    (message): message is MessageType.Text =>
+      message.type === 'text' && message.author.id === userId && !!message.text,
+  );
+  const retry = onRetry && question ? () => onRetry(question) : undefined;
   // New tokens grow below the existing rows. Only a drag moves the viewport.
   return (
     <FlatList
@@ -317,6 +402,8 @@ export function Conversation({
           message={item}
           busy={generating && item.id === latest?.id}
           onOpenSource={onOpenSource}
+          onRetry={item.id === latest?.id ? retry : undefined}
+          canRetry={canRetry}
         />
       )}
     />
