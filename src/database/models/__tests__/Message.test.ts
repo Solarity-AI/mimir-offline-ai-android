@@ -143,4 +143,58 @@ describe('Message.toMessageObject', () => {
     const obj = msg.toMessageObject();
     expect(obj.type).toBe('image');
   });
+
+  it.each(['{"steps":[{"con', 'null', '[]', '"text"'])(
+    'keeps the row and marks it when its metadata is damaged: %s',
+    metadata => {
+      const text = makeMessage({text: 'Which city?', metadata});
+      expect(text.toMessageObject()).toMatchObject({
+        text: 'Which city?',
+        author: {id: 'author-id'},
+        metadata: {damaged: true},
+      });
+      const answer = makeMessage({type: 'assistant_turn', metadata});
+      expect(answer.toMessageObject()).toMatchObject({
+        steps: [],
+        metadata: {damaged: true},
+      });
+    },
+  );
+
+  it.each([
+    {content: 17},
+    {reasoningContent: []},
+    {reasoningContent: null},
+    {toolCalls: 'bad'},
+  ])('keeps good steps when a saved field cannot be rendered %j', step => {
+    const msg = makeMessage({
+      type: 'assistant_turn',
+      metadata: JSON.stringify({steps: [step, {content: 'Paris.'}]}),
+    });
+    expect(msg.toMessageObject()).toMatchObject({
+      steps: [{content: 'Paris.'}],
+      metadata: {damaged: true},
+    });
+  });
+
+  it('keeps the text when a legacy completion has invalid content', () => {
+    const msg = makeMessage({
+      text: 'Paris.',
+      metadata: JSON.stringify({completionResult: {content: 17}}),
+    });
+    const value = msg.toMessageObject();
+    expect(value).toMatchObject({text: 'Paris.', metadata: {damaged: true}});
+    expect(value.metadata?.completionResult).toBeUndefined();
+  });
+
+  it('keeps the readable steps of an answer next to a damaged one', () => {
+    const answer = makeMessage({
+      type: 'assistant_turn',
+      metadata: JSON.stringify({steps: [null, {content: 'Paris.'}]}),
+    });
+    expect(answer.toMessageObject()).toMatchObject({
+      steps: [{content: 'Paris.'}],
+      metadata: {damaged: true},
+    });
+  });
 });

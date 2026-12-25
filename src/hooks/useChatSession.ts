@@ -14,6 +14,7 @@ import {
 import {EXTENDED_UI} from '../config/features';
 import {defaultCompletionParams} from '../utils/completionSettingsVersions';
 import {localChatEngine} from '../services/templates/localChat';
+import {isInterruptedReply} from '../services/templates/chatReply';
 import {randId} from '../utils';
 import {L10nContext} from '../utils';
 import {
@@ -598,6 +599,13 @@ function deriveSnapshotFromResult(
   };
 }
 
+// A limit on visible answer tokens is intentional. Hitting the native
+// backstop before leaving the thinking channel is a different outcome.
+const cutDuringThinking = (result: CompletionResult) =>
+  !!result.reasoning_content?.trim() &&
+  !result.content?.trim() &&
+  (result.stopped_limit === 1 || result.context_full || result.truncated);
+
 /**
  * Map a single AgentEvent into the corresponding store mutation(s).
  * Free of business logic — every event maps to a known action surface
@@ -776,7 +784,10 @@ async function applyEventToStore(
           copyable: true,
           multimodal: ctx.hasImages && ctx.isMultimodalEnabled,
           completionResult: snapshot,
-          ...(ctx.localChatOnly && finalResult.interrupted
+          ...(ctx.localChatOnly &&
+          (ctx.stopped ||
+            finalResult.interrupted ||
+            cutDuringThinking(finalResult))
             ? {interrupted: true}
             : {}),
           ...(event.result.hitMaxTurns ? {hitMaxTurns: true} : {}),
@@ -898,6 +909,32 @@ export type SendOptions = {
   }) => Promise<PreparedPrompt>;
 };
 
+/** Only the newest matching, unfinished exchange can be replaced. */
+function savedRetryRows(
+  rows: MessageType.Any[],
+  userId: string,
+  text: string,
+  stoppedId?: string,
+): string[] {
+  const [last, prior] = rows;
+  if (!last || last.metadata?.damaged) {
+    return [];
+  }
+  const cut = isInterruptedReply(last, userId);
+  const question = cut ? prior : last;
+  if (
+    question?.type !== 'text' ||
+    question.author.id !== userId ||
+    question.text !== text ||
+    question.metadata?.system ||
+    question.metadata?.damaged ||
+    question.id === stoppedId
+  ) {
+    return [];
+  }
+  return cut ? [last.id, question.id] : [question.id];
+}
+
 export const useChatSession = (
   currentMessageInfo: React.MutableRefObject<{
     createdAt: number;
@@ -937,6 +974,8 @@ export const useChatSession = (
   const leaseRef = useRef<GenerationLease | null>(null);
   /** Distinguish Stop from a model switch or another app interruption. */
   const stoppedLeaseRef = useRef<GenerationLease | null>(null);
+  // A manual send after Stop must keep the question the user stopped.
+  const lastQuestion = useRef<{id: string; stopped: boolean} | null>(null);
   const stopsBeforeLease = useRef(0);
   /** Remove empty attempts only after a replacement question is saved. */
   const unansweredRef = useRef(
@@ -1087,6 +1126,16 @@ export const useChatSession = (
     const currentMessages = localChatOnly
       ? chatSessionStore.currentSessionMessages.slice()
       : toJS(chatSessionStore.currentSessionMessages);
+    const from = chatSessionStore.activeSessionId;
+    const retryRows =
+      localChatOnly && from && !unansweredRef.current.has(from)
+        ? savedRetryRows(
+            currentMessages,
+            user.id,
+            message.text,
+            lastQuestion.current?.stopped ? lastQuestion.current.id : undefined,
+          )
+        : [];
 
     const textMessage: MessageType.Text = {
       author: user,
@@ -1110,6 +1159,17 @@ export const useChatSession = (
         s => s.id === chatSessionStore.activeSessionId,
       )?.title ?? NEW_SESSION_TITLE) === NEW_SESSION_TITLE;
     await addMessage(textMessage);
+    if (
+      from &&
+      (retryRows.length || unansweredRef.current.has(from)) &&
+      (!textMessage.id || chatSessionStore.activeSessionId !== from)
+    ) {
+      return;
+    }
+    lastQuestion.current = {
+      id: textMessage.id,
+      stopped: stoppedLeaseRef.current === lease,
+    };
     if (!lease.signal.aborted) {
       modelStore.setInferencing(true);
       modelStore.setIsStreaming(false);
@@ -1204,7 +1264,9 @@ export const useChatSession = (
       conversationIdRef: conversationIdRef.current,
       isMultimodalEnabled,
       l10n,
-      currentMessages,
+      currentMessages: retryRows.length
+        ? currentMessages.slice(retryRows.length)
+        : currentMessages,
       spoken: !localChatOnly && !!opts.spoken,
       compaction: {
         localChatOnly,
@@ -1441,9 +1503,17 @@ export const useChatSession = (
           localChatOnly &&
           event.type === 'run_finished' &&
           !lease.signal.aborted &&
-          !event.result.finalResult.interrupted
+          !event.result.finalResult.interrupted &&
+          !cutDuringThinking(event.result.finalResult)
         ) {
           const {sessionId, id} = messageInfo;
+          // The original transcript survives a failed retry, even if the
+          // replacement question was already saved when generation failed.
+          if (sessionId === from && event.result.finalResult.content?.trim()) {
+            for (const old of retryRows) {
+              await chatSessionStore.deleteMessageFromSession(sessionId, old);
+            }
+          }
           if (firstLocalTurn && activeSession?.id === sessionId) {
             finishFirstExchange(
               activeSession,
@@ -1569,6 +1639,19 @@ export const useChatSession = (
         msg => msg.id === messageInfo.id,
       );
 
+      // A native failure can arrive before the throttled final chunk is
+      // visible. Drain it before deciding whether there is anything to keep.
+      if (
+        localChatOnly &&
+        currentMsg?.type === 'assistant_turn' &&
+        currentMsg.steps?.[currentMsg.steps.length - 1]?.partial
+      ) {
+        await chatSessionStore.finalizeActiveStep(
+          messageInfo.id,
+          messageInfo.sessionId,
+        );
+      }
+
       const hasAnyStepContent =
         currentMsg?.type === 'assistant_turn' &&
         ((currentMsg as MessageType.AssistantTurn).steps ?? []).some(
@@ -1576,7 +1659,12 @@ export const useChatSession = (
         );
       const hasLegacyText =
         currentMsg?.type === 'text' && !!(currentMsg as MessageType.Text).text;
-      const hasPartialContent = hasAnyStepContent || hasLegacyText;
+      const hasThinking =
+        localChatOnly &&
+        currentMsg?.type === 'assistant_turn' &&
+        (currentMsg.steps ?? []).some(step => !!step.reasoningContent);
+      const hasPartialContent =
+        hasAnyStepContent || hasLegacyText || hasThinking;
 
       const interrupted = localChatOnly && stoppedByApp();
       if (hasPartialContent || interrupted) {
@@ -1703,6 +1791,9 @@ export const useChatSession = (
       stopsBeforeLease: stopsBeforeLease.current,
     });
     if (leaseRef.current) {
+      if (lastQuestion.current) {
+        lastQuestion.current.stopped = true;
+      }
       stoppedLeaseRef.current = leaseRef.current;
       leaseRef.current.abort();
     } else {

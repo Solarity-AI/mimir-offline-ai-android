@@ -94,7 +94,12 @@ export const HeaderRight: React.FC = observer(() => {
 
   const onPressDuplicate = async () => {
     if (session?.id) {
-      await chatSessionStore.duplicateSession(session.id);
+      try {
+        await chatSessionStore.duplicateSession(session.id);
+      } catch (error) {
+        console.error('Error duplicating session:', error);
+        Alert.alert(l10n.savedChats.chatFailed);
+      }
       closeMenu();
     }
   };

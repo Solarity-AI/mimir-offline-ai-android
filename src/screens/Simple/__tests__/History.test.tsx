@@ -155,3 +155,20 @@ it('renames the selected conversation without opening it', async () => {
   );
   expect(chatSessionStore.setActiveSession).not.toHaveBeenCalled();
 });
+
+it('never shows a failed read as an empty history, and reads again on request', () => {
+  const store = chatSessionStore as unknown as {sessionListError: boolean};
+  chatSessionStore.sessions = [];
+  store.sessionListError = true;
+  try {
+    const view = renderDrawer();
+    expect(view.getByText('Your saved chats could not be read.')).toBeTruthy();
+    expect(view.queryByText('Your conversations will appear here.')).toBeNull();
+    fireEvent.changeText(view.getByLabelText('Search chats'), 'tide');
+    expect(view.queryByText('No chats found')).toBeNull();
+    fireEvent.press(view.getByText('Try again'));
+    expect(chatSessionStore.retrySessionList).toHaveBeenCalledTimes(1);
+  } finally {
+    store.sessionListError = false;
+  }
+});

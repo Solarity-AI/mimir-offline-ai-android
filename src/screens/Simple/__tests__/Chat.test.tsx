@@ -454,3 +454,61 @@ describe('asking documents', () => {
     );
   });
 });
+
+it('says that a chat could not be read, and reads it again on request', () => {
+  const store = chatSessionStore as unknown as {
+    currentSessionUnreadable: boolean;
+  };
+  const messages = jest
+    .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+    .mockReturnValue([]);
+  store.currentSessionUnreadable = true;
+  try {
+    const view = renderChat();
+    expect(view.getByText(/This chat could not be read/)).toBeTruthy();
+    expect(view.queryByText('Welcome to Mimir')).toBeNull();
+    // A question sent here would be answered without the saved messages.
+    expect(view.queryByTestId('chat-input')).toBeNull();
+    fireEvent.press(view.getByText('Try again'));
+    expect(chatSessionStore.setActiveSession).toHaveBeenCalledWith(
+      chatSessionStore.activeSessionId,
+    );
+  } finally {
+    store.currentSessionUnreadable = false;
+    messages.mockRestore();
+  }
+});
+
+it('keeps the saved question and partial answer while a retry is pending', async () => {
+  const messages = jest
+    .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+    .mockReturnValue([
+      {
+        id: 'cut',
+        author: assistant,
+        type: 'assistant_turn',
+        steps: [{content: 'Par', partial: true}],
+      },
+      {id: 'asked', author: user, type: 'text', text: 'Which city?'},
+    ]);
+  try {
+    const view = renderChat();
+    let finish!: () => void;
+    mockSend.mockImplementationOnce(
+      () => new Promise<void>(resolve => (finish = resolve)),
+    );
+    await act(async () => {
+      fireEvent.press(view.getByTestId('answer-retry'));
+    });
+    expect(chatSessionStore.removeMessagesFromId).not.toHaveBeenCalled();
+    expect(view.getAllByText('Which city?')).toHaveLength(1);
+    expect(view.getByText('Par')).toBeTruthy();
+    await act(async () => finish());
+    expect(mockSend).toHaveBeenLastCalledWith(
+      {type: 'text', text: 'Which city?'},
+      {localChatOnly: true},
+    );
+  } finally {
+    messages.mockRestore();
+  }
+});
