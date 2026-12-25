@@ -41,6 +41,8 @@ describe('Play readiness', () => {
       attribute(tag, 'foregroundServiceType'),
     );
     expect(services.length).toBeGreaterThan(0);
+    const declared = permissions.map(tag => attribute(tag, 'name'));
+    expect(declared).toContain('android.permission.FOREGROUND_SERVICE');
     for (const tag of services) {
       const type = attribute(tag, 'foregroundServiceType');
       const name = attribute(tag, 'name').split('.').pop();
@@ -48,8 +50,26 @@ describe('Play readiness', () => {
       const permission = `FOREGROUND_SERVICE_${type
         .replace(/[A-Z]/g, letter => `_${letter}`)
         .toUpperCase()}`;
-      expect(manifest).toContain(`android.permission.${permission}`);
+      // Android's shortService uses only the base permission (see PLAY.md).
+      if (type === 'shortService') {
+        expect(name).toBe('AnswerService');
+        expect(attribute(tag, 'exported')).toBe('false');
+        expect(attribute(tag, 'stopWithTask')).toBe('true');
+        expect(declared).not.toContain(`android.permission.${permission}`);
+      } else {
+        expect(declared).toContain(`android.permission.${permission}`);
+      }
     }
+  });
+
+  it('keeps local replies on a short service with a wake lock', () => {
+    const service = tags('service').find(
+      tag => attribute(tag, 'name') === '.AnswerService',
+    );
+    expect(attribute(service, 'foregroundServiceType')).toBe('shortService');
+    expect(permissions.map(tag => attribute(tag, 'name'))).toContain(
+      'android.permission.WAKE_LOCK',
+    );
   });
 
   it('bundles no model weights', () => {

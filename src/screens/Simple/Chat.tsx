@@ -310,6 +310,11 @@ export const SimpleChat = observer(() => {
     modelStore.engine &&
     !modelStore.isContextLoading,
   );
+  const loadingLocal =
+    modelStore.isContextLoading &&
+    !!modelStore.loadingModel &&
+    modelStore.loadingModel.origin !== ModelOrigin.REMOTE;
+  const canSend = ready || loadingLocal;
   const busy =
     sending || chatSessionStore.isGenerating || chatSessionStore.isStopping;
   const messages = chatSessionStore.currentSessionMessages.slice();
@@ -366,7 +371,7 @@ export const SimpleChat = observer(() => {
   };
 
   const send = async (text: string) => {
-    if (!ready || busy || sendingRef.current || !text.trim()) {
+    if (!canSend || busy || sendingRef.current || !text.trim()) {
       return;
     }
     sendingRef.current = true;
@@ -401,8 +406,12 @@ export const SimpleChat = observer(() => {
     documentStore.setAsking(null);
   };
 
+  const headerModel = loadingLocal ? modelStore.loadingModel : active;
   const modelName =
-    active && active.origin !== ModelOrigin.REMOTE ? labelFor(active) : 'Mimir';
+    headerModel && headerModel.origin !== ModelOrigin.REMOTE
+      ? labelFor(headerModel)
+      : 'Mimir';
+  const loadingLabel = 'Loading model…';
   return (
     <KeyboardAvoidingView
       testID="simple-chat"
@@ -417,7 +426,8 @@ export const SimpleChat = observer(() => {
           wide && styles.headerBarWide,
           {borderColor: c.raised},
         ]}>
-        <View style={[styles.header, !ready && wide && styles.headerSetupWide]}>
+        <View
+          style={[styles.header, !canSend && wide && styles.headerSetupWide]}>
           <IconAction
             name="menu"
             label="Open chat history"
@@ -434,10 +444,11 @@ export const SimpleChat = observer(() => {
             }
             accessibilityRole="button"
             accessibilityLabel={`Switch model, ${modelName}`}
+            accessibilityValue={loadingLocal ? {text: loadingLabel} : undefined}
             testID="switch-model"
             style={styles.modelAction}>
             <Text style={[styles.modelName, {color: c.text}]} numberOfLines={1}>
-              {modelName}
+              {loadingLocal ? loadingLabel : modelName}
             </Text>
             <Icon name="chevron-down" size={16} color={c.muted} />
           </Pressable>
@@ -453,7 +464,7 @@ export const SimpleChat = observer(() => {
       <View
         style={[
           styles.column,
-          !ready && wide && styles.columnSetupWide,
+          !canSend && wide && styles.columnSetupWide,
           {paddingBottom: Math.max(insets.bottom, 8)},
         ]}>
         {messages.length ? (
@@ -461,7 +472,9 @@ export const SimpleChat = observer(() => {
             key={draftKey}
             messages={messages}
             generating={busy}
-            compactHeight={wide && ready}
+            compactHeight={wide && canSend}
+            openAtNewest={Boolean(chatSessionStore.activeSessionId)}
+            onRetry={canSend && !busy ? send : undefined}
             onOpenSource={({docId, page, charStart, charEnd}) =>
               navigation.navigate(ROUTES.DOCUMENT, {
                 id: docId,
@@ -482,7 +495,7 @@ export const SimpleChat = observer(() => {
             busy={busy}
           />
         ) : null}
-        {ready ? (
+        {canSend ? (
           <>
             <AskedDocuments busy={busy} />
             <Composer

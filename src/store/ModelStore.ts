@@ -1,6 +1,7 @@
 import {
   AppState,
   AppStateStatus,
+  DeviceEventEmitter,
   Platform,
   Alert,
   NativeEventEmitter,
@@ -370,6 +371,7 @@ class ModelStore {
   // Runtime-only: the flags above were set by this process, not inherited
   // from the last one (which may have died in a model load).
   private autoReleasedHere = false;
+  private backgroundVisit = 0;
 
   // System UI protection (runtime)
   private autoReleaseDisabledReasons = new Set<string>();
@@ -1476,6 +1478,11 @@ class ModelStore {
 
   setupAppStateListener = () => {
     AppState.addEventListener('change', this.handleAppStateChange);
+    DeviceEventEmitter.addListener('MimirMemoryPressure', () => {
+      this.handleMemoryPressure().catch(error => {
+        console.warn('Could not release the idle model', error);
+      });
+    });
   };
 
   // Auto-release management methods
@@ -1565,6 +1572,11 @@ class ModelStore {
           ) {
             return;
           }
+          if (this.appState === 'background') {
+            // Home was pressed again during native teardown.
+            this.markAutoReleased(model.id);
+            return;
+          }
           console.log('Reloading auto-released model:', model.id);
           await this.initContext(model);
         }
@@ -1633,56 +1645,50 @@ class ModelStore {
     }
   };
 
-  /**
-   * The model a background release frees: one still loading lands before the
-   * queued release runs (or stays loaded after it), so it is the one to reload.
-   */
-  private autoReleaseTarget = (activeModelId: string): string =>
-    (this.isContextLoading ? this.loadingModel?.id : undefined) ??
-    activeModelId;
+  /** Ignore UI-hidden alone. Recheck ownership after any earlier load or release. */
+  handleMemoryPressure = async () => {
+    if (this.appState !== 'background' || !this.isAutoReleaseEnabled) {
+      return;
+    }
+    const visit = this.backgroundVisit;
+    const release = this.contextOperationMutex.then(async () => {
+      if (
+        visit !== this.backgroundVisit ||
+        this.appState !== 'background' ||
+        !this.isAutoReleaseEnabled ||
+        this.isGenerationBusy ||
+        !this.activeModelId ||
+        !this.context ||
+        (this.isContextLoading &&
+          this.loadingModel?.id !== this.activeModelId) ||
+        this.activeModel?.origin === ModelOrigin.REMOTE
+      ) {
+        return;
+      }
+      this.markAutoReleased(this.activeModelId);
+      await this._releaseContextInternal();
+    });
+    this.contextOperationMutex = release.catch(() => {});
+    await release;
+  };
 
   handleAppStateChange = async (nextAppState: AppStateStatus) => {
     const prevAppState = this.appState;
     runInAction(() => {
       this.appState = nextAppState;
+      if (nextAppState !== 'background') {
+        this.backgroundVisit++;
+      }
     });
     console.log(`App state change: ${prevAppState} → ${nextAppState}`);
 
     if (
-      prevAppState.match(/inactive|background/) &&
+      prevAppState?.match(/inactive|background/) &&
       nextAppState === 'active'
     ) {
       // Coming to foreground - check if we need to reload auto-released model
       await this.checkAndReloadAutoReleasedModel();
       this.probeSessionCapsIfUnanswered();
-    } else if (prevAppState === 'active' && nextAppState === 'inactive') {
-      // active → inactive: NO action (per requirements)
-      console.log('Active → Inactive: No auto-release action');
-    } else if (prevAppState === 'inactive' && nextAppState === 'background') {
-      // inactive → background: release if enabled
-      // Skip for remote models — no native context to release, and
-      // releaseContext() would clear the engine with no reload path.
-      if (
-        this.isAutoReleaseEnabled &&
-        this.activeModelId &&
-        this.activeModel?.origin !== ModelOrigin.REMOTE
-      ) {
-        console.log('Inactive → Background: Auto-releasing context');
-        this.markAutoReleased(this.autoReleaseTarget(this.activeModelId));
-        await this.releaseContext();
-      }
-    } else if (prevAppState === 'active' && nextAppState === 'background') {
-      // active → background: release if enabled (direct transition)
-      // Skip for remote models — same reason as above.
-      if (
-        this.isAutoReleaseEnabled &&
-        this.activeModelId &&
-        this.activeModel?.origin !== ModelOrigin.REMOTE
-      ) {
-        console.log('Active → Background: Auto-releasing context');
-        this.markAutoReleased(this.autoReleaseTarget(this.activeModelId));
-        await this.releaseContext();
-      }
     }
   };
 

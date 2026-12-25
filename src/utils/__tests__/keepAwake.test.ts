@@ -2,7 +2,11 @@ import NativeKeepAwake from '../../specs/NativeKeepAwake';
 
 jest.mock('../../specs/NativeKeepAwake', () => ({
   __esModule: true,
-  default: {activate: jest.fn(), deactivate: jest.fn()},
+  default: {
+    activate: jest.fn(),
+    deactivate: jest.fn(),
+    setAnswering: jest.fn(),
+  },
 }));
 
 const {acquireKeepAwake} =
@@ -27,6 +31,22 @@ describe('acquireKeepAwake', () => {
     expect(deactivate).not.toHaveBeenCalled();
 
     second();
+    expect(deactivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('protects only the answer while other screen holds continue', () => {
+    const screen = acquireKeepAwake();
+    expect(NativeKeepAwake.setAnswering).not.toHaveBeenCalled();
+    const endAnswer = acquireKeepAwake({localAnswer: true});
+    expect(NativeKeepAwake.setAnswering).toHaveBeenCalledWith(true);
+    endAnswer();
+    endAnswer();
+    expect(jest.mocked(NativeKeepAwake.setAnswering).mock.calls).toEqual([
+      [true],
+      [false],
+    ]);
+    expect(deactivate).not.toHaveBeenCalled();
+    screen();
     expect(deactivate).toHaveBeenCalledTimes(1);
   });
 

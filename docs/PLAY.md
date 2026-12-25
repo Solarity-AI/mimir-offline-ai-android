@@ -31,9 +31,9 @@ A prompt for every model is left out for 2 reasons:
 | `ACCESS_NETWORK_STATE` | Know when a download can continue |
 | `RECORD_AUDIO` | Dictation, transcribed on the phone |
 | `CAMERA` | Photo and QR features of the extended interface; the default interface does not use it |
-| `POST_NOTIFICATIONS` | Show download progress |
+| `POST_NOTIFICATIONS` | Show download progress and when a local answer is being written |
 | `RUN_USER_INITIATED_JOBS` | Keep a download the user started running on Android 14 and newer |
-| `WAKE_LOCK` | Keep a foreground download running with the screen off |
+| `WAKE_LOCK` | Keep a foreground download or a local answer running with the screen off |
 | `FOREGROUND_SERVICE` | Required by the services below |
 | `FOREGROUND_SERVICE_DATA_SYNC` | Type permission for downloads |
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Type permission for reading answers aloud |
@@ -48,7 +48,11 @@ Libraries can add more permissions to the built app. Compare the list in Play Co
 |---|---|---|
 | `DownloadForegroundService` | `dataSync` | Finishes a model download the user started when the phone stops the normal download job |
 | `SpeechPlaybackService` | `mediaPlayback` | Reads an answer aloud with a stop control; extended interface only |
+| `AnswerService` | `shortService` | Protects a local reply for up to 150 seconds when the user leaves the app. Its notification contains no messages. |
 | `BackgroundProofService` | `dataSync` | Test run started over adb. It needs the `DUMP` permission, which other apps cannot hold |
+
+Android's [short service](https://developer.android.com/develop/background-work/services/fgs/service-types#short-service)
+uses `FOREGROUND_SERVICE` without a type-specific permission.
 
 Play Console asks for a description and a video for each declared type.
 

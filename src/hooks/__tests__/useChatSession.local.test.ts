@@ -15,6 +15,7 @@ import {chatSessionStore as realChatStore} from '../../store/ChatSessionStore';
 import {defaultCompletionParams} from '../../utils/completionSettingsVersions';
 import {assistant, derivedText, user} from '../../utils/chat';
 import {l10n} from '../../locales';
+import {acquireKeepAwake} from '../../utils/keepAwake';
 import {LIBRARY_CATALOG} from '../../utils/libraryCatalog';
 import {ModelOrigin, type MessageType} from '../../utils/types';
 import {
@@ -602,7 +603,25 @@ describe('a question that got no answer', () => {
       realChatStore.activeSessionId = sessionId;
     });
 
-    it.each(phases)(
+    it.each(phases.slice(1))(
+      'keeps an interrupted reply instead of copying a sent question into the draft %s',
+      async (_phase, begin) => {
+        const {ask, home} = openChat();
+        await ask(question, {...begin(), during: home});
+        expect(field()).toBe('');
+        expect(saved.map(row => row.type)).toEqual(['text', 'assistant_turn']);
+        expect(derivedText(saved[0])).toBe(question);
+        expect(
+          realChatStore.currentSessionMessages[0].metadata?.interrupted,
+        ).toBe(true);
+        await ask(question);
+        expect(shown()).toEqual([question, 'All day.']);
+        expect(readByModel()).toEqual([question]);
+        expect(field()).toBe('');
+      },
+    );
+
+    it.each(phases.slice(0, 1))(
       'comes back after Home %s, and a new send shows it 1 time',
       async (_phase, begin) => {
         const {ask, askAgain, home} = openChat();
@@ -668,11 +687,33 @@ describe('a question that got no answer', () => {
     );
   });
 
+  it('protects local generation from Thinking until the answer has been saved', async () => {
+    const {ask} = openChat();
+    (context.completion as jest.Mock).mockImplementationOnce(
+      async (_params, onData) => {
+        onData?.({reasoning_content: 'Checking'});
+        expect(acquireKeepAwake).toHaveBeenLastCalledWith({localAnswer: true});
+        return {
+          reasoning_content: 'Checking',
+          content: 'All day.',
+          text: 'All day.',
+        };
+      },
+    );
+    await ask(question);
+    expect(shown()).toEqual([question, 'All day.']);
+    const release = jest.mocked(acquireKeepAwake).mock.results[0].value;
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the words that the model gave before Home', async () => {
     const {ask, home} = openChat();
     answerUntilStopped({content: 'All'});
     await ask(question, {during: home});
     expect(shown()).toEqual([question, 'All']);
+    expect(realChatStore.currentSessionMessages[0].metadata?.interrupted).toBe(
+      true,
+    );
     expect(field()).toBe('');
   });
 

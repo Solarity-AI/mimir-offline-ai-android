@@ -14,6 +14,8 @@ import javax.microedition.khronos.egl.EGLContext
 import javax.microedition.khronos.egl.EGLDisplay
 import android.app.ActivityManager
 import android.content.Context
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import java.net.Inet4Address
@@ -23,6 +25,38 @@ import org.json.JSONObject
 @ReactModule(name = NativeHardwareInfoSpec.NAME)
 class HardwareInfoModule(reactContext: ReactApplicationContext) :
     NativeHardwareInfoSpec(reactContext) {
+
+  // UI_HIDDEN is just Home. Even moving to the cached list can be routine.
+  private val memoryCallbacks = object : ComponentCallbacks2 {
+    override fun onConfigurationChanged(config: Configuration) = Unit
+    override fun onLowMemory() = notifyPressure()
+
+    override fun onTrimMemory(level: Int) {
+      if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        val info = ActivityManager.MemoryInfo()
+        reactApplicationContext.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        if (info.lowMemory || level > ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) notifyPressure()
+      } else if (level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+        notifyPressure()
+      }
+    }
+
+    private fun notifyPressure() {
+      if (reactApplicationContext.hasActiveReactInstance()) {
+        reactApplicationContext.emitDeviceEvent("MimirMemoryPressure")
+      }
+    }
+  }
+
+  override fun initialize() {
+    super.initialize()
+    reactApplicationContext.registerComponentCallbacks(memoryCallbacks)
+  }
+
+  override fun invalidate() {
+    reactApplicationContext.unregisterComponentCallbacks(memoryCallbacks)
+    super.invalidate()
+  }
 
   // The JNI implementation lives in jni/src/hardware_info.cpp; our
   // CMakeLists.txt links it into libappmodules.so, which SoLoader has

@@ -249,6 +249,76 @@ describe('short conversation layout', () => {
     saved.mockRestore();
   });
 
+  it('reads the saved reply and sends typed text while a local model is loading', async () => {
+    runInAction(() => {
+      modelStore.engine = undefined;
+      modelStore.activeModelId = undefined;
+      modelStore.isContextLoading = true;
+      modelStore.loadingModel = testModel;
+    });
+    const readDraft = jest.mocked(chatSessionStore.getDraft);
+    readDraft.mockReturnValue('Next question');
+    const view = renderChat();
+    try {
+      expect(view.getByText('Paris.')).toBeTruthy();
+      expect(Boolean(view.queryByTestId('model-start'))).toBe(false);
+      fireEvent.changeText(
+        view.getByLabelText('Message input'),
+        'Next question',
+      );
+      expect(chatSessionStore.saveDraft).toHaveBeenCalledWith(
+        expect.any(String),
+        'Next question',
+      );
+      await act(async () =>
+        fireEvent.press(view.getByLabelText('Send message')),
+      );
+      expect(mockSend).toHaveBeenCalledWith(
+        {type: 'text', text: 'Next question'},
+        {localChatOnly: true},
+      );
+    } finally {
+      view.unmount();
+      readDraft.mockReturnValue('');
+      runInAction(() => {
+        modelStore.isContextLoading = false;
+        modelStore.loadingModel = undefined;
+      });
+    }
+  });
+
+  it.each([true, false])(
+    'offers the original question again after an interruption (reply saved: %s)',
+    async hasReply => {
+      const [answer, question] = messages;
+      saved.mockReturnValue(
+        hasReply
+          ? [
+              {
+                ...answer,
+                type: 'assistant_turn',
+                steps: [{content: 'Par'}],
+                metadata: {interrupted: true},
+              },
+              question,
+            ]
+          : [question],
+      );
+      const view = renderChat();
+      if (hasReply) {
+        expect(view.getByText('Par')).toBeTruthy();
+        expect(view.getByText('Interrupted')).toBeTruthy();
+      }
+      await act(async () =>
+        fireEvent.press(view.getByRole('button', {name: 'Try again'})),
+      );
+      expect(mockSend).toHaveBeenCalledWith(
+        {type: 'text', text: 'Which city?'},
+        {localChatOnly: true},
+      );
+    },
+  );
+
   it.each([
     [360, 780, true, false],
     [1536, 960, true, true],
