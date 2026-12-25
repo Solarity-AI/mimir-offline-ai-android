@@ -1,4 +1,4 @@
-import {makeObservable, observableRef, runInAction} from 'mobx';
+import {computed, makeObservable, observableRef, runInAction} from 'mobx';
 
 import type {CompletionEngine} from '../utils/completionTypes';
 
@@ -51,14 +51,17 @@ export class GenerationSlot {
   private queuedAcquirers = 0;
 
   constructor() {
-    makeObservable<GenerationSlot, 'active'>(this, {active: observableRef});
+    makeObservable<GenerationSlot, 'active' | 'queuedAcquirers'>(this, {
+      active: observableRef,
+      queuedAcquirers: observableRef,
+      isBusy: computed,
+    });
   }
 
-  /** True while a lease is held, whoever holds it. Observable. */
-  get isHeld(): boolean {
-    return this.active !== null;
-  }
-
+  /**
+   * True while a lease is held or an acquirer waits for one. Observable, and
+   * without a gap while the turn passes from one to the next.
+   */
   get isBusy(): boolean {
     return this.active !== null || this.queuedAcquirers > 0;
   }
@@ -72,29 +75,34 @@ export class GenerationSlot {
     beforeGrant: () => Promise<unknown>,
     grantEngine: () => CompletionEngine | null,
   ): Promise<GenerationLease | null> {
-    this.queuedAcquirers += 1;
+    runInAction(() => {
+      this.queuedAcquirers += 1;
+    });
     const previousTurnEnded = this.turnsEnded;
     let endTurn!: () => void;
     this.turnsEnded = new Promise(resolve => {
       endTurn = resolve;
     });
-    let granted = false;
+    let lease: GenerationLease | null = null;
     try {
       try {
         await previousTurnEnded;
         await beforeGrant().catch(() => {});
-      } finally {
+      } catch (error) {
+        runInAction(() => {
+          this.queuedAcquirers -= 1;
+        });
+        throw error;
+      }
+      // One action, so observers never see the slot free in between.
+      lease = runInAction(() => {
         this.queuedAcquirers -= 1;
-      }
-      const engine = grantEngine();
-      if (!engine) {
-        return null;
-      }
-      const lease = this.grant(engine, endTurn);
-      granted = true;
+        const engine = grantEngine();
+        return engine && this.grant(engine, endTurn);
+      });
       return lease;
     } finally {
-      if (!granted) {
+      if (!lease) {
         endTurn();
       }
     }

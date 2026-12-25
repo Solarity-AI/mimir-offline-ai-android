@@ -1,3 +1,5 @@
+import {autorun} from 'mobx';
+
 import {GenerationSlot} from '../generationLease';
 import type {CompletionEngine} from '../../utils/completionTypes';
 
@@ -66,6 +68,24 @@ describe('GenerationSlot', () => {
     secondLease!.end();
     await third;
     expect(order).toEqual(['second', 'third']);
+  });
+
+  it('stays busy for observers until the last waiting acquirer has ended', async () => {
+    const slot = new GenerationSlot();
+    const seen: boolean[] = [];
+    const dispose = autorun(() => seen.push(slot.isBusy));
+    const first = await slot.acquire(immediately, () => engineA);
+    const second = slot.acquire(immediately, () => engineA);
+    const third = slot.acquire(immediately, () => engineA);
+
+    first!.end();
+    (await second)!.end();
+    const last = await third;
+    expect(seen).toEqual([false, true]);
+
+    last!.end();
+    dispose();
+    expect(seen).toEqual([false, true, false]);
   });
 
   it('awaits beforeGrant only after the previous lease has ended', async () => {

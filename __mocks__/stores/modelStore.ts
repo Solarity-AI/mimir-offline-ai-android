@@ -217,7 +217,6 @@ class MockModelStore {
       getModelVisionPreference: false,
       generationSlot: false,
       isGenerationBusy: false,
-      isGenerationHeld: false,
       contextId: computed,
       memoryEstimateSettings: computed,
       lastUsedModel: computed,
@@ -351,10 +350,6 @@ class MockModelStore {
 
   get isGenerationBusy(): boolean {
     return this.generationSlot.isBusy;
-  }
-
-  get isGenerationHeld(): boolean {
-    return this.generationSlot.isHeld;
   }
 
   /** A lease a test left held must not make a later test's send wait. */
