@@ -280,6 +280,12 @@ export function useVoiceCapture(
       if (session !== sessionRef.current) {
         return;
       }
+      // The background handler below ends only a live recording. It can't end a
+      // start: the permission dialog also puts the app in the background.
+      if (AppState.currentState === 'background') {
+        asrStore.resetCapture();
+        return;
+      }
       textsRef.current = [];
       failedRef.current = false;
       segmenterRef.current = new SpeechSegmenter(pcm =>

@@ -2281,6 +2281,35 @@ describe('useVoiceMode', () => {
       expect(voiceModeStore.phase).toBe('closed');
     });
 
+    it('aborts requestEntry if the app goes to the background while the device memory check is pending', async () => {
+      let resolveMemory!: (v: number) => void;
+      (DeviceInfo.getTotalMemory as jest.Mock).mockImplementationOnce(
+        () => new Promise<number>(resolve => (resolveMemory = resolve)),
+      );
+      const {hook, engine, enter} = renderVoiceMode();
+
+      let entryPromise!: Promise<void>;
+      act(() => {
+        entryPromise = hook.result.current.requestEntry(actions);
+      });
+      await flush();
+
+      setAppState('background');
+      await act(async () => {
+        resolveMemory(8e9);
+        await entryPromise;
+      });
+
+      expect(engine.prepare).not.toHaveBeenCalled();
+      expect(AudioRecord.start).not.toHaveBeenCalled();
+      expect(acquireKeepAwake).not.toHaveBeenCalled();
+      expect(voiceModeStore.phase).toBe('closed');
+
+      setAppState('active');
+      await enter();
+      expect(voiceModeStore.phase).toBe('listening');
+    });
+
     it('does not show setup sheet if screen blurs while hasVoiceFile is pending', async () => {
       let resolveVoice!: (v: boolean) => void;
       (hasVoiceFile as jest.Mock).mockImplementationOnce(
