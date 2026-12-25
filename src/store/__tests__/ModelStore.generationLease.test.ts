@@ -98,7 +98,7 @@ describe('ModelStore generation lease', () => {
   it('tells observers when a lease starts and ends', async () => {
     loadFakeModel();
     const seen: boolean[] = [];
-    const dispose = autorun(() => seen.push(modelStore.isGenerationHeld));
+    const dispose = autorun(() => seen.push(modelStore.isGenerationBusy));
 
     const lease = await modelStore.acquireGeneration();
     lease!.end();

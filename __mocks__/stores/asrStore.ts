@@ -151,7 +151,7 @@ class MockASRStore {
 
   get chatBusyOnCpu(): boolean {
     return (
-      (mockModelStore.inferencing || mockModelStore.isGenerationHeld) &&
+      (mockModelStore.inferencing || mockModelStore.isGenerationBusy) &&
       mockModelStore.context?.gpu === false
     );
   }

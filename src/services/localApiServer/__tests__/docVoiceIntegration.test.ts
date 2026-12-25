@@ -480,6 +480,31 @@ describe('a voice question about a document', () => {
     expect(asrStore.waitingForChat).toBe(false);
   });
 
+  it('is written down only after the last waiting request is answered', async () => {
+    runInAction(() => {
+      (modelStore.context as any).gpu = false;
+    });
+    const first = post('Name a color.');
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const second = post('Name a fruit.');
+
+    const onTranscript = await record('When does the contract end?');
+    await waitFor(() => expect(asrStore.waitingForChat).toBe(true));
+
+    await act(async () => calls[0].finish('Blue.'));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await act(nextTick);
+    expect(answerOf(first)).toBe('Blue.');
+    expect(whisperAsrEngine.transcribe).not.toHaveBeenCalled();
+    expect(asrStore.waitingForChat).toBe(true);
+
+    await act(async () => calls[1].finish('Pear.'));
+    await waitFor(() => expect(onTranscript).toHaveBeenCalledTimes(1));
+    expect(onTranscript.mock.calls[0][0]).toBe('When does the contract end?');
+    expect(answerOf(second)).toBe('Pear.');
+    expect(asrStore.waitingForChat).toBe(false);
+  });
+
   it('waits for a request that the server answers, and keeps its source', async () => {
     const question = await say('When does the contract end?');
     let answer = '';

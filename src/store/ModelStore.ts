@@ -475,7 +475,6 @@ class ModelStore {
       loadsInFlight: false,
       autoReleasedHere: false,
       isGenerationBusy: false,
-      isGenerationHeld: false,
       blockedModelPaths: false,
       activeModel: computed,
       activeModelCaps: computed({equals: compareStructural}),
@@ -4897,16 +4896,13 @@ class ModelStore {
     this.generationSlot.abortActive();
   };
 
-  get isGenerationBusy(): boolean {
-    return this.generationSlot.isBusy;
-  }
-
   /**
    * True while a chat, the local API server or any other caller holds the
-   * engine. Unlike `inferencing`, which only the chat screens set. Observable.
+   * engine or waits for it. Unlike `inferencing`, which only the chat screens
+   * set. Observable.
    */
-  get isGenerationHeld(): boolean {
-    return this.generationSlot.isHeld;
+  get isGenerationBusy(): boolean {
+    return this.generationSlot.isBusy;
   }
 
   private grantableEngine = (): CompletionEngine | null =>
