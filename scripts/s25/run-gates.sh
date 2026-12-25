@@ -53,7 +53,8 @@ Runs the Galaxy S25 device gates on the phone adb is connected to.
 Options:
   --gates <spec>      all (default), mvp, bench, or a comma list of:
                       download, models, benchmark, cycles, cold-load,
-                      corrupt, lifecycle
+                      corrupt, lifecycle, offline (guided: you use the
+                      app, so it runs only by name)
   --apk <file>        install this e2e APK first (default: use the
                       installed app)
   --connect <ip:port> run 'adb connect' first (Wireless debugging port)
@@ -109,9 +110,11 @@ s25() {
 
 # Resolve the gate list and every loop count from scripts/s25/gates.ts.
 # Sets GATES, BACKENDS, BENCH_PASSES, DL_INTERRUPTIONS, COLD_LOAD_COUNT,
-# CORRUPT_CASES and LIFECYCLE_CELLS.
+# CORRUPT_CASES, LIFECYCLE_CELLS, OFFLINE_STEPS, OFFLINE_INTERVAL_S and
+# OFFLINE_MIN_SAMPLES.
 PLAN="$(s25 plan --gates "$GATE_SPEC" --backends "$BACKEND_SPEC")" || exit 2
 eval "$PLAN"
+OFFLINE_INTERVAL_S="${S25_OFFLINE_INTERVAL_S:-$OFFLINE_INTERVAL_S}"
 
 # ---------------------------------------------------------------- device
 
@@ -465,6 +468,82 @@ gate_lifecycle() {
   record 3 run "$WAIT" "$(pull_report 3-run.json)"
 }
 
+app_uid() {
+  ash pm list packages -U "$APP_ID" |
+    awk -v pkg="package:$APP_ID" '$1 == pkg { sub(/^uid:/, "", $2); sub(/,.*/, "", $2); print $2 }'
+}
+
+airplane_mode() { ash settings get global airplane_mode_on; }
+
+# Only this app's rows are kept (column 8 is the uid): the evidence may be
+# uploaded. The table headers and the end mark prove that the phone answered.
+sample_sockets() { # step uid
+  echo "@@sample $1 $(airplane_mode)"
+  ash 'for t in tcp tcp6 udp udp6; do echo "@@table $t"; cat /proc/net/$t; done; echo @@end' |
+    awk -v uid="$2" '/^@@/ || $1 == "sl" || $8 == uid'
+}
+
+offline_task() { # step
+  case "$1" in
+    chat) echo "Load a chat model, ask a question and wait for the answer." ;;
+    document-chat) echo "Ask a question about an added document and open a source of the answer." ;;
+    speech-to-text) echo "Dictate a message with the microphone." ;;
+    text-to-speech) echo "Let the app read an answer aloud." ;;
+    api) echo "Start the local API server and send it a chat request over 'adb forward' (e2e/README.md)." ;;
+  esac
+}
+
+# Guided: a person uses each feature while the app's sockets are sampled.
+gate_offline() {
+  local uid step answer sampler n=0
+  echo "Install the chat, search and speech models and add a document first."
+  echo "Then turn airplane mode on and keep adb connected (USB, or Wi-Fi turned on again)."
+  echo "Press Enter when ready."
+  if ! IFS= read -r answer; then
+    echo "needs a person at the terminal" >"$GDIR/skipped"
+    return
+  fi
+  if [[ "$(airplane_mode)" != 1 ]]; then
+    echo "airplane mode is off, or adb lost the phone" >"$GDIR/skipped"
+    return
+  fi
+  uid="$(app_uid)"
+  if [[ ! "$uid" =~ ^[0-9]+$ ]]; then
+    echo "the phone did not name the app's uid" >"$GDIR/skipped"
+    return
+  fi
+  : >"$GDIR/sockets.log"
+  # A cold start, so nothing loaded online is left in memory.
+  stop_app
+  bring_to_front
+  for step in $OFFLINE_STEPS; do
+    n=$((n + 1))
+    echo "-- $step: $(offline_task "$step")"
+    echo "Did it work? Type y or n when it is done."
+    : >"$GDIR/sampling"
+    (
+      taken=0
+      while [[ -e "$GDIR/sampling" || "$taken" -lt "$OFFLINE_MIN_SAMPLES" ]]; do
+        sample_sockets "$step" "$uid" >>"$GDIR/sockets.log"
+        taken=$((taken + 1))
+        sleep "$OFFLINE_INTERVAL_S"
+      done
+    ) &
+    sampler=$!
+    IFS= read -r answer || answer=""
+    rm -f "$GDIR/sampling"
+    wait "$sampler"
+    if ! app_alive; then
+      record "$n" "$step" died
+    elif [[ "$answer" == [yY]* ]]; then
+      record "$n" "$step" done
+    else
+      record "$n" "$step" failed
+    fi
+  done
+  echo "Offline gate done: airplane mode can go off."
+}
+
 for g in $GATES; do
   gate_begin "$g"
   case "$g" in
@@ -475,6 +554,7 @@ for g in $GATES; do
     cold-load) gate_cold_load ;;
     corrupt) gate_corrupt ;;
     lifecycle) gate_lifecycle ;;
+    offline) gate_offline ;;
   esac
   gate_end
 done

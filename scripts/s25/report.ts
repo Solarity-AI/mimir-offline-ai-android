@@ -9,6 +9,7 @@
  *   gates/<gate>/attempts.tsv     attempt, case, wait, report, sha256, note
  *   gates/<gate>/reports/*.json   benchmark-runner reports pulled per attempt
  *   gates/<gate>/crash.log        `adb logcat -b crash -d` after the gate
+ *   gates/offline/sockets.log     the app's sockets, see offline.ts
  *   gates/<gate>/skipped          reason, when the script could not run it
  *
  * and turns it into one JSON and one Markdown report with pass, fail or
@@ -37,6 +38,7 @@ import {
   parseFixtures,
 } from './gates.ts';
 import type {Backend, BenchParams, GateId, S25Fixtures} from './gates.ts';
+import {findOutboundSockets, isListening, parseSamples} from './offline.ts';
 
 export type GateStatus = 'pass' | 'fail' | 'not_run';
 
@@ -81,6 +83,7 @@ export interface GateEvidence {
   /** Pulled reports by file name; null when the file is unreadable. */
   reports: Record<string, RunnerReport | null>;
   crashLog: string | null;
+  socketLog: string | null;
   skipped: string | null;
 }
 
@@ -202,6 +205,7 @@ export function loadGateEvidence(dir: string): GateEvidence {
     attempts,
     reports,
     crashLog: readIfExists(path.join(dir, 'crash.log')),
+    socketLog: readIfExists(path.join(dir, 'sockets.log')),
     skipped: readIfExists(path.join(dir, 'skipped'))?.trim() || null,
   };
 }
@@ -762,6 +766,55 @@ function evalLifecycle(ev: GateEvidence, appId: string): GateResult {
   );
 }
 
+function evalOffline(ev: GateEvidence, appId: string): GateResult {
+  const p = GATE_PARAMS.offline;
+  if (ev.attempts.length === 0) {
+    return notRun('offline', 'no feature was used in airplane mode');
+  }
+  const problems: string[] = [];
+  const metrics: GateResult['metrics'] = {};
+  const samples = parseSamples(ev.socketLog ?? '');
+  const outbound = findOutboundSockets(samples);
+  metrics.samples = samples.length;
+  metrics.outbound_sockets = outbound.length;
+  for (const o of outbound) {
+    problems.push(`${o.step}: outbound ${o.protocol} socket to ${o.remote}`);
+  }
+  for (const step of p.steps) {
+    const a = ev.attempts.find(x => x.case === step);
+    metrics[step] = a?.wait ?? 'not run';
+    if (a?.wait !== 'done') {
+      problems.push(`${step} ${a ? `"${a.wait}"` : 'did not run'}`);
+    }
+    const own = samples.filter(s => s.step === step);
+    const complete = own.filter(s => s.complete).length;
+    if (complete < own.length) {
+      problems.push(
+        `${step}: ${own.length - complete} socket sample(s) are incomplete`,
+      );
+    }
+    if (complete < p.minSamplesPerStep) {
+      problems.push(
+        `${step}: ${complete} of ${p.minSamplesPerStep} socket samples`,
+      );
+    }
+    if (own.some(s => !s.airplane)) {
+      problems.push(`${step}: airplane mode was not on the whole time`);
+    }
+  }
+  // The local server must have been up, else the step proves nothing.
+  if (!samples.some(s => s.step === 'api' && s.sockets.some(isListening))) {
+    problems.push('api: the app listened on no port');
+  }
+  baseChecks(ev, appId, problems, metrics);
+  return result(
+    'offline',
+    problems,
+    `${p.steps.length} features used, 0 outbound sockets in ${samples.length} samples`,
+    metrics,
+  );
+}
+
 // ---------------------------------------------------------------- build
 
 function selectedGates(env: Record<string, string>): GateId[] {
@@ -832,6 +885,9 @@ export function buildReport(
         break;
       case 'lifecycle':
         gates.push(evalLifecycle(ev, appId));
+        break;
+      case 'offline':
+        gates.push(evalOffline(ev, appId));
         break;
     }
   }

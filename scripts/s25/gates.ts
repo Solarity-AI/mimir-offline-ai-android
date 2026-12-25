@@ -26,6 +26,7 @@ export const GATE_IDS = [
   'cold-load',
   'corrupt',
   'lifecycle',
+  'offline',
 ] as const;
 
 export type GateId = (typeof GATE_IDS)[number];
@@ -38,11 +39,14 @@ export const GATE_TITLES: Record<GateId, string> = {
   'cold-load': 'A 7-8B Q4 model cold-loads and generates 10/10 times',
   corrupt: 'Corrupt or wrong-size files never become loadable',
   lifecycle: 'Background/foreground and screen-off pass',
+  offline:
+    'Chat, documents, speech and the API work in airplane mode with 0 outbound sockets',
 };
 
-/** Named gate sets accepted by `--gates`. `mvp` is the issue #22 table. */
+/** Named gate sets accepted by `--gates`. `mvp` is the issue #22 table. No set
+ * holds `offline`: it needs a person at the phone, so it runs only by name. */
 export const GATE_SETS: Record<string, readonly GateId[]> = {
-  all: GATE_IDS,
+  all: GATE_IDS.filter(g => g !== 'offline'),
   mvp: ['download', 'models', 'cycles', 'cold-load', 'corrupt', 'lifecycle'],
   bench: ['models', 'benchmark'],
 };
@@ -95,6 +99,11 @@ export const GATE_PARAMS = {
     settleMs: 2000,
     events: ['background', 'screen-off'],
   },
+  offline: {
+    steps: ['chat', 'document-chat', 'speech-to-text', 'text-to-speech', 'api'],
+    sampleIntervalSec: 5,
+    minSamplesPerStep: 3,
+  },
 } as const;
 
 export interface S25Model {
@@ -107,7 +116,7 @@ export interface S25Model {
   sha256: string;
 }
 
-export type RoleGate = Exclude<GateId, 'models' | 'benchmark'>;
+export type RoleGate = Exclude<GateId, 'models' | 'benchmark' | 'offline'>;
 
 export interface S25Fixtures {
   device: {name: string; soc: string; slug: string};
@@ -193,8 +202,8 @@ export function parseFixtures(raw: unknown): S25Fixtures {
 }
 
 /** Resolves `--gates`: a set name or a comma list of gate ids. Any gate that
- * loads a model pulls in `models` (provision + hash check). Returns the gates
- * in run order. Throws on an unknown name. */
+ * loads a pinned model pulls in `models` (provision + hash check); `offline`
+ * uses what is already on the phone. Returns the gates in run order. Throws on an unknown name. */
 export function resolveGates(spec: string): GateId[] {
   const wanted = new Set<GateId>();
   const parts = spec
@@ -219,7 +228,7 @@ export function resolveGates(spec: string): GateId[] {
       );
     }
   }
-  if ([...wanted].some(g => g !== 'download')) {
+  if ([...wanted].some(g => g !== 'download' && g !== 'offline')) {
     wanted.add('models');
   }
   return GATE_IDS.filter(g => wanted.has(g));
@@ -261,7 +270,7 @@ export function modelByKey(fx: S25Fixtures, key: string): S25Model {
 export function modelsForGates(fx: S25Fixtures, gates: GateId[]): S25Model[] {
   // A standalone models gate checks the whole supplied fixture. Without
   // another gate there is no role from which to infer a subset.
-  if (gates.length === 1 && gates[0] === 'models') {
+  if (gates.every(g => g === 'models' || g === 'offline')) {
     return fx.models.slice();
   }
   const keys: string[] = [];
@@ -271,7 +280,7 @@ export function modelsForGates(fx: S25Fixtures, gates: GateId[]): S25Model[] {
     }
   };
   for (const g of gates) {
-    if (g === 'models') {
+    if (g === 'models' || g === 'offline') {
       continue;
     }
     if (g === 'benchmark') {
@@ -374,6 +383,8 @@ export function buildBenchConfig(
         inter_cell_settle_ms: p.settleMs,
       };
     }
+    case 'offline':
+      throw new Error('the offline gate does not use the benchmark runner');
     case 'download':
     case 'cold-load':
     case 'corrupt': {
@@ -412,6 +423,9 @@ export function shellPlan(
     COLD_LOAD_COUNT: String(GATE_PARAMS['cold-load'].count),
     CORRUPT_CASES: CORRUPT_CASES.join(' '),
     LIFECYCLE_CELLS: String(GATE_PARAMS.lifecycle.cells),
+    OFFLINE_STEPS: GATE_PARAMS.offline.steps.join(' '),
+    OFFLINE_INTERVAL_S: String(GATE_PARAMS.offline.sampleIntervalSec),
+    OFFLINE_MIN_SAMPLES: String(GATE_PARAMS.offline.minSamplesPerStep),
   };
 }
 
