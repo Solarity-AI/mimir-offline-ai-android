@@ -5,6 +5,7 @@ name: CI
 # untrusted code. Maintainers can re-run a fork's change on a branch instead.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
 
 permissions:
@@ -55,10 +56,12 @@ jobs:
           yarn typecheck
 
       - name: Unit tests (e2e scripts)
+        if: github.event.pull_request.draft == false
         working-directory: e2e
         run: |
           yarn test:run-e2e
           yarn test:analyze-tts-audio
 
       - name: Unit tests
+        if: github.event.pull_request.draft == false
         run: yarn test --silent

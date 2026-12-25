@@ -4,6 +4,7 @@ name: Android build
 # Uses llama.rn's prebuilt native libraries (no Hexagon SDK on this runner).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'android/**'
@@ -25,7 +26,7 @@ concurrency:
 jobs:
   build:
     name: Android debug build and JVM tests
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
     runs-on: [self-hosted, pocketpal-ci]
     timeout-minutes: 90
     env:

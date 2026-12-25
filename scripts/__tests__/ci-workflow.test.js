@@ -112,3 +112,32 @@ describe('CI workflow native artifact skipping', () => {
     }
   });
 });
+
+describe('Draft pull requests', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const android = read('.github/workflows/android-build.yml');
+  const ready = 'github.event.pull_request.draft == false';
+
+  it('starts both workflows when a draft becomes ready on the same commit', () => {
+    for (const workflow of [ci, android]) {
+      expect(workflow).toContain(
+        'pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]',
+      );
+    }
+  });
+
+  it('keeps the Android build and JVM tests for ready internal changes', () => {
+    expect(android).toContain(
+      `if: github.event.pull_request.head.repo.full_name == github.repository && ${ready}`,
+    );
+  });
+
+  it('runs quick checks on drafts and both unit test steps when ready', () => {
+    const steps = ci.split('\n      - name: ').slice(1);
+    const guarded = steps
+      .filter(step => step.includes(`if: ${ready}`))
+      .map(step => step.split('\n')[0]);
+    expect(guarded).toEqual(['Unit tests (e2e scripts)', 'Unit tests']);
+    expect(ci.split('    steps:')[0]).not.toContain('draft');
+  });
+});
