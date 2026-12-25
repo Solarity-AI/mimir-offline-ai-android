@@ -1,5 +1,9 @@
 # Mimir for Android
 
+These rules cover the default interface in `src/screens/Simple/`. Its colors are in
+`src/screens/Simple/theme.ts`, its shared sizes in `src/screens/Simple/Layout.tsx`.
+Who the app is for is in [docs/PRODUCT.md](docs/PRODUCT.md).
+
 ## The experience
 
 Open directly into a private conversation. A person opening the app for the
@@ -15,12 +19,13 @@ action and keep the input above the keyboard.
 
 | Screen | Visible by default | Next action |
 | --- | --- | --- |
-| Chat without a model | Gemma 3 1B, size and fit | Download and start, then progress |
+| Chat without a model | The small, medium and large starter models that fit, each with size, memory and fit | Choose 1, Download and start, then progress |
 | Empty chat | 1 welcome line, 3 examples | Tap an example to send |
-| Conversation | Model name, messages, New chat, Report this answer; the cited pages below an answer about documents | Type or dictate and send, or open a cited page |
+| Conversation | Model name, messages, New chat, Report this answer; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
+| Interrupted answer | The text so far and a line that says it was cut | Try again |
 | Drawer | Search and newest chats first, then Models, Documents and Settings | Switch, rename or delete |
-| Models | Search and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
-| Documents | Search model with its size, then the documents, newest first | Download the search model, then add documents |
+| Models | Search, a filter by kind when a model takes more than text, and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
+| Documents | Search model with its size, then the documents, newest first; search, filters and sorting from 6 documents | Download the search model, then add documents |
 | Document text | 1 page of text: page 1, or the part that an answer used, marked | Read, turn the page or go back to where it was opened |
 | Settings | Light or dark, folder, version, problem report | Choose 1 item |
 
@@ -29,8 +34,8 @@ action and keep the input above the keyboard.
 The conversation takes priority. Keep a single column with generous margins,
 solid surfaces and 1 cyan accent. No pink, magenta, tabs, floating decorations,
 feature tours or nested settings. Leave technical details inside the problem
-report. Reasoning starts closed under Thinking. Keep the final answer readable
-even when reasoning is long. Never expose a blank finished message.
+report and the opened details of a model. Reasoning starts closed under
+Thinking. Keep the final answer readable even when reasoning is long. Never expose a blank finished message.
 
 ## Implementation
 
@@ -39,20 +44,23 @@ even when reasoning is long. Never expose a blank finished message.
 | Canvas | #09182C | #BCD8EF |
 | Surface | #112944 | #D4E9F9 |
 | Raised | #1B3956 | #A6C9E4 |
+| Border | #31577C | #6E9CBE |
 | Main text | #F0F7FF | #09182C |
 | Secondary text | #B2CBE2 | #284966 |
 | Accent | #55DBEE | #005B73 |
 | On accent | #071C30 | #F0F7FF |
 
-Use system type at 16–18 sp for messages, 14–15 sp for supporting text and
-22–26 sp for the welcome line. Keep touch areas at least 48 dp. Use a 4 dp
-spacing unit, 16 dp side margins and 12 dp between related rows. Use 12 dp
-corners for message surfaces and 24 dp for the composer. Limit the reading
+Use system type at 17 sp for messages, 14–15 sp for supporting text and
+22–26 sp for headings and the welcome line. Keep touch areas at least 48 dp. Use
+16 dp side margins, 18 dp between the blocks of a page and 8–14 dp between
+related rows. Use 12 dp corners for cards and rows, 16 dp for panels and
+messages, 24 dp for buttons and 28 dp for the composer. Limit the reading
 column to 760 dp. From 1200 dp, Welcome may use 1040 dp and Models 1120 dp
-with its 2 category cards side by side, each at its own height. Keep
-history beside it on large displays. Respect safe areas, larger type and the
-keyboard. Let long names wrap in rows and shorten them only in the header. Native drawer
-motion is sufficient. Keep interaction feedback immediate and support
+with its 2 category cards side by side, each at its own height. From 1440 dp
+the opened history is 360 dp wide, beside the column and without a dark overlay. Respect
+safe areas, larger type and the keyboard. Let long names wrap in rows. Shorten
+them to 1 line in the chat header and to 2 lines in the history and in cited
+sources. Native drawer motion is sufficient. Keep interaction feedback immediate and support
 reduced motion without custom transitions.
 
 Check 360 × 780, 1536 × 960 and 2560 × 1440. Use empty, downloading,
