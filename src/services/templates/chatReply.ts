@@ -1,3 +1,4 @@
+import type {MessageType} from '../../utils/types';
 import {splitReasoning, type ReasoningTags} from './reasoningSplit';
 
 const tagPairs: ReasoningTags[] = [
@@ -9,6 +10,36 @@ const tagPairs: ReasoningTags[] = [
 
 export const EMPTY_REPLY =
   'The model returned no answer. Try asking a shorter question.';
+
+/** Historical replies may lack a native stop flag after process death. */
+export function isInterruptedReply(message: MessageType.Any, userId: string) {
+  if (message.metadata?.damaged || message.author.id === userId) {
+    return false;
+  }
+  if (message.metadata?.interrupted) {
+    return true;
+  }
+  const result = message.metadata?.completionResult;
+  let raw: string | undefined;
+  if (message.type === 'assistant_turn') {
+    const steps = message.steps ?? [];
+    const last = steps[steps.length - 1];
+    if (!result && (!last || last.partial)) {
+      return true;
+    }
+    raw = last?.content;
+  } else if (message.type === 'text' && !message.metadata?.system) {
+    raw = result?.content || message.text;
+  }
+  // Older text-only replies can end inside a raw thinking block.
+  const text = raw?.trimStart();
+  return (
+    !!text &&
+    tagPairs.some(
+      ({open, close}) => text.startsWith(open) && !text.includes(close),
+    )
+  );
+}
 
 interface ChatReply {
   text?: string;

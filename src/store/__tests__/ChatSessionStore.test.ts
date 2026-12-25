@@ -90,6 +90,35 @@ describe('chatSessionStore', () => {
       await restart();
     });
 
+    it('restores the last chat and its draft when the initial history retry succeeds', async () => {
+      await chatSessionStore.setActiveSession('b');
+      chatSessionStore.saveDraft('b', 'typing');
+      (chatSessionRepository.getAllSessions as jest.Mock).mockRejectedValueOnce(
+        new Error('Unavailable'),
+      );
+      await restart();
+      await chatSessionStore.retrySessionList();
+      expect(chatSessionStore.activeSessionId).toBe('b');
+      expect(chatSessionStore.getDraft('b')).toBe('typing');
+      expect(chatSessionStore.currentSessionMessages).toEqual([mockMessage]);
+    });
+
+    it('does not revive the old chat when the user starts typing after a failed history read', async () => {
+      await chatSessionStore.setActiveSession('b');
+      chatSessionStore.saveDraft('b', 'saved');
+      (chatSessionRepository.getAllSessions as jest.Mock).mockRejectedValueOnce(
+        new Error('Unavailable'),
+      );
+      await restart();
+      chatSessionStore.saveDraft(NEW_CHAT_DRAFT_KEY, 'something else');
+      await chatSessionStore.retrySessionList();
+      expect(chatSessionStore.activeSessionId).toBeNull();
+      expect(chatSessionStore.getDraft(NEW_CHAT_DRAFT_KEY)).toBe(
+        'something else',
+      );
+      expect(chatSessionStore.getDraft('b')).toBe('saved');
+    });
+
     it('opens only the last chat with its messages and exact unsent text', async () => {
       await chatSessionStore.setActiveSession('b');
       chatSessionStore.saveDraft('a', 'other draft');

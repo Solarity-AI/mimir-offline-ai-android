@@ -78,6 +78,31 @@ const prompt: MessageType.Text = {
   text: 'Which city?',
 };
 
+it.each(['text', 'assistant_turn'])(
+  'recovers an unclosed thinking tag in saved %s without a stop flag',
+  type => {
+    const text = '<think>Still choosing a city';
+    const saved: MessageType.Any =
+      type === 'text'
+        ? {id: 'legacy', type, author: assistant, text}
+        : {...turn, steps: [{content: text}]};
+    const retry = jest.fn();
+    const view = render(
+      <Conversation
+        messages={[saved, prompt]}
+        generating={false}
+        onRetry={retry}
+      />,
+    );
+    expect(view.queryByText(EMPTY_REPLY)).toBeNull();
+    expect(view.getByText('Interrupted')).toBeTruthy();
+    fireEvent.press(view.getByText('Thinking'));
+    expect(view.getByText('Still choosing a city')).toBeTruthy();
+    fireEvent.press(view.getByText('Try again'));
+    expect(retry).toHaveBeenCalledWith(prompt.text);
+  },
+);
+
 it('offers recovery when an answer was interrupted before displaying text', () => {
   const retry = jest.fn();
   const cut = {...turn, steps: [], metadata: {interrupted: true}};
@@ -455,4 +480,99 @@ describe('sources of an answer about documents', () => {
     view.rerender(<Conversation messages={[turn]} generating={false} />);
     expect(view.queryByTestId('answer-sources')).toBeNull();
   });
+});
+
+describe('an answer that was cut', () => {
+  const question: MessageType.Text = {
+    id: 'asked',
+    author: user,
+    type: 'text',
+    text: 'Which city?',
+  };
+  const onRetry = jest.fn();
+  const show = (
+    answer: Partial<MessageType.AssistantTurn>,
+    props: {canRetry?: boolean; generating?: boolean} = {},
+    newer: MessageType.Any[] = [],
+  ) =>
+    render(
+      <Conversation
+        messages={[...newer, {...turn, ...answer}, question]}
+        onRetry={props.canRetry === false ? undefined : onRetry}
+        generating={props.generating ?? false}
+      />,
+    );
+  const reasoningContent = 'Still considering.';
+
+  beforeEach(() => onRetry.mockClear());
+
+  it.each<[string, Partial<MessageType.AssistantTurn>]>([
+    ['Android closed the app', {steps: [{reasoningContent, partial: true}]}],
+    [
+      'the run was stopped',
+      {
+        steps: [{reasoningContent, partial: false}],
+        metadata: {interrupted: true, completionResult: {}},
+      },
+    ],
+  ])(
+    'keeps its thinking and asks again on request when %s',
+    (_when, answer) => {
+      const view = show(answer);
+      expect(view.queryByText(EMPTY_REPLY)).toBeNull();
+      expect(view.getByText('Interrupted')).toBeTruthy();
+      fireEvent.press(view.getByText('Thinking'));
+      expect(view.getByText(reasoningContent)).toBeTruthy();
+      fireEvent.press(view.getByTestId('answer-retry'));
+      expect(onRetry).toHaveBeenCalledWith(question.text);
+    },
+  );
+
+  it('says so under the words it has, and when it has none', () => {
+    const words = show({steps: [{content: 'Par', partial: true}]});
+    expect(words.getByText('Par')).toBeTruthy();
+    expect(words.getByTestId('answer-interrupted')).toBeTruthy();
+    words.unmount();
+    const none = show({steps: []});
+    expect(none.getByTestId('answer-interrupted')).toBeTruthy();
+    expect(none.queryByText(EMPTY_REPLY)).toBeNull();
+  });
+
+  it('offers no second try while no model is ready', () => {
+    const view = show(
+      {steps: [{content: 'Par', partial: true}]},
+      {canRetry: false},
+    );
+    fireEvent.press(view.getByTestId('answer-retry'));
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('offers a second try only for the newest answer', () => {
+    const view = show({steps: [{content: 'Par', partial: true}]}, {}, [
+      {...turn, id: 'newer'},
+    ]);
+    expect(view.getByTestId('answer-interrupted')).toBeTruthy();
+    expect(view.queryByTestId('answer-retry')).toBeNull();
+  });
+
+  it('is not claimed for an answer that streams or is finished', () => {
+    const streaming = show(
+      {steps: [{content: 'Par', partial: true}]},
+      {generating: true},
+    );
+    expect(streaming.queryByTestId('answer-interrupted')).toBeNull();
+    streaming.unmount();
+    expect(show({}).queryByTestId('answer-interrupted')).toBeNull();
+  });
+});
+
+it('marks a damaged answer and still shows the other messages', () => {
+  const damaged = {...turn, id: 'bad', steps: [], metadata: {damaged: true}};
+  const view = render(
+    <Conversation messages={[damaged, turn]} generating={false} />,
+  );
+  expect(view.getByText('Paris.')).toBeTruthy();
+  expect(view.getByTestId('message-damaged')).toBeTruthy();
+  expect(view.queryByText(EMPTY_REPLY)).toBeNull();
+  expect(view.queryByTestId('answer-interrupted')).toBeNull();
 });

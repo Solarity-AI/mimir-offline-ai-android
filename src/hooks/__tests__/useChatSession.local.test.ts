@@ -717,6 +717,215 @@ describe('a question that got no answer', () => {
     expect(field()).toBe('');
   });
 
+  it.each([{stopped_limit: 1}, {truncated: true}, {context_full: true}])(
+    'marks an answer cut during thinking by %j and keeps the thinking',
+    async reason => {
+      answerWith({
+        ...reason,
+        text: '<think>Calculating',
+        reasoning_content: 'Calculating',
+        content: '',
+        interrupted: false,
+      });
+      await openChat().ask(question);
+      expect(realChatStore.currentSessionMessages[0]).toMatchObject({
+        type: 'assistant_turn',
+        steps: [{reasoningContent: 'Calculating'}],
+        metadata: {interrupted: true},
+      });
+    },
+  );
+
+  it('does not mark a completed answer at the chosen answer limit as cut', async () => {
+    answerWith({
+      stopped_limit: 1,
+      reasoning_content: 'Calculating',
+      content: 'All day.',
+      text: 'All day.',
+    });
+    await openChat().ask(question);
+    expect(shown()).toEqual([question, 'All day.']);
+    expect(
+      realChatStore.currentSessionMessages[0].metadata?.interrupted,
+    ).toBeUndefined();
+  });
+
+  it('retries a cut thinking step in the open chat without duplicating the question', async () => {
+    const {ask} = openChat();
+    answerWith({
+      reasoning_content: 'Calculating',
+      text: '<think>Calculating',
+      stopped_limit: 1,
+    });
+    await ask(question);
+    answerWith({content: 'All day.', text: 'All day.'});
+    await ask(question);
+    expect(shown()).toEqual([question, 'All day.']);
+    expect(readByModel()).toEqual([question]);
+  });
+
+  // A new hook after a restart has no memory of the original generation.
+  const restoreAttempt = (kind: 'partial' | 'interrupted' | 'prompt') => {
+    saved = [
+      {type: 'text', author: user, id: 'prior-question', text: question},
+    ];
+    if (kind !== 'prompt') {
+      saved.push({
+        type: 'assistant_turn',
+        author: assistant,
+        id: 'prior-answer',
+        steps: [{partial: kind === 'partial', content: 'Half'}],
+        metadata: {interrupted: kind === 'interrupted'},
+      });
+    }
+    realChatStore.sessions[0].messages = [...saved].reverse();
+  };
+
+  it.each(['partial', 'interrupted', 'prompt'] as const)(
+    'replaces a saved %s attempt only after the replacement is stored',
+    async kind => {
+      restoreAttempt(kind);
+      const old = ids();
+      const insert = jest.mocked(chatSessionRepository.addMessageToSession);
+      await openChat().ask(question);
+      expect(shown()).toEqual([question, 'All day.']);
+      expect(readByModel()).toEqual([question]);
+      expect(saved.map(row => row.id)).toEqual(ids());
+      const removed = jest.mocked(chatSessionRepository.deleteMessage);
+      expect(removed.mock.calls.map(([id]) => id).sort()).toEqual(old.sort());
+      expect(removed.mock.invocationCallOrder[0]).toBeGreaterThan(
+        insert.mock.invocationCallOrder[0],
+      );
+    },
+  );
+
+  it('keeps a saved partial answer if the retry cannot be written', async () => {
+    restoreAttempt('partial');
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, user, assistant),
+    );
+    jest
+      .mocked(chatSessionRepository.addMessageToSession)
+      .mockRejectedValueOnce(new Error('Storage unavailable'));
+    await expect(
+      result.current.handleSendPress(
+        {type: 'text', text: question},
+        {localChatOnly: true},
+      ),
+    ).rejects.toThrow('Storage unavailable');
+    expect(shown()).toEqual([question, 'Half']);
+    expect(chatSessionRepository.deleteMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the previous answer if generation stops during the retry', async () => {
+    restoreAttempt('partial');
+    answerWith({interrupted: true, text: '', content: ''});
+    await openChat().ask(question);
+    expect(shown().slice(0, 2)).toEqual([question, 'Half']);
+    expect(chatSessionRepository.deleteMessage).not.toHaveBeenCalled();
+  });
+
+  it('never replaces a damaged message on a repeated question', async () => {
+    restoreAttempt('interrupted');
+    realChatStore.currentSessionMessages[0].metadata = {
+      damaged: true,
+      interrupted: true,
+    };
+    await openChat().ask(question);
+    expect(shown().slice(0, 2)).toEqual([question, 'Half']);
+    expect(chatSessionRepository.deleteMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last thinking chunk on an immediate native failure', async () => {
+    (context.completion as jest.Mock).mockImplementationOnce(
+      async (_params, onData) => {
+        onData({reasoning_content: 'Calculating'});
+        throw new Error('native failure');
+      },
+    );
+    await openChat().ask(question);
+    expect(realChatStore.currentSessionMessages[0]).toMatchObject({
+      type: 'assistant_turn',
+      steps: [{reasoningContent: 'Calculating'}],
+      metadata: {interrupted: true},
+    });
+  });
+
+  it('does not send a retry without a stored question id', async () => {
+    restoreAttempt('partial');
+    (
+      chatSessionRepository.addMessageToSession as jest.Mock
+    ).mockResolvedValueOnce(null);
+    await openChat().ask(question);
+    expect(shown()).toEqual([question, 'Half']);
+    expect(context.completion).not.toHaveBeenCalled();
+    expect(chatSessionRepository.deleteMessage).not.toHaveBeenCalled();
+  });
+
+  it('does not send a retry into a chat opened while the question is saved', async () => {
+    restoreAttempt('partial');
+    realChatStore.sessions.push({
+      ...realChatStore.sessions[0],
+      id: 'other',
+      messages: [],
+    });
+    (
+      chatSessionRepository.addMessageToSession as jest.Mock
+    ).mockImplementationOnce(async () => {
+      realChatStore.activeSessionId = 'other';
+      return {id: 'new-question'};
+    });
+    await openChat().ask(question);
+    expect(context.completion).not.toHaveBeenCalled();
+    expect(chatSessionRepository.deleteMessage).not.toHaveBeenCalled();
+    expect(realChatStore.currentSessionMessages).toEqual([]);
+  });
+
+  it('keeps a saved partial answer if a different question quotes it', async () => {
+    restoreAttempt('partial');
+    await openChat().ask(question + ' And in winter?');
+    expect(shown()).toEqual([
+      question,
+      'Half',
+      question + ' And in winter?',
+      'All day.',
+    ]);
+    expect(chatSessionRepository.deleteMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the thinking of an answer that failed, and marks it as interrupted', async () => {
+    const {ask} = openChat();
+    answerUntilStopped(
+      {reasoning_content: 'The battery'},
+      new Error('native failure'),
+    );
+    await ask(question, {
+      during: async () => {
+        // The words reach the chat in batches.
+        await new Promise(resolve => setTimeout(resolve, 60));
+        context.stopCompletion();
+      },
+    });
+    const [turn] = realChatStore.currentSessionMessages;
+    expect(turn).toMatchObject({
+      type: 'assistant_turn',
+      steps: [{reasoningContent: 'The battery'}],
+      metadata: {interrupted: true},
+    });
+    expect(field()).toBe('');
+  });
+
+  it('marks an answer that was stopped, and not one that finished', async () => {
+    const {ask, stop} = openChat();
+    answerUntilStopped({reasoning_content: 'The battery'});
+    await ask(question, {during: stop});
+    const newest = () => realChatStore.currentSessionMessages[0].metadata;
+    expect(newest()?.interrupted).toBe(true);
+    await ask(question);
+    expect(newest()?.completionResult).toBeTruthy();
+    expect(newest()?.interrupted).toBeUndefined();
+  });
+
   it('comes back in the chat that asked when another one is opened during the notice', async () => {
     const {ask} = openChat();
     (modelStore.acquireGeneration as jest.Mock).mockResolvedValueOnce(null);

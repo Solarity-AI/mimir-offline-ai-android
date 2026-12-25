@@ -36,7 +36,7 @@ import {ROUTES} from '../../utils/navigationConstants';
 import {ModelOrigin} from '../../utils/types';
 import {openMicSettings} from '../../utils/asrMicPermission';
 
-import {MimirMark, IconAction} from './Controls';
+import {MimirMark, IconAction, ReadFailure} from './Controls';
 import {Conversation} from './Conversation';
 import {StartModel} from './Models';
 import {documentErrorText} from './documentList';
@@ -287,7 +287,11 @@ export const SimpleChat = observer(() => {
   const {width} = useWindowDimensions();
   const wide = width >= 900;
   const c = useSimpleColors();
-  const {documentChat: copy, documents: documentCopy} = useContext(L10nContext);
+  const {
+    documentChat: copy,
+    documents: documentCopy,
+    savedChats: savedCopy,
+  } = useContext(L10nContext);
   const current = useRef<{
     createdAt: number;
     id: string;
@@ -318,6 +322,7 @@ export const SimpleChat = observer(() => {
   const busy =
     sending || chatSessionStore.isGenerating || chatSessionStore.isStopping;
   const messages = chatSessionStore.currentSessionMessages.slice();
+  const unreadable = chatSessionStore.currentSessionUnreadable;
   const draftKey = chatSessionStore.activeSessionId ?? NEW_CHAT_DRAFT_KEY;
 
   /** Searches the documents that the question was asked about. */
@@ -371,7 +376,7 @@ export const SimpleChat = observer(() => {
   };
 
   const send = async (text: string) => {
-    if (!canSend || busy || sendingRef.current || !text.trim()) {
+    if (unreadable || !canSend || busy || sendingRef.current || !text.trim()) {
       return;
     }
     sendingRef.current = true;
@@ -393,6 +398,13 @@ export const SimpleChat = observer(() => {
     } finally {
       sendingRef.current = false;
       setSending(false);
+    }
+  };
+
+  const readAgain = () => {
+    const id = chatSessionStore.activeSessionId;
+    if (id) {
+      chatSessionStore.setActiveSession(id);
     }
   };
 
@@ -467,7 +479,15 @@ export const SimpleChat = observer(() => {
           !canSend && wide && styles.columnSetupWide,
           {paddingBottom: Math.max(insets.bottom, 8)},
         ]}>
-        {messages.length ? (
+        {unreadable ? (
+          <View style={styles.unreadable}>
+            <ReadFailure
+              testID="chat-failed"
+              text={savedCopy.chatFailed}
+              onRetry={readAgain}
+            />
+          </View>
+        ) : messages.length ? (
           <Conversation
             key={draftKey}
             messages={messages}
@@ -495,7 +515,7 @@ export const SimpleChat = observer(() => {
             busy={busy}
           />
         ) : null}
-        {canSend ? (
+        {unreadable && canSend ? null : canSend ? (
           <>
             <AskedDocuments busy={busy} />
             <Composer
@@ -508,7 +528,10 @@ export const SimpleChat = observer(() => {
             />
           </>
         ) : (
-          <View style={messages.length ? styles.reconnect : styles.setup}>
+          <View
+            style={
+              messages.length || unreadable ? styles.reconnect : styles.setup
+            }>
             <StartModel />
           </View>
         )}
@@ -610,6 +633,7 @@ const styles = StyleSheet.create({
     lineHeight: 23,
   },
   mic: {width: 48, height: 48},
+  unreadable: {flex: 1, justifyContent: 'center', paddingHorizontal: 24},
   setup: {flex: 1, justifyContent: 'center'},
   reconnect: {maxHeight: '55%'},
 });

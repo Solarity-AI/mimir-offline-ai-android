@@ -2,6 +2,55 @@ import {Model} from '@nozbe/watermelondb';
 import {field, text} from '@nozbe/watermelondb/decorators';
 import {AgentStep, MessageType, User} from '../../utils/types';
 
+const isObject = (value: unknown): value is Record<string, any> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const optionalText = (value: unknown) =>
+  value === undefined || typeof value === 'string';
+const validStep = (step: unknown) =>
+  isObject(step) &&
+  optionalText(step.content) &&
+  optionalText(step.reasoningContent) &&
+  (step.toolCalls == null ||
+    (Array.isArray(step.toolCalls) && step.toolCalls.every(isObject)));
+
+/**
+ * Damaged data must not take the rest of the chat with it: the row keeps its
+ * own columns and is marked, so the chat can say that a part is gone.
+ */
+function readMetadata(json: string): Record<string, any> {
+  try {
+    const parsed: unknown = JSON.parse(json || '{}');
+    if (isObject(parsed)) {
+      const {steps, completionResult, sources} = parsed;
+      if (steps != null && !(Array.isArray(steps) && steps.every(validStep))) {
+        parsed.steps = Array.isArray(steps) ? steps.filter(validStep) : [];
+        parsed.damaged = true;
+      }
+      if (
+        completionResult != null &&
+        (!isObject(completionResult) ||
+          !optionalText(completionResult.content) ||
+          !optionalText(completionResult.reasoning_content))
+      ) {
+        delete parsed.completionResult;
+        parsed.damaged = true;
+      }
+      if (
+        sources != null &&
+        !(Array.isArray(sources) && sources.every(isObject))
+      ) {
+        delete parsed.sources;
+        parsed.damaged = true;
+      }
+      return parsed;
+    }
+  } catch {
+    // Not JSON: marked below.
+  }
+  return {damaged: true};
+}
+
 export default class Message extends Model {
   static table = 'messages';
 
@@ -18,7 +67,7 @@ export default class Message extends Model {
   @field('position') position!: number;
 
   toMessageObject(): MessageType.Any {
-    const rawMetadata = JSON.parse(this.metadata || '{}');
+    const rawMetadata = readMetadata(this.metadata);
 
     const author: User = {
       id: this.author,

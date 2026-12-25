@@ -16,6 +16,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
 import {citationsIn, type AnswerSource} from '../../services/rag/cite';
 import {EMPTY_REPLY, readChatReply} from '../../services/templates';
+import {isInterruptedReply} from '../../services/templates/chatReply';
 import {t} from '../../locales';
 import {modelStore} from '../../store';
 import {L10nContext} from '../../utils';
@@ -90,6 +91,57 @@ const Reply = ({
     </View>
   );
 };
+
+const Interrupted = ({
+  onRetry,
+  disabled,
+}: {
+  onRetry?: () => void;
+  disabled: boolean;
+}) => {
+  const c = useSimpleColors();
+  const l10n = useContext(L10nContext);
+  return (
+    <View testID="answer-interrupted">
+      <Text style={[styles.label, {color: c.muted}]}>
+        {l10n.components.bubble.interrupted}
+      </Text>
+      {onRetry && (
+        <Pressable
+          testID="answer-retry"
+          accessibilityRole="button"
+          accessibilityLabel={l10n.chat.tryAgain}
+          accessibilityState={{disabled}}
+          disabled={disabled}
+          onPress={onRetry}
+          style={styles.disclosure}>
+          <Icon
+            name="refresh"
+            size={18}
+            color={disabled ? c.muted : c.accent}
+          />
+          <Text style={[styles.label, {color: disabled ? c.muted : c.accent}]}>
+            {l10n.chat.tryAgain}
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  );
+};
+
+const Damaged = () => {
+  const c = useSimpleColors();
+  const {savedChats: copy} = useContext(L10nContext);
+  return (
+    <Text testID="message-damaged" style={[styles.label, {color: c.muted}]}>
+      {copy.messageDamaged}
+    </Text>
+  );
+};
+
+/** The view explains an incomplete answer itself, so its text can stay empty. */
+const withoutEmptyReply = <T extends {content: string}>(reply: T): T =>
+  reply.content === EMPTY_REPLY ? {...reply, content: ''} : reply;
 
 type OpenSource = (source: AnswerSource) => void;
 
@@ -209,28 +261,15 @@ const MessageRow = observer(
     onOpenSource?: OpenSource;
   }) => {
     const c = useSimpleColors();
-    const l10n = useContext(L10nContext);
-    const interrupted = message.metadata?.interrupted === true;
-    const recovery = (interrupted || retryQuestion) && (
-      <View>
-        <Text style={[styles.label, {color: c.muted}]}>
-          {l10n.components.bubble.interrupted}
-        </Text>
-        {retryQuestion && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={!onRetry}
-            onPress={() => onRetry?.(retryQuestion)}
-            style={styles.disclosure}>
-            <Text style={[styles.label, {color: onRetry ? c.accent : c.muted}]}>
-              {l10n.chat.tryAgain}
-            </Text>
-          </Pressable>
-        )}
-      </View>
-    );
-    // An answer with its result is finished, also while another chat is answered.
     const generating = busy && !message.metadata?.completionResult;
+    const damaged = !!message.metadata?.damaged;
+    const interrupted = !generating && isInterruptedReply(message, userId);
+    const recovery = (interrupted || retryQuestion) && (
+      <Interrupted
+        onRetry={retryQuestion ? () => onRetry?.(retryQuestion) : undefined}
+        disabled={!onRetry}
+      />
+    );
 
     if (message.type === 'assistant_turn') {
       const steps = message.steps ?? [];
@@ -244,7 +283,7 @@ const MessageRow = observer(
       const replies = (visible.length ? visible : [{}]).map(step => {
         const partial =
           generating && (step.partial === true || steps.length === 0);
-        return {
+        const reply = {
           ...readChatReply({
             content: visibleStepContent(step),
             reasoningContent: step.reasoningContent,
@@ -252,12 +291,14 @@ const MessageRow = observer(
           }),
           partial,
         };
+        return damaged ? withoutEmptyReply(reply) : reply;
       });
       return (
         <View testID="ai-message" style={styles.response}>
           {replies.map((reply, i) => (
             <Reply key={i} {...reply} />
           ))}
+          {damaged && <Damaged />}
           {recovery}
           {!generating && (
             <Sources
@@ -273,15 +314,17 @@ const MessageRow = observer(
     if (message.type === 'text') {
       if (message.author.id !== userId && !message.metadata?.system) {
         const completion = message.metadata?.completionResult;
-        const reply = readChatReply({
+        const parsed = readChatReply({
           text: message.text,
           content: completion?.content,
           reasoningContent: completion?.reasoning_content,
           partial: interrupted,
         });
+        const reply = damaged ? withoutEmptyReply(parsed) : parsed;
         return (
           <View testID="ai-message" style={styles.response}>
             <Reply {...reply} />
+            {damaged && !reply.content && <Damaged />}
             {recovery}
             {!generating && <ReportAnswer replies={[reply]} />}
           </View>
@@ -300,6 +343,9 @@ const MessageRow = observer(
           {recovery}
         </View>
       );
+    }
+    if (damaged) {
+      return <Damaged />;
     }
     // Retain a useful history entry for older chats with attachments.
     const label =
@@ -351,7 +397,11 @@ export function Conversation({
         ? message.text
         : undefined;
     }
-    if (message.metadata?.interrupted) {
+    if (
+      !generating &&
+      message.id === latest?.id &&
+      isInterruptedReply(message, userId)
+    ) {
       for (let i = index - 1; i >= 0; i--) {
         const prior = ordered[i];
         if (prior.type === 'text' && prior.author.id === userId) {
