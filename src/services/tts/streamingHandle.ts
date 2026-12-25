@@ -27,15 +27,17 @@ const STREAM_TARGET_CHARS = 300;
  * promise (e.g. a prior `stop()` so the old `Speech.stop()` completes
  * before any new synthesis starts — prevents the stop flag from
  * accidentally killing the new stream's first sentence).
+ *
+ * `isStopped` drops the stream when it is true once the engine is loaded.
  */
 export function createEngineStreamingHandle(
   engine: Engine,
   voiceId: string,
   options?: Omit<SpeechStreamOptions, 'targetChars' | 'onError'> &
-    StreamOptions,
+    StreamOptions & {isStopped?: () => boolean},
   waitFor?: Promise<void>,
 ): StreamingHandle {
-  const {onProgress, ...streamOptions} = options ?? {};
+  const {onProgress, isStopped, ...streamOptions} = options ?? {};
   // The stream is created INSIDE `acquire` — after `loadInto()` has swapped
   // `Speech.currentEngine` to `engine`. Creating it earlier would bind the
   // stream's internal engine-factory to whichever engine was previously
@@ -58,7 +60,7 @@ export function createEngineStreamingHandle(
         return;
       }
       return ttsRuntime.acquire(engine, async () => {
-        if (dead) {
+        if (dead || isStopped?.()) {
           return;
         }
         stream = Speech.createSpeechStream(voiceId, {

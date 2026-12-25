@@ -347,15 +347,20 @@ export class SupertonicEngine implements NeuralEngine {
     voice: Voice,
     opts?: {language?: SupertonicLanguage; inferenceSteps?: SupertonicSteps},
   ): Promise<void> {
+    const isStopped = ttsRuntime.watchStop();
     if (!(await this.isInstalled())) {
       throw new Error('Supertonic model is not installed');
     }
-    await ttsRuntime.acquire(this, () =>
-      Speech.speak(text, voice.id, {
-        language: opts?.language ?? DEFAULT_SUPERTONIC_LANGUAGE,
-        ...(opts?.inferenceSteps ? {inferenceSteps: opts.inferenceSteps} : {}),
-      }),
-    );
+    await ttsRuntime.acquire(this, async () => {
+      if (!isStopped()) {
+        await Speech.speak(text, voice.id, {
+          language: opts?.language ?? DEFAULT_SUPERTONIC_LANGUAGE,
+          ...(opts?.inferenceSteps
+            ? {inferenceSteps: opts.inferenceSteps}
+            : {}),
+        });
+      }
+    });
   }
 
   playStreaming(
@@ -380,6 +385,6 @@ export class SupertonicEngine implements NeuralEngine {
   }
 
   async stop(): Promise<void> {
-    await Speech.stop();
+    await ttsRuntime.stopSpeech();
   }
 }

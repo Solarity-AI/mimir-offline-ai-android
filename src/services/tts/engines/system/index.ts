@@ -1,6 +1,7 @@
 import Speech, {TTSEngine} from '@pocketpalai/react-native-speech';
 
 import {l10n} from '../../../../locales';
+import {ttsRuntime} from '../../runtime';
 import {createEngineStreamingHandle} from '../../streamingHandle';
 import type {Engine, StreamOptions, StreamingHandle, Voice} from '../../types';
 import {getSystemVoices} from './voices';
@@ -40,7 +41,9 @@ export class SystemEngine implements Engine {
    * the last utterance's audio ends (or a `Speech.stop()` settles it).
    */
   async play(text: string, voice: Voice): Promise<void> {
-    const handle = createEngineStreamingHandle(this, voice.id);
+    const handle = createEngineStreamingHandle(this, voice.id, {
+      isStopped: ttsRuntime.watchStop(),
+    });
     handle.appendText(text);
     await handle.finalize();
   }
@@ -54,6 +57,6 @@ export class SystemEngine implements Engine {
   }
 
   async stop(): Promise<void> {
-    await Speech.stop();
+    await ttsRuntime.stopSpeech();
   }
 }

@@ -24,6 +24,7 @@ class TTSRuntime {
   /** id of the engine currently executing loadInto(), null when idle. */
   private loadingEngineId: EngineId | null = null;
   private stale = false;
+  private speechStops = 0;
   /** FIFO chain of pending operations — guarantees no concurrent swaps. */
   private opMutex: Promise<unknown> = Promise.resolve();
 
@@ -92,6 +93,21 @@ class TTSRuntime {
         console.warn('[ttsRuntime] stop failed:', err);
       }
     });
+  }
+
+  /**
+   * Stop speech now, and drop every replay that has not started to speak yet:
+   * `Speech.stop()` alone does not reach a replay whose engine still loads.
+   */
+  async stopSpeech(): Promise<void> {
+    this.speechStops++;
+    await Speech.stop();
+  }
+
+  /** Returns a check: has `stopSpeech()` been called since this call? */
+  watchStop(): () => boolean {
+    const before = this.speechStops;
+    return () => this.speechStops !== before;
   }
 
   /**
