@@ -260,6 +260,21 @@ describe('ASRStore', () => {
       expect(store.chatBusyOnCpu).toBe(busy);
     });
 
+    it.each([
+      [false, true],
+      [true, false],
+    ])('a request to the local server on gpu %s → %s', (gpu, busy) => {
+      const {engine} = modelStore;
+      modelStore.inferencing = false;
+      modelStore.context = {gpu} as any;
+      modelStore.engine = {} as any;
+      const lease = modelStore.tryAcquireGeneration()!;
+      modelStore.engine = engine;
+      expect(store.chatBusyOnCpu).toBe(busy);
+      lease.end();
+      expect(store.chatBusyOnCpu).toBe(false);
+    });
+
     it('is false without a local model', () => {
       modelStore.inferencing = true;
       modelStore.context = undefined;

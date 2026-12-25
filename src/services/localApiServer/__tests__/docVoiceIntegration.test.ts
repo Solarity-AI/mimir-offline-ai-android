@@ -396,7 +396,7 @@ describe('a request to the local server during an answer about a document', () =
 
 describe('a voice question about a document', () => {
   /** Records the speech of the fixture. Whisper hears `text` in it. */
-  async function say(text: string): Promise<string> {
+  async function record(text: string): Promise<jest.Mock> {
     let onAudio!: (chunk: string) => void;
     runInAction(() => {
       asrStore.userASROverride = true;
@@ -431,6 +431,11 @@ describe('a voice question about a document', () => {
       chunksOf(speechPcm()).forEach(chunk => onAudio(fromByteArray(chunk))),
     );
     await act(async () => result.current.stop());
+    return onTranscript;
+  }
+
+  async function say(text: string): Promise<string> {
+    const onTranscript = await record(text);
     await waitFor(() => expect(onTranscript).toHaveBeenCalled());
     return onTranscript.mock.calls[0][0];
   }
@@ -453,6 +458,26 @@ describe('a voice question about a document', () => {
     expect(AudioRecord.stop).toHaveBeenCalledTimes(1);
     expect(whisperAsrEngine.release).toHaveBeenCalledTimes(1);
     expect(modelStore.isGenerationBusy).toBe(false);
+  });
+
+  it('is written down only after the server has answered on the CPU', async () => {
+    runInAction(() => {
+      (modelStore.context as any).gpu = false;
+    });
+    const request = post('Name a color.');
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    const onTranscript = await record('When does the contract end?');
+    await waitFor(() => expect(asrStore.waitingForChat).toBe(true));
+    expect(whisperAsrEngine.transcribe).not.toHaveBeenCalled();
+    // The stop button of the chat stays away: the chat has no answer to stop.
+    expect(modelStore.inferencing).toBe(false);
+
+    await act(async () => calls[0].finish('Blue.'));
+    await waitFor(() => expect(onTranscript).toHaveBeenCalledTimes(1));
+    expect(onTranscript.mock.calls[0][0]).toBe('When does the contract end?');
+    expect(answerOf(request)).toBe('Blue.');
+    expect(asrStore.waitingForChat).toBe(false);
   });
 
   it('waits for a request that the server answers, and keeps its source', async () => {

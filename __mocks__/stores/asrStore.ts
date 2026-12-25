@@ -150,7 +150,10 @@ class MockASRStore {
   }
 
   get chatBusyOnCpu(): boolean {
-    return mockModelStore.inferencing && mockModelStore.context?.gpu === false;
+    return (
+      (mockModelStore.inferencing || mockModelStore.isGenerationHeld) &&
+      mockModelStore.context?.gpu === false
+    );
   }
 
   get asrAvailable(): boolean {

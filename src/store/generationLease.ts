@@ -1,3 +1,5 @@
+import {makeObservable, observableRef, runInAction} from 'mobx';
+
 import type {CompletionEngine} from '../utils/completionTypes';
 
 /**
@@ -47,6 +49,15 @@ export class GenerationSlot {
   private activeEnded: Promise<void> = Promise.resolve();
   private turnsEnded: Promise<void> = Promise.resolve();
   private queuedAcquirers = 0;
+
+  constructor() {
+    makeObservable<GenerationSlot, 'active'>(this, {active: observableRef});
+  }
+
+  /** True while a lease is held, whoever holds it. Observable. */
+  get isHeld(): boolean {
+    return this.active !== null;
+  }
 
   get isBusy(): boolean {
     return this.active !== null || this.queuedAcquirers > 0;
@@ -120,12 +131,16 @@ export class GenerationSlot {
     });
     const lease = new Lease(engine, ended => {
       if (this.active === ended) {
-        this.active = null;
+        runInAction(() => {
+          this.active = null;
+        });
       }
       markEnded();
       endTurn();
     });
-    this.active = lease;
+    runInAction(() => {
+      this.active = lease;
+    });
     return lease;
   }
 }

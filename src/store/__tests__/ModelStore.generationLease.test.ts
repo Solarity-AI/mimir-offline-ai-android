@@ -1,6 +1,6 @@
 jest.unmock('../../store');
 
-import {runInAction} from 'mobx';
+import {autorun, runInAction} from 'mobx';
 import {LlamaContext} from 'llama.rn';
 
 import {modelStore} from '..';
@@ -93,6 +93,18 @@ describe('ModelStore generation lease', () => {
   it('grants nothing without a loaded model', async () => {
     expect(await modelStore.acquireGeneration()).toBeNull();
     expect(modelStore.tryAcquireGeneration()).toBeNull();
+  });
+
+  it('tells observers when a lease starts and ends', async () => {
+    loadFakeModel();
+    const seen: boolean[] = [];
+    const dispose = autorun(() => seen.push(modelStore.isGenerationHeld));
+
+    const lease = await modelStore.acquireGeneration();
+    lease!.end();
+    dispose();
+
+    expect(seen).toEqual([false, true, false]);
   });
 
   it('release aborts the held lease and frees the context only after it ends', async () => {
