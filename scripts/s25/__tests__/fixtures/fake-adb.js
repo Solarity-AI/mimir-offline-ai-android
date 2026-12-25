@@ -11,6 +11,8 @@
  *   FAKE_ADB_MODEL     model code the device reports (default SM-S931B)
  *   FAKE_ADB_MAKER     manufacturer the device reports (default samsung)
  *   FAKE_ADB_MEM_KB    memory the device reports, in kB (default 11379720)
+ *   FAKE_ADB_AIRPLANE  1 when airplane mode is on (default 0)
+ *   FAKE_ADB_NET       JSON by table (tcp, tcp6, udp, udp6): its rows
  *   FAKE_ADB_CATALOG   JSON by model id, how its catalog check goes: {text, image,
  *                      audio, video: fields of that reply, exit: the reason code
  *                      of a lost process, drop: true to lose the connection,
@@ -308,6 +310,21 @@ function shell(cmd) {
     } else if (state.report && state.report.outcome) {
       out(`  "outcome": "${state.report.outcome}",\n`);
     }
+  } else if (cmd.startsWith('monkey -p ')) {
+    state.alive = true;
+  } else if (cmd === 'settings get global airplane_mode_on') {
+    out(`${process.env.FAKE_ADB_AIRPLANE || 0}\n`);
+  } else if (cmd.startsWith('pm list packages -U ')) {
+    // Android matches a part of the name, so a 2nd package shows up.
+    const name = cmd.split(' ').pop();
+    out(`package:${name}.other uid:10999\npackage:${name} uid:10123\n`);
+  } else if (cmd.includes('cat /proc/net/')) {
+    const net = JSON.parse(process.env.FAKE_ADB_NET || '{}');
+    for (const table of ['tcp', 'tcp6', 'udp', 'udp6']) {
+      out(`@@table ${table}\n  sl  local_address rem_address   st\n`);
+      (net[table] || []).forEach(row => out(`${row}\n`));
+    }
+    out('@@end\n');
   } else if (cmd.startsWith('pidof ')) {
     if (state.alive) {
       out('4242\n');

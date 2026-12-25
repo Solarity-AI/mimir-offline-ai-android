@@ -21,18 +21,21 @@ scripts/s25/run-gates.sh  --- Wi-Fi adb --> pocketpal://e2e/benchmark?autostart=
 | `corrupt`   | Truncated, extended or changed files never load                  |
 | `cold-load` | The 8B Q4 model cold-loads and generates 10 times out of 10      |
 | `lifecycle` | A run survives going to the background and screen-off            |
+| `offline`   | Every feature works in airplane mode with 0 outbound sockets     |
 
 Gate sets for `--gates`:
 
-- `all`: every gate (the default).
+- `all`: every gate except `offline` (the default).
 
-- `mvp`: every gate except `benchmark`.
+- `mvp`: every gate except `benchmark` and `offline`.
 
 - `bench`: `models` and `benchmark`.
 
 - A comma list of gate ids, for example `cycles,lifecycle`.
 
-Any gate that loads a model also runs `models` first.
+`offline` is guided: you use the app while the script watches, so it runs only when you name it.
+
+Any other gate that loads a model also runs `models` first.
 
 The models and their pinned hashes are in `e2e/fixtures/s25-models.json`. Counts and bench settings are in `scripts/s25/gates.ts`.
 
@@ -135,7 +138,25 @@ A gate without full evidence never passes. When there is no baseline yet, the be
 
 - `lifecycle` presses Home during the run and turns the screen off later, then brings the app back each time.
 
+- `offline` waits until airplane mode is on, starts the app cold and names 5 tasks: chat, document chat, speech to text, text to speech and the local API. While you do each task it reads `/proc/net/tcp`, `tcp6`, `udp` and `udp6` every 5 s and keeps only this app's rows. See [Offline proof](#offline-proof).
+
 - Crashes come from `adb logcat -b crash`. Only this app's crash blocks are kept.
+
+## Offline proof
+
+1. Install the chat, document search and speech models in the e2e app and add a document.
+
+2. Turn airplane mode on. Keep adb connected: use USB, or turn Wi-Fi on again while airplane mode stays on.
+
+3. Run the gate and follow its tasks. Answer `y` when a task worked:
+
+   ```bash
+   bash scripts/s25/run-gates.sh --gates offline
+   ```
+
+The gate passes when all 5 tasks worked, airplane mode stayed on, each task has at least 3 complete samples, the local server listened during the `api` task, and no sample shows a socket to another machine. Send the API request over `adb forward`: a client on the Wi-Fi network counts as a socket to another machine. A failed gate names the remote address and port, so check `report.md` and `gates/offline/sockets.log` before you publish them.
+
+What it cannot see: a connection that opens and closes between 2 samples, a UDP packet sent without a connected socket, and traffic of other apps or system services.
 
 ## GitHub Actions
 
