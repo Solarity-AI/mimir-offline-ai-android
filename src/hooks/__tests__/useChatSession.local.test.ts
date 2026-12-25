@@ -15,7 +15,7 @@ import {chatSessionStore as realChatStore} from '../../store/ChatSessionStore';
 import {defaultCompletionParams} from '../../utils/completionSettingsVersions';
 import {assistant, derivedText, user} from '../../utils/chat';
 import {l10n} from '../../locales';
-import {setAnswering} from '../../utils/keepAwake';
+import {acquireKeepAwake} from '../../utils/keepAwake';
 import {LIBRARY_CATALOG} from '../../utils/libraryCatalog';
 import {ModelOrigin, type MessageType} from '../../utils/types';
 import {
@@ -692,7 +692,7 @@ describe('a question that got no answer', () => {
     (context.completion as jest.Mock).mockImplementationOnce(
       async (_params, onData) => {
         onData?.({reasoning_content: 'Checking'});
-        expect(setAnswering).toHaveBeenLastCalledWith(true);
+        expect(acquireKeepAwake).toHaveBeenLastCalledWith({localAnswer: true});
         return {
           reasoning_content: 'Checking',
           content: 'All day.',
@@ -702,7 +702,8 @@ describe('a question that got no answer', () => {
     );
     await ask(question);
     expect(shown()).toEqual([question, 'All day.']);
-    expect(jest.mocked(setAnswering).mock.calls).toEqual([[true], [false]]);
+    const release = jest.mocked(acquireKeepAwake).mock.results[0].value;
+    expect(release).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the words that the model gave before Home', async () => {

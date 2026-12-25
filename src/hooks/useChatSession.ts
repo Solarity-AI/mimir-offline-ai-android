@@ -54,7 +54,7 @@ import {
   removeThinkingParts,
   visibleStepContent,
 } from '../utils/chat';
-import {acquireKeepAwake, setAnswering} from '../utils/keepAwake';
+import {acquireKeepAwake} from '../utils/keepAwake';
 import {vtrace} from '../utils/voiceTrace';
 import {LLAMARN_ERROR_PATTERNS} from '../utils/llamaRnErrors';
 import {withMakerSampling} from '../utils/makerSampling';
@@ -1021,25 +1021,19 @@ export const useChatSession = (
       lease.signal.addEventListener('abort', uiStop);
     }
 
-    const protect =
-      !lease.signal.aborted && (!EXTENDED_UI || opts.localChatOnly);
     try {
-      if (protect) {
-        setAnswering(true);
-      }
       return await sendUnderLease(message, lease, opts, {
         stop: uiStop,
         isStopped: () => uiStopped,
         holdAwake: () => {
           if (!uiStopped) {
-            releaseAwake ??= acquireKeepAwake();
+            releaseAwake ??= acquireKeepAwake({
+              localAnswer: !EXTENDED_UI || !!opts.localChatOnly,
+            });
           }
         },
       });
     } finally {
-      if (protect) {
-        setAnswering(false);
-      }
       lease.signal.removeEventListener('abort', uiStop);
       uiStop();
       if (leaseRef.current === lease) {

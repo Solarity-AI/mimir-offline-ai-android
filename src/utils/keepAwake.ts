@@ -22,7 +22,11 @@ const setNativeKeepAwake = (on: boolean) => {
  * counted: the screen may sleep only once every holder has released.
  * The release is idempotent.
  */
-export const acquireKeepAwake = (): (() => void) => {
+export const acquireKeepAwake = ({localAnswer = false} = {}): (() => void) => {
+  // The generation lease guarantees only one local answer at a time.
+  if (localAnswer) {
+    setAnswering(true);
+  }
   holders += 1;
   if (holders === 1) {
     setNativeKeepAwake(true);
@@ -33,6 +37,9 @@ export const acquireKeepAwake = (): (() => void) => {
       return;
     }
     released = true;
+    if (localAnswer) {
+      setAnswering(false);
+    }
     holders -= 1;
     if (holders === 0) {
       setNativeKeepAwake(false);
@@ -41,7 +48,7 @@ export const acquireKeepAwake = (): (() => void) => {
 };
 
 /** A foreground service is best effort. A denied start must never lose a send. */
-export function setAnswering(active: boolean) {
+function setAnswering(active: boolean) {
   try {
     NativeKeepAwake.setAnswering?.(active);
   } catch {
