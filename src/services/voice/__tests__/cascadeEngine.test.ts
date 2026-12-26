@@ -571,6 +571,55 @@ describe('CascadeVoiceEngine', () => {
       await expect(turn.done).resolves.toBe('transcribe_failed');
     });
 
+    describe('while a dictation runs', () => {
+      const setCapture = (state: 'idle' | 'recording' | 'transcribing') =>
+        runInAction(() => {
+          asrStore.captureState = state;
+        });
+
+      afterEach(() => setCapture('idle'));
+
+      it('release keeps whisper until the dictation has ended', async () => {
+        setCapture('recording');
+
+        await engine.release();
+        expect(whisperRelease).not.toHaveBeenCalled();
+        expect(ttsRelease).toHaveBeenCalledTimes(1);
+
+        setCapture('transcribing');
+        expect(whisperRelease).not.toHaveBeenCalled();
+
+        setCapture('idle');
+        expect(whisperRelease).toHaveBeenCalledTimes(1);
+      });
+
+      it('release frees whisper when the dictation failed', async () => {
+        setCapture('recording');
+        await engine.release();
+
+        asrStore.setError('mic_unavailable');
+
+        expect(whisperRelease).toHaveBeenCalledTimes(1);
+      });
+
+      it('a prepare that was released meanwhile keeps whisper too', async () => {
+        let loaded = () => {};
+        preload.mockReturnValueOnce(
+          new Promise<void>(resolve => {
+            loaded = resolve;
+          }),
+        );
+        const preparing = engine.prepare('base');
+        setCapture('recording');
+        await engine.release();
+
+        loaded();
+        await preparing;
+
+        expect(whisperRelease).not.toHaveBeenCalled();
+      });
+    });
+
     it('failed preload does not leave a prepared tier behind', async () => {
       await engine.release();
       preload.mockRejectedValueOnce(new Error('preload boom'));

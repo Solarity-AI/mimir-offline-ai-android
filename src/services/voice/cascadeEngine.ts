@@ -40,7 +40,7 @@ export class CascadeVoiceEngine implements VoiceEngine {
     const started = Date.now();
     await whisperAsrEngine.preload(tier);
     if (epoch !== this.prepareEpoch) {
-      await whisperAsrEngine.release();
+      await this.releaseWhisper();
       return;
     }
     const whisperLoaded = Date.now();
@@ -67,10 +67,30 @@ export class CascadeVoiceEngine implements VoiceEngine {
   async release(): Promise<void> {
     this.prepareEpoch++;
     this.tier = null;
-    await whisperAsrEngine.release();
+    await this.releaseWhisper();
     if (!ttsStore.streamsReplies) {
       await ttsRuntime.release();
     }
+  }
+
+  /**
+   * A dictation can start while a closed session still waits for its answer to
+   * stop. It uses the same Whisper, and a release would drop its text, so
+   * Whisper is then freed once the dictation has ended.
+   */
+  private async releaseWhisper(): Promise<void> {
+    if (!asrStore.isDictating) {
+      await whisperAsrEngine.release();
+      return;
+    }
+    when(
+      () => !asrStore.isDictating,
+      () => {
+        whisperAsrEngine.release().catch(err => {
+          console.warn('[voiceMode] release after dictation failed:', err);
+        });
+      },
+    );
   }
 
   runTurn(
