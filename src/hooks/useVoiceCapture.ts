@@ -2,10 +2,10 @@ import {useCallback, useEffect, useRef} from 'react';
 import {Alert, AppState, type AppStateStatus} from 'react-native';
 
 import {fromByteArray, toByteArray} from 'base64-js';
-import {when} from 'mobx';
+import {reaction, when} from 'mobx';
 import AudioRecord from '@fugood/react-native-audio-pcm-stream';
 
-import {asrStore, uiStore} from '../store';
+import {asrStore, ttsStore, uiStore} from '../store';
 import {
   ASR_BITS_PER_SAMPLE,
   ASR_CHANNELS,
@@ -51,6 +51,7 @@ export function useVoiceCapture(
   const textsRef = useRef<string[]>([]);
   const failedRef = useRef(false);
   const listenerRef = useRef<{remove: () => void} | null>(null);
+  const speechWatchRef = useRef<(() => void) | null>(null);
   const chatWaitRef = useRef<(Promise<void> & {cancel(): void}) | null>(null);
   const maxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noAudioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -137,6 +138,8 @@ export function useVoiceCapture(
       clearTimeout(noAudioTimerRef.current);
       noAudioTimerRef.current = null;
     }
+    speechWatchRef.current?.();
+    speechWatchRef.current = null;
     listenerRef.current?.remove();
     listenerRef.current = null;
     // Native stop() returns the bare native value (effectively void on both
@@ -291,6 +294,19 @@ export function useVoiceCapture(
         transcribeSegment(pcm, session),
       );
       recordingRef.current = true;
+      // The open mic would write the app's own voice into the text: stop speech
+      // now, and any that starts before the recording ends.
+      speechWatchRef.current = reaction(
+        () => ttsStore.playbackState.mode !== 'idle',
+        speaking => {
+          if (speaking) {
+            ttsStore.stop('dictation').catch(err => {
+              console.warn('[useVoiceCapture] stopping speech failed:', err);
+            });
+          }
+        },
+        {fireImmediately: true},
+      );
       let chunkCount = 0;
       let peakLevel = 0;
       listenerRef.current = AudioRecord.on('data', (chunk: string) => {

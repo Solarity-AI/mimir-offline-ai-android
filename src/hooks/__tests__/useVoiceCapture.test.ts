@@ -1,11 +1,12 @@
 import {Alert, AppState, type AlertButton} from 'react-native';
 import {renderHook, act, waitFor} from '@testing-library/react-native';
 import {fromByteArray, toByteArray} from 'base64-js';
+import {runInAction} from 'mobx';
 
 import AudioRecord from '@fugood/react-native-audio-pcm-stream';
 
 import {useVoiceCapture} from '../useVoiceCapture';
-import {asrStore, modelStore, uiStore} from '../../store';
+import {asrStore, modelStore, ttsStore, uiStore} from '../../store';
 import {
   ASR_MIN_SEGMENT_MS,
   ASR_NO_AUDIO_MS,
@@ -972,6 +973,81 @@ describe('useVoiceCapture', () => {
 
       expect(mockAudioStart).toHaveBeenCalledTimes(1);
     });
+  });
+
+  describe('speech while dictating', () => {
+    const mockSpeechStop = ttsStore.stop as jest.Mock;
+    const speak = (mode: 'playing' | 'streaming') =>
+      runInAction(() => {
+        ttsStore.playbackState = {mode, messageId: 'reply-1'} as any;
+      });
+
+    beforeEach(() => {
+      mockSpeechStop.mockImplementation(async () => {
+        runInAction(() => {
+          ttsStore.playbackState = {mode: 'idle'};
+        });
+      });
+    });
+
+    afterEach(() => {
+      runInAction(() => {
+        ttsStore.playbackState = {mode: 'idle'};
+      });
+      mockSpeechStop.mockReset().mockResolvedValue(undefined);
+    });
+
+    it('stops a message that is read aloud before the mic opens', async () => {
+      speak('playing');
+      let modeAtMicStart: string | null = null;
+      mockAudioStart.mockImplementationOnce(() => {
+        modeAtMicStart = ttsStore.playbackState.mode;
+      });
+
+      await startRecording();
+
+      expect(modeAtMicStart).toBe('idle');
+      expect(mockSpeechStop).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops a reply that starts to speak during the recording', async () => {
+      await startRecording();
+      expect(mockSpeechStop).not.toHaveBeenCalled();
+
+      act(() => speak('streaming'));
+
+      expect(ttsStore.playbackState.mode).toBe('idle');
+      expect(asrStore.captureState).toBe('recording');
+    });
+
+    it('leaves speech alone when the mic does not open', async () => {
+      mockEnsureMicPermission.mockResolvedValue('denied');
+      speak('playing');
+      const {result} = renderHook(() =>
+        useVoiceCapture({onTranscript: jest.fn()}),
+      );
+      await act(async () => {
+        result.current.start();
+      });
+
+      await waitFor(() => expect(asrStore.captureState).toBe('error'));
+      expect(mockSpeechStop).not.toHaveBeenCalled();
+    });
+
+    it.each(['stop', 'cancel'] as const)(
+      'lets speech start again after %s',
+      async how => {
+        const {result} = await startRecording();
+        await act(async () => {
+          result.current[how]();
+        });
+
+        act(() => speak('playing'));
+
+        expect(mockSpeechStop).not.toHaveBeenCalled();
+        expect(ttsStore.playbackState.mode).toBe('playing');
+      },
+    );
   });
 
   it('finishes the capture when the app goes to the background', async () => {
