@@ -450,6 +450,63 @@ describe('WhisperAsrEngine', () => {
       expect(mockInitWhisper).toHaveBeenCalledTimes(1);
     });
 
+    it('waits for a released load to be freed before it loads again', async () => {
+      const events: string[] = [];
+      const finishLoad: (() => void)[] = [];
+      mockInitWhisper.mockImplementation(() => {
+        const id = finishLoad.length + 1;
+        events.push(`load ${id}`);
+        return new Promise(resolve => {
+          finishLoad.push(() =>
+            resolve({
+              release: jest.fn(async () => {
+                events.push(`freed ${id}`);
+              }),
+            }),
+          );
+        });
+      });
+
+      const first = engine.preload('small');
+      const firstOutcome = first.catch((err: Error) => err.message);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await engine.release();
+      const second = engine.preload('small');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(events).toEqual(['load 1']);
+
+      finishLoad[0]!();
+      expect(await firstOutcome).toBe('ASR context released while loading');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(events).toEqual(['load 1', 'freed 1', 'load 2']);
+
+      finishLoad[1]!();
+      await second;
+      expect(events).toEqual(['load 1', 'freed 1', 'load 2']);
+    });
+
+    it('loads nothing for a waiting load that was released as well', async () => {
+      let finishFirst!: () => void;
+      mockInitWhisper.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            finishFirst = () =>
+              resolve({release: jest.fn().mockResolvedValue(undefined)});
+          }),
+      );
+
+      const first = engine.preload('small').catch(() => 'released');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await engine.release();
+      const second = engine.preload('small').catch(() => 'released');
+      await engine.release();
+      finishFirst();
+
+      expect(await first).toBe('released');
+      expect(await second).toBe('released');
+      expect(mockInitWhisper).toHaveBeenCalledTimes(1);
+    });
+
     it('release stops an in-flight decode and frees the context only after it settles', async () => {
       markTierInstalled();
       const events: string[] = [];
