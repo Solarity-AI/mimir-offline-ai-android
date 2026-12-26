@@ -34,7 +34,7 @@ import {
   OpenAICompletionEngine,
 } from '../api/completionEngines';
 
-import {uiStore, hfStore} from '.';
+import {documentStore, uiStore, hfStore} from '.';
 import {serverStore} from './ServerStore';
 import {routerStore} from './RouterStore';
 import {chatSessionStore} from './ChatSessionStore';
@@ -155,6 +155,7 @@ import type {Samplers} from '../utils/samplerParams';
 
 import {ErrorState, createErrorState} from '../utils/errors';
 import {chatSessionRepository} from '../repositories/ChatSessionRepository';
+import {whisperAsrEngine} from '../services/asr';
 import {
   checkNow,
   need,
@@ -2963,6 +2964,11 @@ class ModelStore {
       });
       const memory = await checkNow(
         withAdded(residentNow(), {
+          // Both can be loaded without a chat model: a document that is being
+          // prepared, a dictation. The memory plan before this check reads
+          // free memory, which already leaves them out.
+          stt: whisperAsrEngine.residentTier ?? undefined,
+          embedBytes: documentStore.loadedSearchModelBytes(),
           chat:
             memoryChanges.length > 0
               ? {...chat, settings: this.plannedEstimateSettings(memoryChanges)}
