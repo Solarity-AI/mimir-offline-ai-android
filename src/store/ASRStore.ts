@@ -90,8 +90,9 @@ export class ASRStore {
   recordingStartedAt: number | null = null;
   // True while transcription waits for a CPU-bound chat reply to finish.
   waitingForChat: boolean = false;
-  // Dictation segments whisper decodes right now. A cancelled decode counts
-  // until it has settled, so resetCapture leaves this alone.
+  // Dictation segments and voice mode questions whisper decodes right now. A
+  // cancelled decode counts until it has settled, so resetCapture leaves this
+  // alone.
   private runningDecodes: number = 0;
   // Not persisted, so after the app is killed the next dictation warns again.
   acceptedCaptureBytes: number | null = null;
@@ -164,9 +165,9 @@ export class ASRStore {
   }
 
   /**
-   * True while whisper writes down dictation next to a chat model on the CPU.
+   * True while whisper writes down speech next to a chat model on the CPU.
    * The reverse of `chatBusyOnCpu`: a request to the local API server waits
-   * for it. False while the dictation itself waits, so the two never wait for
+   * for it. False while the speech itself waits, so the two never wait for
    * each other.
    */
   get decodingOnCpu(): boolean {

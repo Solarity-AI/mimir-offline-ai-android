@@ -82,6 +82,7 @@ export class CascadeVoiceEngine implements VoiceEngine {
     let turnId: string | null = null;
     let sending: Promise<void> | null = null;
     let interrupting: Promise<void> | null = null;
+    let chatWait: (Promise<void> & {cancel(): void}) | null = null;
     let idleWait: (Promise<void> & {cancel(): void}) | null = null;
     let finished = false;
 
@@ -91,6 +92,7 @@ export class CascadeVoiceEngine implements VoiceEngine {
       }
       interrupting ??= (async () => {
         aborted = true;
+        chatWait?.cancel();
         idleWait?.cancel();
         vtrace('turn.interrupt', {sending: !!sending, turnId});
         if (!sending) {
@@ -118,14 +120,32 @@ export class CascadeVoiceEngine implements VoiceEngine {
       if (!vad.passed) {
         return 'empty';
       }
+      // Like dictation: Whisper and a model on the CPU share the same cores. The
+      // question has to wait for that answer anyway before it can be sent.
+      while (!aborted && asrStore.chatBusyOnCpu) {
+        chatWait = when(() => !asrStore.chatBusyOnCpu);
+        try {
+          await chatWait;
+        } catch {
+          // Cancelled by interrupt().
+        } finally {
+          chatWait = null;
+        }
+      }
+      if (aborted) {
+        return 'interrupted';
+      }
       let transcript: AsrTranscript;
       try {
-        if (!this.tier) {
+        const {tier} = this;
+        if (!tier) {
           throw new Error('voice engine not prepared');
         }
-        transcript = await whisperAsrEngine.transcribe(
-          fromByteArray(utterance),
-          {tier: this.tier, language: asrStore.spokenLanguage ?? undefined},
+        transcript = await asrStore.trackDecode(() =>
+          whisperAsrEngine.transcribe(fromByteArray(utterance), {
+            tier,
+            language: asrStore.spokenLanguage ?? undefined,
+          }),
         );
       } catch (err) {
         if (aborted) {

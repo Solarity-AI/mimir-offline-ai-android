@@ -3,7 +3,7 @@ import {runInAction} from 'mobx';
 import {ASR_CHUNK_BYTES} from '../../asr/constants';
 import {whisperAsrEngine} from '../../asr';
 import {ttsRuntime} from '../../tts';
-import {asrStore, chatSessionStore, ttsStore} from '../../../store';
+import {asrStore, chatSessionStore, modelStore, ttsStore} from '../../../store';
 
 import {CascadeVoiceEngine} from '../cascadeEngine';
 import type {VoiceTurnEvents} from '../types';
@@ -239,6 +239,96 @@ describe('CascadeVoiceEngine', () => {
       port.settle();
 
       await expect(turn.done).resolves.toBe('speech_failed');
+    });
+  });
+
+  describe('next to an answer for the local server', () => {
+    const setModel = (gpu: boolean) =>
+      runInAction(() => {
+        (modelStore as any).context = {gpu};
+      });
+    let savedContext: unknown;
+
+    beforeEach(() => {
+      savedContext = modelStore.context;
+      (modelStore as any).resetGenerationSlot();
+      runInAction(() => {
+        (modelStore as any).engine = {};
+      });
+    });
+
+    afterEach(() => {
+      (modelStore as any).resetGenerationSlot();
+      runInAction(() => {
+        (modelStore as any).context = savedContext;
+        (modelStore as any).engine = undefined;
+      });
+    });
+
+    it('writes down the question after the last answer on the CPU', async () => {
+      setModel(false);
+      const first = await modelStore.acquireGeneration();
+      const second = modelStore.acquireGeneration();
+      const port = makePort();
+      const turn = engine.runTurn(speech(500), port, events());
+      await flush();
+      expect(transcribe).not.toHaveBeenCalled();
+
+      first!.end();
+      await flush();
+      expect(transcribe).not.toHaveBeenCalled();
+
+      (await second)!.end();
+      await flush();
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      expect(port.send).toHaveBeenCalledTimes(1);
+      port.settle();
+      await turn.done;
+    });
+
+    it('does not wait for an answer on the GPU', async () => {
+      setModel(true);
+      const lease = await modelStore.acquireGeneration();
+      const port = makePort();
+      const turn = engine.runTurn(speech(500), port, events());
+      await flush();
+
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      port.settle();
+      await turn.done;
+      lease!.end();
+    });
+
+    it('ends a waiting turn that is interrupted, without whisper', async () => {
+      setModel(false);
+      const lease = await modelStore.acquireGeneration();
+      const port = makePort();
+      const turn = engine.runTurn(speech(500), port, events());
+      await flush();
+
+      await turn.interrupt();
+      await expect(turn.done).resolves.toBe('interrupted');
+      lease!.end();
+      await flush();
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(port.send).not.toHaveBeenCalled();
+    });
+
+    it('tells the server while whisper writes on the CPU', async () => {
+      setModel(false);
+      let finish!: (t: {text: string; language: string}) => void;
+      transcribe.mockReturnValueOnce(
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+      );
+      const turn = engine.runTurn(speech(500), makePort(), events());
+      await flush();
+      expect(asrStore.decodingOnCpu).toBe(true);
+
+      finish({text: '', language: ''});
+      await expect(turn.done).resolves.toBe('empty');
+      expect(asrStore.decodingOnCpu).toBe(false);
     });
   });
 
