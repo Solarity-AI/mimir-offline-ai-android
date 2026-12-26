@@ -42,6 +42,9 @@ export class WhisperAsrEngine implements AsrEngine {
   private loadedTier: AsrTier | null = null;
   private loading: {tier: AsrTier; promise: Promise<WhisperContext>} | null =
     null;
+  // The newest load, kept after a release too: whisper.rn cannot abort a load,
+  // so the next one waits for it instead of holding 2 models in memory.
+  private lastLoad: Promise<WhisperContext> | null = null;
   // Bumped by release(); a load that finishes after a release frees its
   // context instead of keeping it.
   private generation = 0;
@@ -197,7 +200,7 @@ export class WhisperAsrEngine implements AsrEngine {
     if (this.loading?.tier === tier) {
       return this.loading.promise;
     }
-    const previous = this.loading?.promise;
+    const previous = this.lastLoad;
     const generation = this.generation;
     const promise = (async () => {
       await previous?.catch(() => {});
@@ -223,10 +226,14 @@ export class WhisperAsrEngine implements AsrEngine {
     })();
     const loading = {tier, promise};
     this.loading = loading;
+    this.lastLoad = promise;
     promise
       .finally(() => {
         if (this.loading === loading) {
           this.loading = null;
+        }
+        if (this.lastLoad === promise) {
+          this.lastLoad = null;
         }
       })
       .catch(() => {});
