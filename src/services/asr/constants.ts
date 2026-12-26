@@ -33,6 +33,13 @@ export const ASR_MAX_RECORD_MS = 180_000;
  */
 export const ASR_NO_AUDIO_MS = 3_000;
 
+/**
+ * A mic that worked and then delivers no audio for this long (ms) is dead, in
+ * dictation and voice mode. Android's recorder reports no read error; a switch
+ * to or from a Bluetooth headset pauses the audio for a few seconds only.
+ */
+export const ASR_AUDIO_STALLED_MS = 10_000;
+
 /** The recording timer is highlighted for this long before the cap (ms). */
 export const ASR_RECORD_WARNING_MS = 10_000;
 

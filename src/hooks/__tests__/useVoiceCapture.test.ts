@@ -9,6 +9,7 @@ import {useVoiceCapture} from '../useVoiceCapture';
 import {asrStore, modelStore, ttsStore, uiStore} from '../../store';
 import {
   ASR_MIN_SEGMENT_MS,
+  ASR_AUDIO_STALLED_MS,
   ASR_NO_AUDIO_MS,
   ASR_SAMPLE_RATE,
   energyVad,
@@ -700,6 +701,36 @@ describe('useVoiceCapture', () => {
 
       expect(asrStore.setError).not.toHaveBeenCalled();
       expect(asrStore.captureState).toBe('recording');
+    });
+
+    it('writes down what was said when the audio stops arriving', async () => {
+      const {onTranscript} = await startRecording();
+
+      act(() => {
+        dataCallback?.(loudPcmChunkBase64());
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(ASR_AUDIO_STALLED_MS);
+      });
+
+      expect(mockAudioStop).toHaveBeenCalledTimes(1);
+      expect(onTranscript).toHaveBeenCalledWith('hello world');
+      expect(asrStore.captureState).toBe('idle');
+      expect(asrStore.setError).not.toHaveBeenCalled();
+    });
+
+    it('keeps recording while silent audio keeps arriving', async () => {
+      await startRecording();
+
+      for (let i = 0; i < 4; i++) {
+        act(() => {
+          dataCallback?.(silentPcmChunkBase64());
+          jest.advanceTimersByTime(ASR_AUDIO_STALLED_MS / 2);
+        });
+      }
+
+      expect(asrStore.captureState).toBe('recording');
+      expect(mockAudioStop).not.toHaveBeenCalled();
     });
   });
 
