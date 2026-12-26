@@ -45,6 +45,9 @@ export class WhisperAsrEngine implements AsrEngine {
   // Bumped by release(); a load that finishes after a release frees its
   // context instead of keeping it.
   private generation = 0;
+  // Bumped by cancelTranscription() and release(); a transcription that has
+  // not reached whisper yet then ends without a decode.
+  private cancels = 0;
   private stopTranscription: (() => Promise<void>) | null = null;
   private inFlight: Promise<unknown> | null = null;
 
@@ -240,10 +243,18 @@ export class WhisperAsrEngine implements AsrEngine {
     opts: {tier: AsrTier; language?: string; prompt?: string},
   ): Promise<AsrTranscript> {
     const {tier} = opts;
+    const cancels = this.cancels;
     if (!(await this.isInstalled(tier))) {
       throw new Error(`ASR model not installed for tier ${tier}`);
     }
+    // Checked before the load too: after a release nobody would free the model.
+    if (cancels !== this.cancels) {
+      return {text: '', language: ''};
+    }
     const context = await this.ensureContext(tier);
+    if (cancels !== this.cancels) {
+      return {text: '', language: ''};
+    }
     // transcribeData decodes the buffer as signed 16-bit PCM, whatever
     // whisper.rn's own doc comment says.
     const {stop, promise} = context.transcribeData(pcmBase64Int16, {
@@ -268,13 +279,16 @@ export class WhisperAsrEngine implements AsrEngine {
     }
   }
 
+  /** Ends every transcription asked for so far, also one whose model loads. */
   async cancelTranscription(): Promise<void> {
+    this.cancels++;
     await this.stopTranscription?.();
   }
 
   /** Stops an in-flight decode and waits for it before freeing the context. */
   async release(): Promise<void> {
     this.generation++;
+    this.cancels++;
     this.loading = null;
     await this.stopTranscription?.().catch(() => {});
     await this.inFlight?.catch(() => {});

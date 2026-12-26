@@ -273,6 +273,50 @@ describe('WhisperAsrEngine', () => {
       await expect(engine.cancelTranscription()).resolves.toBeUndefined();
     });
 
+    it('decodes nothing when cancelled while the model loads', async () => {
+      installed();
+      const context = whisperContext();
+      let finishLoad: (value: unknown) => void = () => {};
+      mockInitWhisper.mockReturnValueOnce(
+        new Promise(resolve => {
+          finishLoad = resolve;
+        }),
+      );
+
+      const pending = engine.transcribe('base64pcm', {tier: 'small'});
+      await new Promise(resolve => setImmediate(resolve));
+      expect(mockInitWhisper).toHaveBeenCalledTimes(1);
+      await engine.cancelTranscription();
+      finishLoad(context);
+
+      await expect(pending).resolves.toEqual({text: '', language: ''});
+      expect(context.transcribeData).not.toHaveBeenCalled();
+
+      // The loaded model stays for the next question.
+      await expect(
+        engine.transcribe('base64pcm', {tier: 'small'}),
+      ).resolves.toMatchObject({text: 'hi'});
+      expect(mockInitWhisper).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads no model when released during the install check', async () => {
+      installed();
+      mockInitWhisper.mockResolvedValue(whisperContext());
+      let finishCheck: (value: boolean) => void = () => {};
+      mockExists.mockReturnValueOnce(
+        new Promise(resolve => {
+          finishCheck = resolve;
+        }),
+      );
+
+      const pending = engine.transcribe('base64pcm', {tier: 'small'});
+      await engine.release();
+      finishCheck(true);
+
+      await expect(pending).resolves.toEqual({text: '', language: ''});
+      expect(mockInitWhisper).not.toHaveBeenCalled();
+    });
+
     it('reuses the loaded model across transcriptions', async () => {
       installed();
       mockInitWhisper.mockResolvedValue(whisperContext());
