@@ -162,10 +162,10 @@ async function completeStreaming(
 }
 
 /**
- * Waits until whisper has written down the dictation segment it works on.
+ * Waits until whisper has written down the speech it works on.
  * Call it with the lease held: the next segment then waits for this request.
  */
-async function dictationSettled({signal}: GenerationLease): Promise<void> {
+async function speechWrittenDown({signal}: GenerationLease): Promise<void> {
   if (signal.aborted || !asrStore.decodingOnCpu) {
     return;
   }
@@ -222,7 +222,7 @@ export async function serveChatCompletion(
   const onAbort = () => stopQuietly(() => lease.engine.stopCompletion());
   const unsubscribeClose = channel.onClose(() => lease.abort());
   try {
-    await dictationSettled(lease);
+    await speechWrittenDown(lease);
     if (lease.signal.aborted) {
       writeError(channel, ABORTED.status, ABORTED);
       return;
