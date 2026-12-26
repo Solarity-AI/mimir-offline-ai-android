@@ -32,8 +32,8 @@ If the **Security** tab shows no **Report a vulnerability** button, use the emai
 | Imported documents and their text | The app's private storage | Same as chats, and left out of the cloud backup |
 | Chats in the Google backup | The user's Google account | Only with encryption: `android/app/src/main/res/xml/backup_rules_12_plus.xml` |
 | Model files | `Download/Mimir/models` on Android 11 and later | A shared folder: other apps with file access can see or change it |
-| The API server and its key (extended interface only) | `src/services/localApiServer/`, `src/store/LocalApiServerStore.ts` | A random key, kept with `react-native-keychain`. Never write it to a log, a report or a setting |
-| Crash data | A small file about the last model load in the app's private storage | It holds the model's checksum, the backend, sizes and the app version, no chat text: `src/services/capability/sentinel.ts` |
+| The API server and its key (extended interface only) | `src/services/localApiServer/`, `src/store/LocalApiServerStore.ts` | A random key, or one that the user types, kept with `react-native-keychain`. Never write it to a log, a report or a setting |
+| Crash data | A small file about the last model load, and after a crash an entry that counts for 30 days, both in the app's private storage | They hold the model's checksum, the backend, sizes, the time, the app version and the phone's Android build, no chat text: `src/services/capability/sentinel.ts`, `src/services/capability/quarantine.ts` |
 | The release signing key | GitHub environment `release` | `.github/RUNNER_SECURITY.md` |
 
 ## Threat model
@@ -45,7 +45,7 @@ If the **Security** tab shows no **Report a vulnerability** button, use the emai
 | A document that gives the model orders | `src/screens/Simple/Conversation.tsx` | The default build lets the model call no tools; links and images in an answer do nothing | It can change the answer |
 | Another app that starts parts of Mimir | `android/app/src/main/AndroidManifest.xml` | Only the main screen and 1 test service are exported. The service needs the `DUMP` permission, which other apps cannot hold | None known |
 | A link that opens the app with bad data | `src/services/hubRunLink.ts`, `App.tsx` | 1 route and a checked model name. The default build ignores these links | None known |
-| Someone on the same Wi-Fi (extended interface only) | `src/services/localApiServer/connection.ts`, `src/store/LocalApiServerStore.ts` | The server is off at each start, stays on the phone until the user opens it to the Wi-Fi, and refuses each request without the key | The app allows plain `http` for the home network, and others there can read that traffic |
+| Someone on the same Wi-Fi (extended interface only) | `src/services/localApiServer/connection.ts`, `src/store/LocalApiServerStore.ts` | The server is off at each start, stays on the phone until the user opens it to the Wi-Fi, and refuses each request without the key. Only a browser's preflight request gets an answer without it, with no content | The app allows plain `http` for the home network, and others there can read that traffic |
 | Crash data or a chat that leaves the phone | `src/components/ModelLoadProblemSheet/ModelLoadProblemSheet.tsx`, `src/utils/answerReport.ts` | No crash upload. Both reports are only copied; the user pastes them | No recording of all network traffic exists yet: `docs/what-is-proven.md` |
 | Code from a pull request that reaches the signing key | `.github/RUNNER_SECURITY.md` | Forks do not run on our runner; only `main` can release | Branches of this repository share 1 runner and its caches; the release uses neither |
 
