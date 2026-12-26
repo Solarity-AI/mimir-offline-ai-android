@@ -68,4 +68,4 @@ interrupted, ready, long-name, small-memory and dense history cases. Verify
 both themes, 1-tap examples, keyboard dismissal, load recovery, folder
 migration, confirmation before deletion and a return to chat after loading.
 
-Checked against commit 1a4053be91b32b4a172c7c95009b9c0c9cc3ada1.
+Checked against commit c2e8952486e79db66b77682f8314fe323369f30d.

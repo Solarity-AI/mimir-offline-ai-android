@@ -21,9 +21,9 @@ People who want to chat with an AI model on their own Android phone, without an 
 When 2 of these conflict, the higher one wins. The order is a **proposal**; each point has its source.
 
 1. **Private.** The model, the dictation and the search in documents run on the phone (`docs/what-is-proven.md`, `src/services/rag/`).
-2. **It keeps working.** A model that needs too much memory is made smaller or refused with a reason. A setting that crashed a load is skipped at the next start (`docs/what-is-proven.md`).
+2. **It keeps working.** A model that needs too much memory gets a smaller context or is refused with a reason. A GPU or NPU setting that crashed a load is skipped at the next start (`docs/what-is-proven.md`, `src/services/capability/sentinel.ts`).
 3. **Nothing gets lost.** An interrupted answer keeps its text and offers "Try again" (`DESIGN.md`). A stopped download continues where it stopped (`docs/what-is-proven.md`).
-4. **Honest.** A loading problem says why it failed and what to do next (`src/components/ModelLoadProblemSheet/ModelLoadProblemSheet.tsx`). We claim only what is listed as proven (`docs/what-is-proven.md`).
+4. **Honest.** A loading problem says why it failed and what to do next (`src/components/ModelLoadProblemSheet/ModelLoadProblemSheet.tsx`). Each claim about the app is listed as proven or as not proven yet (`docs/what-is-proven.md`).
 5. **Simple.** 1 clear action per state (`DESIGN.md`). Generation controls and optional tools stay in the extended interface (`README.md`).
 6. **Fast.** Speed counts after the points above (**proposal**).
 
@@ -35,7 +35,7 @@ The source shows that the default build holds to each line today. That it stays 
 - An account, ads or a collection of usage data (`docs/what-is-proven.md`, `docs/PLAY.md`).
 - A deletion of a chat, a document or a model without a confirmation (`src/screens/Simple/History.tsx`, `src/screens/Simple/Documents.tsx`, `src/screens/Simple/ModelLibrary.tsx`).
 - A model that we call verified without a recorded result on a phone (`docs/verified-models.md`).
-- A model download that the user did not ask for (**proposal**).
+- A model download that the user did not ask for (`docs/PLAY.md`).
 
 ## How to decide
 
