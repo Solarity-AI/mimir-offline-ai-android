@@ -11,11 +11,17 @@ import {
 
 import {BenchmarkScreen} from '../BenchmarkScreen';
 
-import {benchmarkStore, modelStore} from '../../../store';
+import {asrStore, benchmarkStore, modelStore} from '../../../store';
 import {l10n} from '../../../locales';
 import {mockLlamaContextParams} from '../../../../jest/fixtures/models';
 
 describe('BenchmarkScreen', () => {
+  const originalEngine = modelStore.engine;
+
+  afterAll(() => {
+    modelStore.engine = originalEngine;
+  });
+
   beforeEach(() => {
     benchmarkStore.results = [
       cloneDeep(mockResult),
@@ -28,6 +34,9 @@ describe('BenchmarkScreen', () => {
     modelStore.loadingModel = undefined;
     modelStore.activeModelId = undefined;
     modelStore.context = undefined;
+    // The real store sets the engine together with the context.
+    modelStore.engine = {stopCompletion: jest.fn()} as any;
+    (modelStore as any).resetGenerationSlot();
 
     // Ensure initContext has a resolved default implementation
     (modelStore.initContext as jest.Mock).mockReset?.();
@@ -272,6 +281,133 @@ describe('BenchmarkScreen', () => {
         });
         expect(benchmarkStore.addResult).not.toHaveBeenCalled();
         expect(consoleError).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('taking turns on the model', () => {
+    const measured = {speedPp: 100, speedTg: 10};
+    let bench: jest.Mock;
+    let settle: () => void;
+    let consoleError: jest.SpyInstance;
+
+    beforeEach(() => {
+      settle = () => {};
+      consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const context = new LlamaContext(mockLlamaContextParams);
+      context.gpu = false;
+      bench = context.bench as jest.Mock;
+      bench.mockReset().mockResolvedValue(measured);
+      modelStore.activeModelId = modelStore.models[0].id;
+      modelStore.context = context;
+    });
+
+    // A test that failed halfway leaves no run, and no timer, behind.
+    afterEach(async () => {
+      await act(async () => settle());
+      consoleError.mockRestore();
+    });
+
+    it.each(['ends', 'fails'])(
+      'makes a server request and dictation wait until the test %s',
+      async outcome => {
+        bench.mockReturnValue(
+          new Promise((resolve, reject) => {
+            settle = () =>
+              outcome === 'ends'
+                ? resolve(measured)
+                : reject(new Error('bench failed'));
+          }),
+        );
+        const {getByTestId} = render(<BenchmarkScreen />);
+        await act(async () => {
+          fireEvent.press(getByTestId('start-test-button'));
+        });
+        expect(bench).toHaveBeenCalledTimes(1);
+        expect(asrStore.chatBusyOnCpu).toBe(true);
+
+        const granted = jest.fn();
+        const request = modelStore.acquireGeneration().then(lease => {
+          granted();
+          lease?.end();
+        });
+        await act(async () => {});
+        expect(granted).not.toHaveBeenCalled();
+
+        await act(async () => {
+          settle();
+          await request;
+        });
+        expect(granted).toHaveBeenCalledTimes(1);
+        expect(asrStore.chatBusyOnCpu).toBe(false);
+      },
+    );
+
+    it('does not start during an answer, and says to wait', async () => {
+      const answer = modelStore.tryAcquireGeneration()!;
+      const {getByTestId, queryByTestId} = render(<BenchmarkScreen />);
+
+      await act(async () => {
+        fireEvent.press(getByTestId('start-test-button'));
+      });
+      expect(bench).not.toHaveBeenCalled();
+      expect(answer.signal.aborted).toBe(false);
+      expect(getByTestId('benchmark-run-error')).toHaveTextContent(
+        l10n.en.benchmark.messages.testFailed,
+      );
+
+      answer.end();
+      await act(async () => {
+        fireEvent.press(getByTestId('start-test-button'));
+      });
+      expect(bench).toHaveBeenCalledTimes(1);
+      expect(queryByTestId('benchmark-run-error')).toBeNull();
+    });
+
+    describe('while speech is written down', () => {
+      let finishDecode: () => Promise<void>;
+
+      beforeEach(() => {
+        let written!: () => void;
+        const decode = asrStore.trackDecode(
+          () => new Promise<void>(resolve => (written = resolve)),
+        );
+        finishDecode = async () => {
+          written();
+          await decode;
+        };
+      });
+
+      afterEach(() => finishDecode());
+
+      it('starts only when the speech is written down', async () => {
+        const {getByTestId} = render(<BenchmarkScreen />);
+        await act(async () => {
+          fireEvent.press(getByTestId('start-test-button'));
+        });
+        expect(getByTestId('loading-indicator-benchmark')).toBeTruthy();
+        expect(bench).not.toHaveBeenCalled();
+
+        await act(finishDecode);
+        await waitFor(() =>
+          expect(benchmarkStore.addResult).toHaveBeenCalledTimes(1),
+        );
+        expect(modelStore.isGenerationBusy).toBe(false);
+      });
+
+      it('does not start when the model is released during the wait', async () => {
+        const {getByTestId} = render(<BenchmarkScreen />);
+        await act(async () => {
+          fireEvent.press(getByTestId('start-test-button'));
+        });
+        await act(async () => {
+          modelStore.abortActiveGeneration();
+        });
+        expect(modelStore.isGenerationBusy).toBe(false);
+        expect(getByTestId('benchmark-run-error')).toBeTruthy();
+
+        await act(finishDecode);
+        expect(bench).not.toHaveBeenCalled();
       });
     });
   });
