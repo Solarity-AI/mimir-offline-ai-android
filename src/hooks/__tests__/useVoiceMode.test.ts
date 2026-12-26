@@ -19,6 +19,7 @@ import {hasVoiceFile} from '../../services/tts/voiceFiles';
 import {
   asrStore,
   chatSessionStore,
+  documentStore,
   modelStore,
   ttsStore,
   uiStore,
@@ -1029,6 +1030,33 @@ describe('useVoiceMode', () => {
       expect(voiceModeStore.phase).toBe('listening');
       expect(hook.result.current.sheet).toBeNull();
       expect(engine.prepare).toHaveBeenCalledWith('base');
+    });
+
+    it('counts the search model that prepares a document', async () => {
+      runInAction(() => {
+        model.loadedModelBytes =
+          5e9 * ASR_IOS_CEILING_SHARE -
+          ASR_TIERS.base.runtimeBytes -
+          TTS_ENGINE_RUNTIME_BYTES.supertonic -
+          100e6;
+      });
+      const {enter, hook, engine} = renderVoiceMode();
+      jest
+        .mocked(documentStore.loadedSearchModelBytes)
+        .mockReturnValueOnce(250e6);
+
+      await enter();
+      const {sheet} = hook.result.current;
+      expect(sheet).toMatchObject({kind: 'memory', fit: {status: 'tight'}});
+      expect(
+        sheet?.kind === 'memory' && sheet.fit.breakdown.rows,
+      ).toContainEqual({kind: 'embed', bytes: 250e6});
+      expect(engine.prepare).not.toHaveBeenCalled();
+
+      // The document is ready and its model is gone.
+      act(() => hook.result.current.dismissSheet('memory'));
+      await enter();
+      expect(voiceModeStore.phase).toBe('listening');
     });
 
     it("keeps the memory sheet opened by setup when the setup sheet's close lands late", async () => {
