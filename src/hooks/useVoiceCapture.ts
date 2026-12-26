@@ -7,6 +7,7 @@ import AudioRecord from '@fugood/react-native-audio-pcm-stream';
 
 import {asrStore, ttsStore, uiStore} from '../store';
 import {
+  ASR_AUDIO_STALLED_MS,
   ASR_BITS_PER_SAMPLE,
   ASR_CHANNELS,
   ASR_CHUNK_BYTES,
@@ -311,6 +312,13 @@ export function useVoiceCapture(
       let peakLevel = 0;
       listenerRef.current = AudioRecord.on('data', (chunk: string) => {
         if (recordingRef.current) {
+          if (noAudioTimerRef.current) {
+            clearTimeout(noAudioTimerRef.current);
+          }
+          noAudioTimerRef.current = setTimeout(() => {
+            // The mic died: write down what was said until then.
+            finish(session).catch(() => {});
+          }, ASR_AUDIO_STALLED_MS);
           const bytes = toByteArray(chunk);
           segmenterRef.current?.push(bytes);
           peakLevel = Math.max(peakLevel, inputLevel(int16PcmToFloat32(bytes)));
@@ -338,7 +346,7 @@ export function useVoiceCapture(
       }, ASR_MAX_RECORD_MS);
       noAudioTimerRef.current = setTimeout(() => {
         noAudioTimerRef.current = null;
-        if (chunkCount === 0 && session === sessionRef.current) {
+        if (session === sessionRef.current) {
           teardownCapture();
           segmenterRef.current = null;
           asrStore.setError('mic_unavailable');

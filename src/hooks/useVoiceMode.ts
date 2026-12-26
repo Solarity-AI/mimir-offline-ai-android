@@ -11,6 +11,7 @@ import {
 } from '@pocketpalai/react-native-speech';
 
 import {
+  ASR_AUDIO_STALLED_MS,
   ASR_BITS_PER_SAMPLE,
   ASR_CHANNELS,
   ASR_CHUNK_BYTES,
@@ -41,6 +42,7 @@ import {CascadeVoiceEngine} from '../services/voice/cascadeEngine';
 import {
   asrStore,
   chatSessionStore,
+  documentStore,
   modelStore,
   ttsStore,
   uiStore,
@@ -96,6 +98,9 @@ const chatModelSettled = () =>
   modelStore.appState === 'active' &&
   ((!modelStore.isContextLoading && modelStore.contextId !== undefined) ||
     !modelStore.activeModelId);
+
+const isDictating = () =>
+  asrStore.captureState !== 'idle' && asrStore.captureState !== 'error';
 
 async function isSetupComplete(): Promise<boolean> {
   return (
@@ -241,6 +246,7 @@ class VoiceModeController {
       chatBytes: modelStore.loadedModelBytes ?? 0,
       sttTier: tier,
       ttsBytes: TTS_ENGINE_RUNTIME_BYTES[voice.engine],
+      embedBytes: documentStore.loadedSearchModelBytes(),
     });
     if (fit.status === 'fits') {
       await this.enter(tier, token);
@@ -268,6 +274,11 @@ class VoiceModeController {
   }
 
   private entryBlocked(): boolean {
+    // Opening would unmount the composer: that drops the dictation and frees
+    // Whisper while voice mode loads it.
+    if (isDictating()) {
+      return true;
+    }
     if (!voiceModeStore.isUnlocked) {
       this.showSheet({kind: 'teaser'});
       return true;
@@ -516,16 +527,24 @@ class VoiceModeController {
     );
   }
 
-  /** No audio since the mic started: restart it once, then give up. */
-  private watchMic(session: number): void {
-    this.clearMicWatchdog();
-    vtrace('mic.watch');
+  /**
+   * No audio for `ms`: send what was said before the mic went silent, else
+   * restart the mic once, then give up.
+   */
+  private watchMic(session: number, ms: number): void {
+    if (this.micWatchdog) {
+      clearTimeout(this.micWatchdog);
+    }
     this.micWatchdog = setTimeout(() => {
       this.micWatchdog = null;
       if (session !== this.session) {
         return;
       }
       vtrace('mic.watch.fire', {retried: this.micRetried});
+      if (this.endpointer.hasSpeech) {
+        this.endUtterance(session, 'stalled');
+        return;
+      }
       if (this.micRetried) {
         console.warn('[voiceMode] microphone delivered no audio');
         warn(uiStore.l10n.voiceMode.micFailed);
@@ -535,7 +554,7 @@ class VoiceModeController {
       this.micRetried = true;
       this.stopCapture();
       this.startCapture(session);
-    }, VOICE_MIC_WATCHDOG_MS);
+    }, ms);
   }
 
   private async startCapture(session: number): Promise<void> {
@@ -577,7 +596,7 @@ class VoiceModeController {
         if (!this.listener) {
           return;
         }
-        this.clearMicWatchdog();
+        this.watchMic(session, ASR_AUDIO_STALLED_MS);
         this.micRetried = false;
         if (this.endpointer.push(toByteArray(chunk)) === 'endpoint') {
           this.endUtterance(session, 'auto');
@@ -585,7 +604,8 @@ class VoiceModeController {
       });
       AudioRecord.start();
       vtrace('mic.open');
-      this.watchMic(session);
+      vtrace('mic.watch');
+      this.watchMic(session, VOICE_MIC_WATCHDOG_MS);
     } catch (err) {
       console.warn('[voiceMode] microphone failed:', err);
       vtrace('mic.fail', {err: String(err)});
@@ -625,7 +645,7 @@ class VoiceModeController {
     );
   }
 
-  private endUtterance(session: number, by: 'auto' | 'tap'): void {
+  private endUtterance(session: number, by: 'auto' | 'tap' | 'stalled'): void {
     vtrace('utt.end', {by, voicedMs: this.endpointer.voicedMs});
     const utterance = this.endpointer.take();
     this.stopCapture();

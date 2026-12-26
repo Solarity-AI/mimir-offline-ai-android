@@ -32,6 +32,7 @@ import {
 } from '../../services/asr';
 import type {AsrTier} from '../../services/asr';
 import {ASRStore} from '../ASRStore';
+import {documentStore} from '../DocumentStore';
 import {modelStore} from '../ModelStore';
 
 // Spy on the real engine singleton's methods (same identity the store holds)
@@ -152,6 +153,25 @@ describe('ASRStore', () => {
         status: 'tight',
         neededBytes: 3e9 + ASR_TIERS['large-turbo'].runtimeBytes,
       });
+    });
+
+    it('counts the search model while it prepares a document', async () => {
+      Platform.OS = 'android';
+      (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValue(8e9);
+      forceSelected('base');
+      modelStore.loadedModelBytes = 3.2e9;
+      await expect(status()).resolves.toBe('fits');
+
+      const loaded = jest
+        .spyOn(documentStore, 'loadedSearchModelBytes')
+        .mockReturnValue(250e6);
+      await expect(store.captureMemoryFit()).resolves.toEqual({
+        status: 'tight',
+        neededBytes: 3.2e9 + ASR_TIERS.base.runtimeBytes + 250e6,
+      });
+
+      loaded.mockRestore();
+      await expect(status()).resolves.toBe('fits');
     });
 
     it.each([

@@ -42,6 +42,10 @@ export class WhisperAsrEngine implements AsrEngine {
   private loadedTier: AsrTier | null = null;
   private loading: {tier: AsrTier; promise: Promise<WhisperContext>} | null =
     null;
+  // The newest load, kept after a release too: whisper.rn cannot abort a load,
+  // so the next one waits for it instead of holding 2 models in memory.
+  private lastLoad: {tier: AsrTier; promise: Promise<WhisperContext>} | null =
+    null;
   // Bumped by release(); a load that finishes after a release frees its
   // context instead of keeping it.
   private generation = 0;
@@ -50,6 +54,14 @@ export class WhisperAsrEngine implements AsrEngine {
   private cancels = 0;
   private stopTranscription: (() => Promise<void>) | null = null;
   private inFlight: Promise<unknown> | null = null;
+
+  /**
+   * The tier that takes memory now: null while none is loaded or loading. A
+   * load that was released in between counts until it has ended.
+   */
+  get residentTier(): AsrTier | null {
+    return this.lastLoad?.tier ?? this.loadedTier;
+  }
 
   private getRoot(): string {
     return Platform.OS === 'ios'
@@ -197,7 +209,7 @@ export class WhisperAsrEngine implements AsrEngine {
     if (this.loading?.tier === tier) {
       return this.loading.promise;
     }
-    const previous = this.loading?.promise;
+    const previous = this.lastLoad?.promise;
     const generation = this.generation;
     const promise = (async () => {
       await previous?.catch(() => {});
@@ -223,10 +235,14 @@ export class WhisperAsrEngine implements AsrEngine {
     })();
     const loading = {tier, promise};
     this.loading = loading;
+    this.lastLoad = loading;
     promise
       .finally(() => {
         if (this.loading === loading) {
           this.loading = null;
+        }
+        if (this.lastLoad === loading) {
+          this.lastLoad = null;
         }
       })
       .catch(() => {});

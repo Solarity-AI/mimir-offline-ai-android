@@ -1,4 +1,10 @@
-import {check, need} from '../../memory';
+import DeviceInfo from 'react-native-device-info';
+import {runInAction} from 'mobx';
+import {initWhisper} from 'whisper.rn';
+
+import {modelStore} from '../../../store';
+import {ASR_TIERS, whisperAsrEngine} from '../../asr';
+import {check, checkNow, need} from '../../memory';
 import {
   EMBEDDING_MODEL_CANDIDATES,
   EmbeddingMemoryError,
@@ -279,6 +285,70 @@ describe('on-device llama.rn embedder (#30)', () => {
     );
     await embedder.load(forQuestion);
     expect(initContext).toHaveBeenCalledTimes(1);
+  });
+
+  describe('next to a speech recognition model', () => {
+    const TOTAL = 8e9;
+    const SEARCH = EMBEDDING_MODEL_CANDIDATES['bge-small-en-v1.5'].runtimeBytes;
+    const forImport = {modelPath: '/models/a.gguf'};
+    const original = {
+      loadedModelBytes: modelStore.loadedModelBytes,
+      largestSuccessfulLoad: modelStore.largestSuccessfulLoad,
+      availableMemoryCeiling: modelStore.availableMemoryCeiling,
+    };
+
+    let stubbed: typeof checkNow | undefined;
+
+    beforeEach(() => {
+      jest.mocked(DeviceInfo.getTotalMemory).mockResolvedValue(TOTAL);
+      // The setup of the tests replaces it with one that always fits.
+      stubbed = jest.mocked(checkNow).getMockImplementation();
+      jest
+        .mocked(checkNow)
+        .mockImplementation(jest.requireActual('../../memory').checkNow);
+      jest.mocked(initWhisper).mockResolvedValue({
+        release: jest.fn(async () => undefined),
+      } as any);
+      runInAction(() => {
+        // Room for the search model, not for a speech model as well.
+        modelStore.loadedModelBytes = 3e9;
+        modelStore.largestSuccessfulLoad = 3e9 + SEARCH;
+        modelStore.availableMemoryCeiling = undefined;
+      });
+    });
+
+    afterEach(async () => {
+      await whisperAsrEngine.release();
+      jest.mocked(checkNow).mockImplementation(stubbed);
+      runInAction(() => Object.assign(modelStore, original));
+    });
+
+    it('refuses an import while speech recognition takes the memory', async () => {
+      const initContext = jest.fn(async () => makeMockContext([1, 0]));
+      const embedder = new LocalEmbedder({initContext});
+
+      await whisperAsrEngine.preload('base');
+      const error = await embedder.load(forImport).catch(reason => reason);
+      expect(error).toBeInstanceOf(EmbeddingMemoryError);
+      expect(error.check.rows).toContainEqual({
+        kind: 'stt',
+        bytes: ASR_TIERS.base.runtimeBytes,
+      });
+      expect(initContext).not.toHaveBeenCalled();
+
+      await whisperAsrEngine.release();
+      await embedder.load(forImport);
+      expect(initContext).toHaveBeenCalledTimes(1);
+    });
+
+    it('still loads for a question', async () => {
+      const initContext = jest.fn(async () => makeMockContext([1, 0]));
+      const embedder = new LocalEmbedder({initContext});
+
+      await whisperAsrEngine.preload('base');
+      await embedder.load({...forImport, allowTight: true});
+      expect(initContext).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('reloads when the same modelPath is loaded with a different candidateId', async () => {

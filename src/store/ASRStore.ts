@@ -29,6 +29,7 @@ import type {
 } from '../services/asr';
 import type {MemoryFitStatus} from '../services/memory';
 
+import {documentStore} from './DocumentStore';
 import {modelStore} from './ModelStore';
 
 /**
@@ -121,7 +122,10 @@ export class ASRStore {
     return tier !== null && ASR_DEVICE_TIERS.includes(tier);
   }
 
-  /** The chat model plus whisper against device memory; an accepted need fits. */
+  /**
+   * The chat model, whisper and a loaded document search model against device
+   * memory; an accepted need fits.
+   */
   async captureMemoryFit(): Promise<{
     status: MemoryFitStatus;
     neededBytes: number;
@@ -129,7 +133,8 @@ export class ASRStore {
     const memory = await readDeviceMemory(modelStore);
     const neededBytes =
       (modelStore.loadedModelBytes ?? 0) +
-      ASR_TIERS[this.selectedTier].runtimeBytes;
+      ASR_TIERS[this.selectedTier].runtimeBytes +
+      documentStore.loadedSearchModelBytes();
     const status = memory ? asrMemoryStatus(memory, neededBytes) : 'fits';
     const accepted =
       this.acceptedCaptureBytes !== null &&

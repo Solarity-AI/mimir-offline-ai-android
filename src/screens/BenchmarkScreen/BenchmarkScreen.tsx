@@ -19,6 +19,7 @@ import {DeviceInfoCard} from './DeviceInfoCard';
 import {BenchResultCard} from './BenchResultCard';
 
 import {modelStore, benchmarkStore} from '../../store';
+import {speechWrittenDown} from '../../services/voice/speechWrittenDown';
 
 import type {Model} from '../../utils/types';
 import {BenchmarkConfig, BenchmarkResult, ModelOrigin} from '../../utils/types';
@@ -133,6 +134,13 @@ export const BenchmarkScreen: React.FC = observer(() => {
     if (!modelStore.context || !modelStore.activeModel) {
       return;
     }
+    // The engine runs 1 call at a time: chat questions, server requests and
+    // dictation wait until the test ends.
+    const lease = modelStore.tryAcquireGeneration();
+    if (!lease) {
+      setRunError(true);
+      return;
+    }
 
     setIsRunning(true);
     setRunError(false);
@@ -140,9 +148,15 @@ export const BenchmarkScreen: React.FC = observer(() => {
       BenchmarkResult['peakMemoryUsage']
     > | null = null;
     let memoryCheckInterval: ReturnType<typeof setInterval> | undefined;
-    const startTime = Date.now();
 
     try {
+      await speechWrittenDown(lease);
+      if (lease.signal.aborted) {
+        setRunError(true);
+        return;
+      }
+      const startTime = Date.now();
+
       // Start memory tracking
       memoryCheckInterval = setInterval(async () => {
         const currentUsage = await trackPeakMemoryUsage();
@@ -196,6 +210,7 @@ export const BenchmarkScreen: React.FC = observer(() => {
       }
     } finally {
       clearInterval(memoryCheckInterval);
+      lease.end();
       setIsRunning(false);
     }
   };

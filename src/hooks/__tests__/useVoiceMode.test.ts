@@ -9,6 +9,7 @@ import {check} from 'react-native-permissions';
 
 import {modelsList} from '../../../jest/fixtures/models';
 import {
+  ASR_AUDIO_STALLED_MS,
   ASR_CHUNK_BYTES,
   ASR_IOS_CEILING_SHARE,
   ASR_TIERS,
@@ -18,6 +19,7 @@ import {hasVoiceFile} from '../../services/tts/voiceFiles';
 import {
   asrStore,
   chatSessionStore,
+  documentStore,
   modelStore,
   ttsStore,
   uiStore,
@@ -199,6 +201,7 @@ describe('useVoiceMode', () => {
       model.loadedModelBytes = 1e9;
       model.availableMemoryCeiling = 5e9;
       model.largestSuccessfulLoad = 4e9;
+      asrStore.captureState = 'idle';
       asrStore.selectedTier = 'base';
       asrStore.downloadStates.base = 'ready';
       asrStore.downloadStates.small = 'not_installed';
@@ -1027,6 +1030,33 @@ describe('useVoiceMode', () => {
       expect(voiceModeStore.phase).toBe('listening');
       expect(hook.result.current.sheet).toBeNull();
       expect(engine.prepare).toHaveBeenCalledWith('base');
+    });
+
+    it('counts the search model that prepares a document', async () => {
+      runInAction(() => {
+        model.loadedModelBytes =
+          5e9 * ASR_IOS_CEILING_SHARE -
+          ASR_TIERS.base.runtimeBytes -
+          TTS_ENGINE_RUNTIME_BYTES.supertonic -
+          100e6;
+      });
+      const {enter, hook, engine} = renderVoiceMode();
+      jest
+        .mocked(documentStore.loadedSearchModelBytes)
+        .mockReturnValueOnce(250e6);
+
+      await enter();
+      const {sheet} = hook.result.current;
+      expect(sheet).toMatchObject({kind: 'memory', fit: {status: 'tight'}});
+      expect(
+        sheet?.kind === 'memory' && sheet.fit.breakdown.rows,
+      ).toContainEqual({kind: 'embed', bytes: 250e6});
+      expect(engine.prepare).not.toHaveBeenCalled();
+
+      // The document is ready and its model is gone.
+      act(() => hook.result.current.dismissSheet('memory'));
+      await enter();
+      expect(voiceModeStore.phase).toBe('listening');
     });
 
     it("keeps the memory sheet opened by setup when the setup sheet's close lands late", async () => {
@@ -1877,6 +1907,77 @@ describe('useVoiceMode', () => {
     });
   });
 
+  describe('a mic that goes silent after it worked', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const advance = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+
+    it('is restarted once, then voice mode ends with a warning', async () => {
+      const {enter, engine} = renderVoiceMode();
+      await enter();
+      speak(100, SILENT);
+
+      await advance(ASR_AUDIO_STALLED_MS);
+      await advance(VOICE_CAPTURE_SETTLE_MS);
+      expect(AudioRecord.stop).toHaveBeenCalledTimes(1);
+      expect(AudioRecord.init).toHaveBeenCalledTimes(2);
+      expect(voiceModeStore.phase).toBe('listening');
+
+      await advance(VOICE_MIC_WATCHDOG_MS);
+      expect(voiceModeStore.phase).toBe('closed');
+      expect(engine.release).toHaveBeenCalledTimes(1);
+      expect(uiStore.setChatWarning).toHaveBeenCalledWith(
+        expect.objectContaining({message: uiStore.l10n.voiceMode.micFailed}),
+      );
+    });
+
+    it('sends the question that was already spoken', async () => {
+      const {enter, turns} = renderVoiceMode();
+      await enter();
+      speak(1000);
+
+      await advance(ASR_AUDIO_STALLED_MS);
+
+      expect(turns).toHaveLength(1);
+      expect(turns[0].utterance.length).toBeGreaterThan(0);
+      expect(voiceModeStore.phase).toBe('transcribing');
+    });
+
+    it('is not restarted while silent audio keeps arriving', async () => {
+      const {enter} = renderVoiceMode();
+      await enter();
+
+      for (let i = 0; i < 4; i++) {
+        speak(50, SILENT);
+        await advance(ASR_AUDIO_STALLED_MS / 2);
+      }
+
+      expect(AudioRecord.init).toHaveBeenCalledTimes(1);
+      expect(voiceModeStore.phase).toBe('listening');
+    });
+
+    it('is not restarted once the user muted it', async () => {
+      const {enter, hook} = renderVoiceMode();
+      await enter();
+      speak(100, SILENT);
+      act(() => hook.result.current.toggleMute());
+
+      await advance(ASR_AUDIO_STALLED_MS * 2);
+
+      expect(AudioRecord.init).toHaveBeenCalledTimes(1);
+      expect(voiceModeStore.phase).toBe('listening');
+    });
+  });
+
   describe('audio interruptions', () => {
     const interruption = (type: 'began' | 'ended') => {
       const calls = (onAudioInterruption as jest.Mock).mock.calls;
@@ -2225,6 +2326,77 @@ describe('useVoiceMode', () => {
     expect(voiceModeStore.phase).toBe('listening');
     expect(AudioRecord.stop).toHaveBeenCalledTimes(1);
     expect(AudioRecord.start).toHaveBeenCalledTimes(2);
+  });
+
+  describe('while a dictation runs', () => {
+    const setCapture = (state: typeof asrStore.captureState) =>
+      act(() => runInAction(() => (asrStore.captureState = state)));
+
+    it.each(['requesting_perm', 'recording', 'transcribing'] as const)(
+      'does not open while it is %s, and opens once it ended',
+      async state => {
+        const {engine, enter} = renderVoiceMode();
+        setCapture(state);
+
+        await enter();
+        expect(engine.prepare).not.toHaveBeenCalled();
+        expect(voiceModeStore.phase).toBe('closed');
+
+        setCapture('idle');
+        await enter();
+        expect(voiceModeStore.phase).toBe('listening');
+      },
+    );
+
+    it('opens after a dictation that ended with an error', async () => {
+      const {enter} = renderVoiceMode();
+      setCapture('error');
+
+      await enter();
+
+      expect(voiceModeStore.phase).toBe('listening');
+    });
+
+    it('does not open when the dictation started during the memory check', async () => {
+      let resolveMemory!: (v: number) => void;
+      (DeviceInfo.getTotalMemory as jest.Mock).mockImplementationOnce(
+        () => new Promise<number>(resolve => (resolveMemory = resolve)),
+      );
+      const {hook, engine} = renderVoiceMode();
+      let entryPromise!: Promise<void>;
+      act(() => {
+        entryPromise = hook.result.current.requestEntry(actions);
+      });
+      await flush();
+
+      setCapture('recording');
+      await act(async () => {
+        resolveMemory(8e9);
+        await entryPromise;
+      });
+
+      expect(engine.prepare).not.toHaveBeenCalled();
+      expect(voiceModeStore.phase).toBe('closed');
+    });
+
+    it('does not open after setup when the dictation started while the model loaded', async () => {
+      act(() => runInAction(() => (model.isContextLoading = true)));
+      const {hook, engine} = renderVoiceMode();
+      let done!: Promise<void>;
+      act(() => {
+        done = hook.result.current.setupDone();
+      });
+      await flush();
+
+      setCapture('recording');
+      await act(async () => {
+        runInAction(() => (model.isContextLoading = false));
+        await done;
+      });
+
+      expect(engine.prepare).not.toHaveBeenCalled();
+      expect(voiceModeStore.phase).toBe('closed');
+    });
   });
 
   describe('stale async entry guards', () => {

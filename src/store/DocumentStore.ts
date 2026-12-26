@@ -111,6 +111,14 @@ export class DocumentStore {
     return this.searches > 0;
   }
 
+  /**
+   * The memory the search model takes now, while it prepares a document or
+   * searches one. Not observable: ask again for each check.
+   */
+  loadedSearchModelBytes(): number {
+    return documentIndexer.loadedModelBytes;
+  }
+
   setAsking(asking: DocumentStore['asking']) {
     this.asking = asking;
   }

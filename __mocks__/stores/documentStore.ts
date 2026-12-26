@@ -32,6 +32,7 @@ class MockDocumentStore {
   deleteDocuments = jest.fn().mockResolvedValue(undefined);
   setAsking = jest.fn();
   prepareQuestion = jest.fn();
+  loadedSearchModelBytes = jest.fn(() => 0);
 
   constructor() {
     makeAutoObservable(this, {
@@ -45,6 +46,7 @@ class MockDocumentStore {
       deleteDocuments: false,
       setAsking: false,
       prepareQuestion: false,
+      loadedSearchModelBytes: false,
     });
   }
 }

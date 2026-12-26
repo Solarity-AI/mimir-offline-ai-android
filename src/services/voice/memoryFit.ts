@@ -10,11 +10,13 @@ export interface VoiceMemoryInputs {
   sttTier: AsrTier;
   /** null when the voice runs outside PocketPal: no tts row. */
   ttsBytes: number | null;
+  /** The document search model, while it is loaded: no row without it. */
+  embedBytes?: number;
 }
 
 /** One model's share of `neededBytes`, as the platform's rule counts it. */
 export interface VoiceMemoryRow {
-  kind: 'chat' | 'stt' | 'tts';
+  kind: 'chat' | 'stt' | 'tts' | 'embed';
   bytes: number;
 }
 
@@ -35,6 +37,7 @@ export const voiceMemoryFit = ({
   chatBytes,
   sttTier,
   ttsBytes,
+  embedBytes = 0,
 }: VoiceMemoryInputs): VoiceMemoryFit => {
   if (!memory || (memory.os === 'ios' && memory.ceilingBytes === 0)) {
     return {
@@ -48,6 +51,7 @@ export const voiceMemoryFit = ({
     {kind: 'chat', bytes: chatBytes},
     {kind: 'stt', bytes: sttBytes},
     ...(ttsBytes === null ? [] : [{kind: 'tts' as const, bytes: ttsBytes}]),
+    ...(embedBytes > 0 ? [{kind: 'embed' as const, bytes: embedBytes}] : []),
   ];
   const neededBytes = rows.reduce((sum, row) => sum + row.bytes, 0);
   return {
