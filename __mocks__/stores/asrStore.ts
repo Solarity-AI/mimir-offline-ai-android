@@ -185,6 +185,10 @@ class MockASRStore {
     return this.deviceSupported;
   }
 
+  get isDictating(): boolean {
+    return this.captureState !== 'idle' && this.captureState !== 'error';
+  }
+
   get selectedTierState(): DownloadState {
     return this.downloadStates[this.selectedTier];
   }

@@ -99,9 +99,6 @@ const chatModelSettled = () =>
   ((!modelStore.isContextLoading && modelStore.contextId !== undefined) ||
     !modelStore.activeModelId);
 
-const isDictating = () =>
-  asrStore.captureState !== 'idle' && asrStore.captureState !== 'error';
-
 async function isSetupComplete(): Promise<boolean> {
   return (
     asrStore.isSelectedTierReady &&
@@ -276,7 +273,7 @@ class VoiceModeController {
   private entryBlocked(): boolean {
     // Opening would unmount the composer: that drops the dictation and frees
     // Whisper while voice mode loads it.
-    if (isDictating()) {
+    if (asrStore.isDictating) {
       return true;
     }
     if (!voiceModeStore.isUnlocked) {
