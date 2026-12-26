@@ -581,6 +581,70 @@ describe('TTSStore', () => {
     });
   });
 
+  describe('a voice preview while no voice is selected', () => {
+    const startPreview = async () => {
+      const store = await makeStore();
+      expect(store.currentVoice).toBeNull();
+      let end = () => {};
+      mockSystemPlay.mockImplementationOnce(
+        () => new Promise<void>(resolve => (end = resolve)),
+      );
+      const previewing = store.preview(SYSTEM_VOICE);
+      await flush();
+      expect(store.isPreviewingVoice(SYSTEM_VOICE)).toBe(true);
+      expect(mockSystemStop).not.toHaveBeenCalled();
+      return {
+        store,
+        finish: async () => {
+          end();
+          await previewing;
+        },
+      };
+    };
+
+    it('is silenced by stop()', async () => {
+      const {store, finish} = await startPreview();
+
+      await store.stop();
+
+      expect(mockSystemStop).toHaveBeenCalledTimes(1);
+      expect(store.playbackState).toEqual({mode: 'idle'});
+      await finish();
+    });
+
+    it('is silenced when a call takes the audio', async () => {
+      const os = Platform.OS;
+      Platform.OS = 'android';
+      try {
+        const {store, finish} = await startPreview();
+        const calls = (onAudioInterruption as jest.Mock).mock.calls;
+
+        calls[calls.length - 1][0]({type: 'began'});
+        await flush();
+
+        expect(mockSystemStop).toHaveBeenCalledTimes(1);
+        expect(store.playbackState).toEqual({mode: 'idle'});
+        await finish();
+      } finally {
+        Platform.OS = os;
+      }
+    });
+
+    it('is silenced before the preview of another voice speaks', async () => {
+      const {store, finish} = await startPreview();
+      const otherVoice: Voice = {...SYSTEM_VOICE, id: 'other', name: 'Other'};
+
+      await store.preview(otherVoice);
+
+      expect(mockSystemStop).toHaveBeenCalledTimes(1);
+      expect(mockSystemPlay).toHaveBeenCalledTimes(2);
+      expect(mockSystemStop.mock.invocationCallOrder[0]).toBeLessThan(
+        mockSystemPlay.mock.invocationCallOrder[1],
+      );
+      await finish();
+    });
+  });
+
   describe('a stop while play() still ends earlier speech', () => {
     const openStore = async () => {
       (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValueOnce(8 * GIB);

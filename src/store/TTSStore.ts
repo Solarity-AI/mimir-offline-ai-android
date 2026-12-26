@@ -142,6 +142,8 @@ export class TTSStore {
 
   // Runtime playback state (discriminated union)
   playbackState: TTSPlaybackState = {mode: 'idle'};
+  /** Voice of the latest `playing` state; a preview's need not be selected. */
+  private playingVoice: Voice | null = null;
 
   /** True while a voice-mode session is open; it speaks every reply. */
   voiceOutputActive: boolean = false;
@@ -683,7 +685,8 @@ export class TTSStore {
   async stop(by = 'other'): Promise<void> {
     this.stopCount++;
     const state = this.playbackState;
-    const voice = this.currentVoice;
+    const voice =
+      state.mode === 'playing' ? this.playingVoice : this.currentVoice;
     vtrace('tts.stop', {by, mode: state.mode});
     let settle = () => {};
     const settled = new Promise<void>(resolve => (settle = resolve));
@@ -758,6 +761,7 @@ export class TTSStore {
 
     const playing = runInAction(() => {
       this.playbackState = {mode: 'playing', messageId};
+      this.playingVoice = voice;
       return this.playbackState;
     });
 
@@ -810,6 +814,7 @@ export class TTSStore {
     }
     const playing = runInAction(() => {
       this.playbackState = {mode: 'playing', messageId};
+      this.playingVoice = voice;
       return this.playbackState;
     });
     try {
