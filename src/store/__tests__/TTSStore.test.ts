@@ -581,6 +581,72 @@ describe('TTSStore', () => {
     });
   });
 
+  describe('a stop while play() still ends earlier speech', () => {
+    const openStore = async () => {
+      (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValueOnce(8 * GIB);
+      const store = new TTSStore();
+      await store.init();
+      store.setCurrentVoice(SYSTEM_VOICE);
+      return store;
+    };
+    const holdNextEngineStop = () => {
+      let release = () => {};
+      mockSystemStop.mockImplementationOnce(
+        () => new Promise<void>(resolve => (release = resolve)),
+      );
+      return () => release();
+    };
+
+    it.each<[string, (store: TTSStore) => Promise<void>]>([
+      ['message', store => store.play('m1', 'hello')],
+      ['voice preview', store => store.preview(SYSTEM_VOICE)],
+    ])('keeps a stopped %s silent', async (_name, speak) => {
+      const store = await openStore();
+      const release = holdNextEngineStop();
+
+      const speaking = speak(store);
+      await store.stop('voice_enter');
+      release();
+      await speaking;
+
+      expect(mockSystemPlay).not.toHaveBeenCalled();
+      expect(store.playbackState).toEqual({mode: 'idle'});
+    });
+
+    it('speaks only the message that was tapped last', async () => {
+      const store = await openStore();
+      const release = holdNextEngineStop();
+
+      const first = store.play('m1', 'first');
+      const second = store.play('m2', 'second');
+      release();
+      await Promise.all([first, second]);
+
+      expect(mockSystemPlay).toHaveBeenCalledTimes(1);
+      expect(mockSystemPlay).toHaveBeenCalledWith('second', SYSTEM_VOICE);
+    });
+
+    it('leaves a reply that starts meanwhile as the only speech, and stoppable', async () => {
+      const store = await openStore();
+      store.setAutoSpeak(true);
+      const release = holdNextEngineStop();
+
+      const replay = store.play('m1', 'hello');
+      store.onAssistantMessageStart('m2');
+      const reply = lastSystemHandle!;
+      release();
+      await replay;
+
+      expect(mockSystemPlay).not.toHaveBeenCalled();
+      expect(store.playbackState).toMatchObject({
+        mode: 'streaming',
+        messageId: 'm2',
+      });
+      await store.stop();
+      expect(reply.cancel).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('streaming callbacks', () => {
     const setupEligible = async () => {
       const store = await makeStore();

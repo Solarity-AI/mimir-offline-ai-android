@@ -153,6 +153,7 @@ export class TTSStore {
   private voiceStream: VoiceStream | null = null;
   /** Settles once every `stop()` started so far has finished cancelling. */
   private stopsSettled: Promise<void> = Promise.resolve();
+  private stopCount: number = 0;
 
   // Persisted user preferences
   autoSpeakEnabled: boolean = false;
@@ -218,13 +219,18 @@ export class TTSStore {
   constructor() {
     makeAutoObservable<
       TTSStore,
-      'holdFirstChunk' | 'voiceStream' | 'stopsSettled' | 'lastAppState'
+      | 'holdFirstChunk'
+      | 'voiceStream'
+      | 'stopsSettled'
+      | 'stopCount'
+      | 'lastAppState'
     >(
       this,
       {
         holdFirstChunk: false,
         voiceStream: false,
         stopsSettled: false,
+        stopCount: false,
         lastAppState: false,
       },
       {autoBind: true},
@@ -675,6 +681,7 @@ export class TTSStore {
    * Stop any in-flight playback and reset state to idle.
    */
   async stop(by = 'other'): Promise<void> {
+    this.stopCount++;
     const state = this.playbackState;
     const voice = this.currentVoice;
     vtrace('tts.stop', {by, mode: state.mode});
@@ -711,6 +718,17 @@ export class TTSStore {
   }
 
   /**
+   * End earlier speech before a new utterance. False when another stop came
+   * meanwhile: the utterance was stopped or replaced and must not start.
+   */
+  private async stopEarlierSpeech(): Promise<boolean> {
+    const stopping = this.stop();
+    const own = this.stopCount;
+    await stopping;
+    return own === this.stopCount;
+  }
+
+  /**
    * Speak `text` as a single utterance (replay path).
    */
   async play(
@@ -726,7 +744,9 @@ export class TTSStore {
       return;
     }
 
-    await this.stop();
+    if (!(await this.stopEarlierSpeech())) {
+      return;
+    }
 
     const {text: cleanText, hadNonEmptyThink} = ThinkingStripper.stripFinal(
       text,
@@ -785,7 +805,9 @@ export class TTSStore {
       return;
     }
     const messageId = previewMessageId(voice);
-    await this.stop();
+    if (!(await this.stopEarlierSpeech())) {
+      return;
+    }
     const playing = runInAction(() => {
       this.playbackState = {mode: 'playing', messageId};
       return this.playbackState;
