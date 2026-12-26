@@ -10,7 +10,7 @@ import {
 
 import {useChatSession} from '../useChatSession';
 import {acquireKeepAwake} from '../../utils/keepAwake';
-import {chatSessionStore, modelStore, palStore} from '../../store';
+import {asrStore, chatSessionStore, modelStore, palStore} from '../../store';
 import type {
   CompletionResult,
   CompletionStreamData,
@@ -718,6 +718,87 @@ describe('useChatSession Stop while a router model loads', () => {
     await act(async () => {
       withdraws[1]();
       await second;
+    });
+  });
+});
+
+describe('useChatSession and speech that is being written down', () => {
+  /** Whisper works on a segment until the returned function is called. */
+  function startDecode(gpu: boolean) {
+    modelStore.context = Object.assign(
+      new LlamaContext(mockLlamaContextParams),
+      {gpu},
+    );
+    let finish!: () => void;
+    const decode = asrStore.trackDecode(
+      () => new Promise<void>(resolve => (finish = resolve)),
+    );
+    return async () => {
+      finish();
+      await decode;
+    };
+  }
+
+  it('shows the question at once and answers only when the speech is written down', async () => {
+    const {engine, completions} = installEngine();
+    const session = renderSession();
+    const finishDecode = startDecode(false);
+
+    let sending!: Promise<unknown>;
+    await act(async () => {
+      sending = session.current.handleSendPress(textMessage);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    });
+    expect(userBubbles()).toHaveLength(1);
+    expect(modelStore.inferencing).toBe(true);
+    const startedEarly = engine.completion.mock.calls.length;
+
+    await act(finishDecode);
+    await waitFor(() => expect(engine.completion).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      completions[0].finish({text: 'ok', content: 'ok'});
+      await sending;
+    });
+    expect(startedEarly).toBe(0);
+    expect(modelStore.isGenerationBusy).toBe(false);
+  });
+
+  it('Stop ends the wait and starts no answer', async () => {
+    const {engine, completions} = installEngine();
+    const session = renderSession();
+    const finishDecode = startDecode(false);
+
+    let sending!: Promise<unknown>;
+    await act(async () => {
+      sending = session.current.handleSendPress(textMessage);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    });
+    await act(async () => {
+      await session.current.handleStopPress();
+      completions[0]?.finish({interrupted: true});
+      await sending;
+    });
+    expect(engine.completion).not.toHaveBeenCalled();
+    expect(modelStore.inferencing).toBe(false);
+    expect(modelStore.isGenerationBusy).toBe(false);
+
+    await act(finishDecode);
+  });
+
+  it('a model on the GPU does not wait', async () => {
+    const {engine, completions} = installEngine();
+    const session = renderSession();
+    const finishDecode = startDecode(true);
+
+    let sending!: Promise<unknown>;
+    await act(async () => {
+      sending = session.current.handleSendPress(textMessage);
+    });
+    await waitFor(() => expect(engine.completion).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      completions[0].finish({text: 'ok', content: 'ok'});
+      await sending;
+      await finishDecode();
     });
   });
 });
