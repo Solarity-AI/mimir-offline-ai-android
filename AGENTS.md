@@ -65,11 +65,11 @@ The fork plan adds these modules; new code for them goes in their own folders:
 
 ## More
 
-- What the app is for and what it never does: [docs/PRODUCT.md](docs/PRODUCT.md).
+- Before a product change, read who the app is for and what we never build: [docs/PRODUCT.md](docs/PRODUCT.md).
 
-- How it looks: [DESIGN.md](DESIGN.md).
+- Before a screen change, read how it looks: [DESIGN.md](DESIGN.md).
 
-- What it protects and which changes need a maintainer: [docs/SECURITY.md](docs/SECURITY.md).
+- Before a security change, read what it protects and which changes need the owner: [docs/SECURITY.md](docs/SECURITY.md).
 
 - Labels: [docs/LABELS.md](docs/LABELS.md).
 
