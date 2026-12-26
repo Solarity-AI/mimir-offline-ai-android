@@ -485,6 +485,38 @@ describe('WhisperAsrEngine', () => {
       expect(events).toEqual(['load 1', 'freed 1', 'load 2']);
     });
 
+    it('names the tier in memory until its released load has ended', async () => {
+      let finishLoad!: () => void;
+      mockInitWhisper.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            finishLoad = () =>
+              resolve({release: jest.fn().mockResolvedValue(undefined)});
+          }),
+      );
+      const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+      expect(engine.residentTier).toBeNull();
+
+      const interrupted = engine.preload('small').catch(() => 'released');
+      await settle();
+      expect(engine.residentTier).toBe('small');
+      await engine.release();
+      expect(engine.residentTier).toBe('small');
+      finishLoad();
+      expect(await interrupted).toBe('released');
+      await settle();
+      expect(engine.residentTier).toBeNull();
+
+      const loaded = engine.preload('base');
+      await settle();
+      finishLoad();
+      await loaded;
+      await settle();
+      expect(engine.residentTier).toBe('base');
+      await engine.release();
+      expect(engine.residentTier).toBeNull();
+    });
+
     it('loads nothing for a waiting load that was released as well', async () => {
       let finishFirst!: () => void;
       mockInitWhisper.mockImplementation(

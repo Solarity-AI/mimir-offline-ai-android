@@ -1,5 +1,6 @@
 import type {MemoryEstimateSettings} from '../../utils/memoryEstimator';
 import type {Model} from '../../utils/types';
+import type {AsrTier} from '../asr/types';
 import type {EngineId} from '../tts/types';
 
 export type MemoryFitStatus = 'fits' | 'tight' | 'wont_fit';
@@ -21,11 +22,12 @@ export type ChatComponent = ChatProposal | ResidentChat;
 export interface MemorySet {
   chat?: ChatComponent;
   tts?: EngineId;
+  stt?: AsrTier;
   embedBytes?: number;
 }
 
 export interface NeedRow {
-  kind: 'chat' | 'tts' | 'embed';
+  kind: 'chat' | 'tts' | 'stt' | 'embed';
   bytes: number;
 }
 
