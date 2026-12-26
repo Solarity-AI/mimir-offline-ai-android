@@ -7,7 +7,7 @@ import {derivedTextMessage} from '../../../../jest/fixtures';
 import {L10nContext} from '../../../utils';
 import {assistant} from '../../../utils/chat';
 import {l10n} from '../../../locales';
-import {modelStore, ttsStore, voiceModeStore} from '../../../store';
+import {asrStore, modelStore, ttsStore, voiceModeStore} from '../../../store';
 import type {MessageType} from '../../../utils/types';
 
 import {PlayButton, shouldShowPlayButton} from '../PlayButton';
@@ -37,6 +37,7 @@ const resetStores = () => {
     ttsStore.playbackState = {mode: 'idle'};
     modelStore.isStreaming = false;
     voiceModeStore.phase = 'closed';
+    asrStore.captureState = 'idle';
   });
 };
 
@@ -334,7 +335,7 @@ describe('PlayButton', () => {
     expect(ttsStore.play).not.toHaveBeenCalled();
   });
 
-  describe('while voice mode is open', () => {
+  describe('while the mic is in use', () => {
     beforeEach(() => {
       runInAction(() => {
         ttsStore.currentVoice = {
@@ -348,6 +349,19 @@ describe('PlayButton', () => {
     it('is disabled and does not replay into the open mic', () => {
       runInAction(() => {
         voiceModeStore.phase = 'listening';
+      });
+      const {getByTestId} = renderButton(makeAssistantMsg());
+      const button = getByTestId('playbutton-msg-1');
+      expect(button.props.accessibilityState).toEqual(
+        expect.objectContaining({disabled: true}),
+      );
+      fireEvent.press(button);
+      expect(ttsStore.play).not.toHaveBeenCalled();
+    });
+
+    it('is disabled while a dictation records', () => {
+      runInAction(() => {
+        asrStore.captureState = 'recording';
       });
       const {getByTestId} = renderButton(makeAssistantMsg());
       const button = getByTestId('playbutton-msg-1');

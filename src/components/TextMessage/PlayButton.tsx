@@ -3,7 +3,7 @@ import {Pressable, StyleSheet} from 'react-native';
 import {observer} from 'mobx-react';
 
 import {useTheme} from '../../hooks';
-import {modelStore, ttsStore, voiceModeStore} from '../../store';
+import {asrStore, modelStore, ttsStore, voiceModeStore} from '../../store';
 import {L10nContext} from '../../utils';
 import {assistant, derivedText} from '../../utils/chat';
 import {PlayIcon, StopIcon} from '../../assets/icons';
@@ -61,7 +61,8 @@ export const PlayButton: React.FC<PlayButtonProps> = observer(({message}) => {
     (playbackState.mode === 'playing' || playbackState.mode === 'streaming') &&
     playbackState.messageId === message.id;
 
-  const voiceModeOpen = voiceModeStore.isOpen;
+  const micInUse =
+    voiceModeStore.isOpen || asrStore.captureState === 'recording';
 
   const handlePress = () => {
     if (isThisPlaying) {
@@ -84,11 +85,11 @@ export const PlayButton: React.FC<PlayButtonProps> = observer(({message}) => {
   return (
     <Pressable
       onPress={handlePress}
-      disabled={voiceModeOpen}
-      style={voiceModeOpen && styles.disabled}
+      disabled={micInUse}
+      style={micInUse && styles.disabled}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityState={{disabled: voiceModeOpen}}
+      accessibilityState={{disabled: micInUse}}
       accessibilityLabel={
         isThisPlaying
           ? l10n.voiceAndSpeech.stopMessageLabel
