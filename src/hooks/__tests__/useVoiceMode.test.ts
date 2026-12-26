@@ -9,6 +9,7 @@ import {check} from 'react-native-permissions';
 
 import {modelsList} from '../../../jest/fixtures/models';
 import {
+  ASR_AUDIO_STALLED_MS,
   ASR_CHUNK_BYTES,
   ASR_IOS_CEILING_SHARE,
   ASR_TIERS,
@@ -1871,6 +1872,77 @@ describe('useVoiceMode', () => {
 
       speak(100, SILENT);
       await advance(VOICE_MIC_WATCHDOG_MS * 3);
+
+      expect(AudioRecord.init).toHaveBeenCalledTimes(1);
+      expect(voiceModeStore.phase).toBe('listening');
+    });
+  });
+
+  describe('a mic that goes silent after it worked', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const advance = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+
+    it('is restarted once, then voice mode ends with a warning', async () => {
+      const {enter, engine} = renderVoiceMode();
+      await enter();
+      speak(100, SILENT);
+
+      await advance(ASR_AUDIO_STALLED_MS);
+      await advance(VOICE_CAPTURE_SETTLE_MS);
+      expect(AudioRecord.stop).toHaveBeenCalledTimes(1);
+      expect(AudioRecord.init).toHaveBeenCalledTimes(2);
+      expect(voiceModeStore.phase).toBe('listening');
+
+      await advance(VOICE_MIC_WATCHDOG_MS);
+      expect(voiceModeStore.phase).toBe('closed');
+      expect(engine.release).toHaveBeenCalledTimes(1);
+      expect(uiStore.setChatWarning).toHaveBeenCalledWith(
+        expect.objectContaining({message: uiStore.l10n.voiceMode.micFailed}),
+      );
+    });
+
+    it('sends the question that was already spoken', async () => {
+      const {enter, turns} = renderVoiceMode();
+      await enter();
+      speak(1000);
+
+      await advance(ASR_AUDIO_STALLED_MS);
+
+      expect(turns).toHaveLength(1);
+      expect(turns[0].utterance.length).toBeGreaterThan(0);
+      expect(voiceModeStore.phase).toBe('transcribing');
+    });
+
+    it('is not restarted while silent audio keeps arriving', async () => {
+      const {enter} = renderVoiceMode();
+      await enter();
+
+      for (let i = 0; i < 4; i++) {
+        speak(50, SILENT);
+        await advance(ASR_AUDIO_STALLED_MS / 2);
+      }
+
+      expect(AudioRecord.init).toHaveBeenCalledTimes(1);
+      expect(voiceModeStore.phase).toBe('listening');
+    });
+
+    it('is not restarted once the user muted it', async () => {
+      const {enter, hook} = renderVoiceMode();
+      await enter();
+      speak(100, SILENT);
+      act(() => hook.result.current.toggleMute());
+
+      await advance(ASR_AUDIO_STALLED_MS * 2);
 
       expect(AudioRecord.init).toHaveBeenCalledTimes(1);
       expect(voiceModeStore.phase).toBe('listening');
