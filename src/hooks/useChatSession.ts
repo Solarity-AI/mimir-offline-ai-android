@@ -11,6 +11,7 @@ import {
   generateTitle,
   startTitle,
 } from '../services/context/chatTitle';
+import {speechWrittenDown} from '../services/voice/speechWrittenDown';
 import {EXTENDED_UI} from '../config/features';
 import {defaultCompletionParams} from '../utils/completionSettingsVersions';
 import {localChatEngine} from '../services/templates/localChat';
@@ -1195,6 +1196,9 @@ export const useChatSession = (
         }
       }
     }
+    // Before the first work on the model: reading documents, a summary or the
+    // answer. A stop ends the wait, and the steps below see the aborted lease.
+    await speechWrittenDown(lease);
     const pal =
       !localChatOnly && activeSession?.activePalId
         ? palStore.pals.find(p => p.id === activeSession.activePalId)

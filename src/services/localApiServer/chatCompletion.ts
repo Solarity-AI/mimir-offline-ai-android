@@ -1,12 +1,12 @@
-import {toJS, when} from 'mobx';
+import {toJS} from 'mobx';
 
 import {LocalCompletionEngine} from '../../api/completionEngines';
 import {
-  asrStore,
   chatSessionStore,
   defaultCompletionSettings,
   modelStore,
 } from '../../store';
+import {speechWrittenDown} from '../voice/speechWrittenDown';
 import type {GenerationLease} from '../../store/generationLease';
 import type {
   CompletionParams,
@@ -159,18 +159,6 @@ async function completeStreaming(
   } else {
     writeError(channel, failure.status, failure);
   }
-}
-
-/**
- * Waits until whisper has written down the speech it works on.
- * Call it with the lease held: the next segment then waits for this request.
- */
-async function speechWrittenDown({signal}: GenerationLease): Promise<void> {
-  if (signal.aborted || !asrStore.decodingOnCpu) {
-    return;
-  }
-  // Rejects only when the lease is aborted, which the caller checks.
-  await when(() => !asrStore.decodingOnCpu, {signal}).catch(() => {});
 }
 
 /**
