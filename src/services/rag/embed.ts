@@ -1,5 +1,6 @@
 import {initLlama, type ContextParams, type LlamaContext} from 'llama.rn';
 
+import {whisperAsrEngine} from '../asr';
 import {checkNow, residentNow, withAdded} from '../memory';
 import type {MemoryCheck} from '../memory';
 
@@ -131,8 +132,15 @@ const defaultInitContext = (
   params: ContextParams,
 ): Promise<EmbeddingContextLike> => initLlama(params) as Promise<LlamaContext>;
 
+/** Next to the chat model, the voice and the speech recognition model. */
 const defaultCheckMemory = (embedBytes: number): Promise<MemoryCheck> =>
-  checkNow(withAdded(residentNow(), {embedBytes}), 'load');
+  checkNow(
+    withAdded(residentNow(), {
+      stt: whisperAsrEngine.residentTier ?? undefined,
+      embedBytes,
+    }),
+    'load',
+  );
 
 /**
  * Manages a single on-device llama.rn embedding context, gated by the memory
