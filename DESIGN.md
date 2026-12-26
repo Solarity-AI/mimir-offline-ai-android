@@ -67,3 +67,5 @@ Check 360 × 780, 1536 × 960 and 2560 × 1440. Use empty, downloading,
 interrupted, ready, long-name, small-memory and dense history cases. Verify
 both themes, 1-tap examples, keyboard dismissal, load recovery, folder
 migration, confirmation before deletion and a return to chat after loading.
+
+Checked against commit 1a4053be91b32b4a172c7c95009b9c0c9cc3ada1.
