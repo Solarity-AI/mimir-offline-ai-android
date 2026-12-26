@@ -200,6 +200,7 @@ describe('useVoiceMode', () => {
       model.loadedModelBytes = 1e9;
       model.availableMemoryCeiling = 5e9;
       model.largestSuccessfulLoad = 4e9;
+      asrStore.captureState = 'idle';
       asrStore.selectedTier = 'base';
       asrStore.downloadStates.base = 'ready';
       asrStore.downloadStates.small = 'not_installed';
@@ -2297,6 +2298,77 @@ describe('useVoiceMode', () => {
     expect(voiceModeStore.phase).toBe('listening');
     expect(AudioRecord.stop).toHaveBeenCalledTimes(1);
     expect(AudioRecord.start).toHaveBeenCalledTimes(2);
+  });
+
+  describe('while a dictation runs', () => {
+    const setCapture = (state: typeof asrStore.captureState) =>
+      act(() => runInAction(() => (asrStore.captureState = state)));
+
+    it.each(['requesting_perm', 'recording', 'transcribing'] as const)(
+      'does not open while it is %s, and opens once it ended',
+      async state => {
+        const {engine, enter} = renderVoiceMode();
+        setCapture(state);
+
+        await enter();
+        expect(engine.prepare).not.toHaveBeenCalled();
+        expect(voiceModeStore.phase).toBe('closed');
+
+        setCapture('idle');
+        await enter();
+        expect(voiceModeStore.phase).toBe('listening');
+      },
+    );
+
+    it('opens after a dictation that ended with an error', async () => {
+      const {enter} = renderVoiceMode();
+      setCapture('error');
+
+      await enter();
+
+      expect(voiceModeStore.phase).toBe('listening');
+    });
+
+    it('does not open when the dictation started during the memory check', async () => {
+      let resolveMemory!: (v: number) => void;
+      (DeviceInfo.getTotalMemory as jest.Mock).mockImplementationOnce(
+        () => new Promise<number>(resolve => (resolveMemory = resolve)),
+      );
+      const {hook, engine} = renderVoiceMode();
+      let entryPromise!: Promise<void>;
+      act(() => {
+        entryPromise = hook.result.current.requestEntry(actions);
+      });
+      await flush();
+
+      setCapture('recording');
+      await act(async () => {
+        resolveMemory(8e9);
+        await entryPromise;
+      });
+
+      expect(engine.prepare).not.toHaveBeenCalled();
+      expect(voiceModeStore.phase).toBe('closed');
+    });
+
+    it('does not open after setup when the dictation started while the model loaded', async () => {
+      act(() => runInAction(() => (model.isContextLoading = true)));
+      const {hook, engine} = renderVoiceMode();
+      let done!: Promise<void>;
+      act(() => {
+        done = hook.result.current.setupDone();
+      });
+      await flush();
+
+      setCapture('recording');
+      await act(async () => {
+        runInAction(() => (model.isContextLoading = false));
+        await done;
+      });
+
+      expect(engine.prepare).not.toHaveBeenCalled();
+      expect(voiceModeStore.phase).toBe('closed');
+    });
   });
 
   describe('stale async entry guards', () => {
