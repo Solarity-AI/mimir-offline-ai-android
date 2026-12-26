@@ -1,7 +1,10 @@
 import {renderHook, act} from '@testing-library/react-hooks';
+import {runInAction} from 'mobx';
+
 import {useStructuredOutput} from '../useStructuredOutput';
-import {modelStore} from '../../store';
+import {asrStore, modelStore} from '../../store';
 import {GenerationSlot} from '../../store/generationLease';
+import {mockModelStore} from '../../../__mocks__/stores/modelStore';
 
 jest.mock('../../store', () => {
   const {GenerationSlot: Slot} = jest.requireActual(
@@ -17,7 +20,10 @@ jest.mock('../../store', () => {
       return store.slot.isBusy;
     },
   };
-  return {modelStore: store};
+  const {mockASRStore} = jest.requireActual(
+    '../../../__mocks__/stores/asrStore',
+  );
+  return {modelStore: store, asrStore: mockASRStore};
 });
 
 const store = modelStore as any;
@@ -174,7 +180,7 @@ describe('useStructuredOutput', () => {
       granted.completion.mockReturnValueOnce(pending.promise);
       const hook = renderHook(() => useStructuredOutput());
       let output: Promise<unknown>;
-      act(() => {
+      await act(async () => {
         output = hook.result.current.generate('test', {});
       });
       return {hook, granted, pending, output: () => output};
@@ -306,5 +312,77 @@ describe('useStructuredOutput', () => {
 
       expect(output).toEqual({prompt: 'p'});
     });
+  });
+
+  describe('while speech is written down on the processor', () => {
+    const originalContext = mockModelStore.context;
+
+    beforeEach(() => {
+      runInAction(() => {
+        mockModelStore.context = {gpu: false} as any;
+      });
+    });
+
+    afterEach(() => {
+      runInAction(() => {
+        mockModelStore.context = originalContext;
+      });
+    });
+
+    async function generateDuringDecode() {
+      const written = deferred<void>();
+      const decode = asrStore.trackDecode(() => written.promise);
+      store.engine.completion.mockResolvedValue({text: '{"prompt": "p"}'});
+      const hook = renderHook(() => useStructuredOutput());
+      let output!: Promise<unknown>;
+      await act(async () => {
+        output = hook.result.current.generate('test', {});
+      });
+      return {
+        hook,
+        output,
+        finishDecode: async () => {
+          written.resolve();
+          await decode;
+        },
+      };
+    }
+
+    it('starts only when the speech is written down', async () => {
+      const {hook, output, finishDecode} = await generateDuringDecode();
+      expect(asrStore.decodingOnCpu).toBe(true);
+      expect(store.engine.completion).not.toHaveBeenCalled();
+      expect(hook.result.current.isGenerating).toBe(true);
+
+      let result: unknown;
+      await act(async () => {
+        await finishDecode();
+        result = await output;
+      });
+      expect(store.engine.completion).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({prompt: 'p'});
+      expect(modelStore.isGenerationBusy).toBe(false);
+    });
+
+    it.each(['stop', 'cancel'] as const)(
+      '%s() ends the wait and generates nothing',
+      async end => {
+        const {hook, output, finishDecode} = await generateDuringDecode();
+
+        let result: unknown = 'unset';
+        await act(async () => {
+          hook.result.current[end]();
+          result = await output;
+        });
+        expect(asrStore.decodingOnCpu).toBe(true);
+        expect(result).toBeUndefined();
+        expect(hook.result.current.isGenerating).toBe(false);
+        expect(modelStore.isGenerationBusy).toBe(false);
+
+        await act(finishDecode);
+        expect(store.engine.completion).not.toHaveBeenCalled();
+        expect(store.engine.stopCompletion).not.toHaveBeenCalled();
+      },
+    );
   });
 });
