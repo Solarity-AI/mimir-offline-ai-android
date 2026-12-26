@@ -59,9 +59,10 @@ column to 760 dp. From 1200 dp, Welcome may use 1040 dp and Models 1120 dp
 with its 2 category cards side by side, each at its own height. From 1440 dp
 the opened history is 360 dp wide, beside the column and without a dark overlay. Respect
 safe areas, larger type and the keyboard. Let long names wrap in rows. Shorten
-them to 1 line in the chat header and to 2 lines in the history and in cited
-sources. Native drawer motion is sufficient. Keep interaction feedback immediate and support
-reduced motion without custom transitions.
+them to 1 line in the chat header, to 2 lines in the history, in cited sources,
+above the input and above the text of a document, and to 3 lines in the list of
+documents. Native drawer motion is sufficient. Keep interaction feedback immediate
+and support reduced motion without custom transitions.
 
 Check 360 × 780, 1536 × 960 and 2560 × 1440. Use empty, downloading,
 interrupted, ready, long-name, small-memory and dense history cases. Verify
