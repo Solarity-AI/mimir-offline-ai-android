@@ -42,6 +42,7 @@ import {CascadeVoiceEngine} from '../services/voice/cascadeEngine';
 import {
   asrStore,
   chatSessionStore,
+  documentStore,
   modelStore,
   ttsStore,
   uiStore,
@@ -245,6 +246,7 @@ class VoiceModeController {
       chatBytes: modelStore.loadedModelBytes ?? 0,
       sttTier: tier,
       ttsBytes: TTS_ENGINE_RUNTIME_BYTES[voice.engine],
+      embedBytes: documentStore.loadedSearchModelBytes(),
     });
     if (fit.status === 'fits') {
       await this.enter(tier, token);

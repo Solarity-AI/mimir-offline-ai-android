@@ -57,6 +57,10 @@ export const VoiceMemorySheet: React.FC<VoiceMemorySheetProps> = ({
       label: t(strings.memoryVoiceRow, {name: voiceName}),
       color: theme.colors.iconModelTypeAudio,
     },
+    embed: {
+      label: strings.memorySearchRow,
+      color: theme.colors.secondary,
+    },
   };
   const rows = (breakdown?.rows ?? []).map(row => ({
     key: row.kind,

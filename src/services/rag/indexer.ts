@@ -69,7 +69,12 @@ export interface DocumentIndexerDeps {
   vectorIndex: Pick<VectorIndex, 'deleteIndex' | 'search' | 'writeIndex'>;
   embedder: Pick<
     LocalEmbedder,
-    'activeCandidate' | 'embedPassage' | 'embedQuery' | 'load' | 'release'
+    | 'activeCandidate'
+    | 'embedPassage'
+    | 'embedQuery'
+    | 'load'
+    | 'release'
+    | 'residentBytes'
   >;
   /** Every page of a file in order. `notice` tells the user why there is no text. */
   readText(
@@ -155,6 +160,11 @@ export class DocumentIndexer {
   private modelUsers = 0;
 
   constructor(private readonly deps: DocumentIndexerDeps) {}
+
+  /** The memory the search model takes now: 0 while it is not loaded. */
+  get loadedModelBytes(): number {
+    return this.deps.embedder.residentBytes;
+  }
 
   /**
    * Copies a picked file into the app and indexes it. A document that can't be

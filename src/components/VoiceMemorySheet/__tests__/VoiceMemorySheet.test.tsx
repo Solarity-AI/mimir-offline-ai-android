@@ -69,6 +69,25 @@ describe('VoiceMemorySheet', () => {
     expect(onChooseSmallerModel).toHaveBeenCalledTimes(1);
   });
 
+  it('names the document search only while it takes memory', () => {
+    const {getByTestId, unmount} = renderSheet({
+      status: 'tight',
+      sttTier: 'base',
+      breakdown: {
+        ...breakdown,
+        rows: [...breakdown.rows, {kind: 'embed', bytes: 0.25e9}],
+        neededBytes: 3.98e9,
+      },
+    });
+    expect(getByTestId('voice-memory-embed')).toHaveTextContent(
+      /Document search.*MB/,
+    );
+    unmount();
+
+    const without = renderSheet({status: 'tight', sttTier: 'base', breakdown});
+    expect(without.queryByTestId('voice-memory-embed')).toBeNull();
+  });
+
   it("when it won't fit, offers no Continue anyway", () => {
     const {getByText, queryByText, queryByTestId, getByTestId} = renderSheet({
       status: 'wont_fit',

@@ -27,6 +27,7 @@ import * as micPermission from '../../../utils/asrMicPermission';
 import {whisperAsrEngine} from '../../asr';
 import {documentIndexer} from '../../rag';
 import {citationsIn, type AnswerSource} from '../../rag/cite';
+import {EMBEDDING_MODEL_CANDIDATES} from '../../rag/embed';
 import {getSearchModel} from '../../rag/searchModel';
 import {MAX_ADMITTED_REQUESTS, QUEUE_RETRY_AFTER_SECONDS} from '../connection';
 
@@ -392,6 +393,24 @@ describe('a request to the local server during an answer about a document', () =
     });
     expect(modelStore.isGenerationBusy).toBe(false);
   });
+});
+
+it('tells what the search model takes, only while a document is prepared', async () => {
+  expect(documentStore.loadedSearchModelBytes()).toBe(0);
+  let letGo!: () => void;
+  searchModelHeld = new Promise(resolve => (letGo = resolve));
+  const imported = documentIndexer.importDocument(
+    {uri: 'Papers.pdf', name: 'Papers.pdf', mimeType: 'application/pdf'},
+    getSearchModel(),
+  );
+  await waitFor(() =>
+    expect(documentStore.loadedSearchModelBytes()).toBe(
+      EMBEDDING_MODEL_CANDIDATES['multilingual-e5-small'].runtimeBytes,
+    ),
+  );
+  letGo();
+  await imported;
+  expect(documentStore.loadedSearchModelBytes()).toBe(0);
 });
 
 describe('a voice question about a document', () => {
