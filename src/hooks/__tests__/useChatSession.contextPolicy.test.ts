@@ -1,5 +1,6 @@
 import {LlamaContext} from 'llama.rn';
 import {renderHook, act, waitFor} from '@testing-library/react-native';
+import {when} from 'mobx';
 
 import {textMessage} from '../../../jest/fixtures';
 import {sessionFixtures} from '../../../jest/fixtures/chatSessions';
@@ -14,7 +15,13 @@ import {SUMMARY_INSTRUCTION} from '../../services/context/summary';
 import {assistant, user} from '../../utils/chat';
 import {MessageType, ModelOrigin} from '../../utils/types';
 
-import {chatSessionStore, modelStore, palStore, serverStore} from '../../store';
+import {
+  asrStore,
+  chatSessionStore,
+  modelStore,
+  palStore,
+  serverStore,
+} from '../../store';
 
 // Rows of `turns` user/assistant exchanges, newest first as the store keeps
 // them. Each message is about 100 estimated tokens.
@@ -337,3 +344,85 @@ it.each([false, true])(
     }
   },
 );
+
+describe('a summary after an answer, next to speech that waited for that answer', () => {
+  const add = jest.mocked(chatSessionStore.addMessageToCurrentSession);
+  const original = add.getMockImplementation();
+
+  beforeEach(() => {
+    rows = chatRows(12);
+    chatSessionStore.sessions = [
+      {...sessionFixtures[0], id: 'session-1', messages: rows},
+    ] as any;
+    let next = 0;
+    add.mockImplementation(async row => {
+      row.id = `new-${next++}`;
+      rows.unshift(row);
+    });
+  });
+
+  afterEach(() => {
+    add.mockReset();
+    if (original) {
+      add.mockImplementation(original);
+    }
+  });
+
+  /** Answers a question while a dictated segment waits, as dictation does. */
+  async function answerThenDecode(gpu: boolean) {
+    Object.assign(modelStore.context!, {gpu});
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, user, assistant),
+    );
+    const ask = () =>
+      result.current.handleSendPress(textMessage, {localChatOnly: true});
+    let finish!: () => void;
+    const written = new Promise<void>(resolve => (finish = resolve));
+    let decode!: Promise<void>;
+    await act(async () => {
+      const sending = ask();
+      decode = when(() => !asrStore.chatBusyOnCpu).then(() =>
+        asrStore.trackDecode(() => written),
+      );
+      await sending;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    });
+    return {
+      ask,
+      finishDecode: async () => {
+        finish();
+        await decode;
+      },
+    };
+  }
+
+  it('starts only when the speech is written down', async () => {
+    const {finishDecode} = await answerThenDecode(false);
+    expect(asrStore.decodingOnCpu).toBe(true);
+    expect(calls).toHaveLength(1);
+
+    await act(finishDecode);
+    await waitFor(() => expect(summaryCalls()).toHaveLength(1));
+    await waitFor(() => expect(modelStore.isGenerationBusy).toBe(false));
+  });
+
+  it('gives way to a new question while it waits', async () => {
+    const {ask, finishDecode} = await answerThenDecode(false);
+
+    await act(async () => {
+      const sending = ask();
+      await finishDecode();
+      await sending;
+    });
+    await waitFor(() => expect(summaryCalls()).toHaveLength(1));
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toBe(summaryCalls()[0]);
+    await waitFor(() => expect(modelStore.isGenerationBusy).toBe(false));
+  });
+
+  it('does not wait with a model on the GPU', async () => {
+    const {finishDecode} = await answerThenDecode(true);
+    expect(summaryCalls()).toHaveLength(1);
+    await act(finishDecode);
+  });
+});

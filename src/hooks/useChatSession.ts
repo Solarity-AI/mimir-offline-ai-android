@@ -1527,6 +1527,11 @@ export const useChatSession = (
           const counter = tokenCounterFor(localContext);
           const nCtx = localWindow();
           afterAnswer(engine, modelStore.tryAcquireGeneration, async idle => {
+            // Speech that waited for the answer is written down now.
+            await speechWrittenDown(idle);
+            if (idle.signal.aborted) {
+              return;
+            }
             const session = chatSessionStore.sessions.find(
               s => s.id === sessionId,
             );
