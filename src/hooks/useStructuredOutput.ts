@@ -2,6 +2,7 @@ import {useCallback, useContext, useEffect, useRef, useState} from 'react';
 
 import {toJS} from 'mobx';
 
+import {speechWrittenDown} from '../services/voice/speechWrittenDown';
 import {modelStore} from '../store';
 import type {GenerationLease} from '../store/generationLease';
 import {safeParseJSON} from '../utils';
@@ -59,6 +60,11 @@ export const useStructuredOutput = () => {
         leaseRef.current = lease;
         setIsGenerating(true);
         setError(null);
+        // Stop or cancel ends the wait; there is no partial result to keep.
+        await speechWrittenDown(lease);
+        if (lease.signal.aborted) {
+          return undefined;
+        }
         const stopWords = toJS(modelStore.activeModel?.stopWords);
         lease.signal.addEventListener('abort', onAbort, {once: true});
 
