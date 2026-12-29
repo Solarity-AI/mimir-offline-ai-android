@@ -387,7 +387,6 @@ export const SidebarContent: React.FC<DrawerContentComponentProps> = observer(
                 text: l10n.common.delete,
                 style: 'destructive',
                 onPress: async () => {
-                  chatSessionStore.resetActiveSession();
                   await chatSessionStore.deleteSession(sessionId);
                   closeMenu();
                 },
