@@ -11,6 +11,7 @@ import {
 import {observer} from 'mobx-react';
 import {
   NavigationRouteContext,
+  useFocusEffect,
   useNavigation,
   type ParamListBase,
 } from '@react-navigation/native';
@@ -156,13 +157,14 @@ const ModelCard = observer(
     row,
     free,
     firstDownload,
+    chatForCurrentVisit,
   }: {
     row: Row;
     free?: number | null;
     firstDownload: boolean;
+    chatForCurrentVisit: () => () => void;
   }) => {
     const c = useSimpleColors();
-    const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
     const lang = useContext(L10nContext);
     const copy = lang.models.library;
     const {notVerified} = lang.models;
@@ -208,8 +210,9 @@ const ModelCard = observer(
           row.remote ??
           (entry && toRecommendedDownloadPair(entry, free ?? undefined));
         if (!pair) return;
+        const openChat = firstDownload ? chatForCurrentVisit() : undefined;
         await download(pair.hfModel, pair.modelFile);
-        if (firstDownload) nav.navigate(ROUTES.CHAT);
+        openChat?.();
       } finally {
         setStarting(false);
       }
@@ -353,7 +356,8 @@ const ModelCard = observer(
                 filled
                 disabled={locked || tooLarge || waiting}
                 onPress={async () => {
-                  if (await activate(model)) nav.navigate(ROUTES.CHAT);
+                  const openChat = chatForCurrentVisit();
+                  if (await activate(model)) openChat();
                 }}
               />
             )
@@ -591,6 +595,25 @@ export const ModelLibrary = observer(
       descriptions,
     } = useContext(L10nContext).models;
     const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
+
+    // A load may finish after the user leaves Models and comes back.
+    // Track the screen visit, since the card itself can move during a load.
+    const visit = React.useRef(0);
+    useFocusEffect(
+      React.useCallback(
+        () => () => {
+          visit.current += 1;
+        },
+        [],
+      ),
+    );
+    const chatForCurrentVisit = React.useCallback(() => {
+      const started = visit.current;
+      return () => {
+        if (visit.current === started) nav.navigate(ROUTES.CHAT);
+      };
+    }, [nav]);
+
     // The filter lives in the page's address. useRoute throws without a screen.
     const params = useContext(NavigationRouteContext)?.params;
     const [query, setQuery] = useState('');
@@ -765,6 +788,7 @@ export const ModelLibrary = observer(
                               row={row}
                               free={free}
                               firstDownload={!repo && !installed.length}
+                              chatForCurrentVisit={chatForCurrentVisit}
                             />
                           ))}
                       </View>
