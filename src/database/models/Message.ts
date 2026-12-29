@@ -18,6 +18,32 @@ const validStep = (step: unknown) =>
   (step.toolCalls == null ||
     (Array.isArray(step.toolCalls) && step.toolCalls.every(isObject)));
 
+const positiveInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+const nonBlank = (value: unknown) =>
+  typeof value === 'string' && value.trim().length > 0;
+
+function validSource(value: unknown) {
+  if (!isObject(value)) {
+    return false;
+  }
+  const {index, docId, title, page, pageCount, charStart, charEnd} = value;
+  return (
+    positiveInteger(index) &&
+    nonBlank(docId) &&
+    nonBlank(title) &&
+    positiveInteger(page) &&
+    // Early answers did not store the number of pages.
+    (pageCount == null || (positiveInteger(pageCount) && page <= pageCount)) &&
+    ((charStart == null && charEnd == null) ||
+      (Number.isSafeInteger(charStart) &&
+        charStart >= 0 &&
+        positiveInteger(charEnd) &&
+        charEnd > charStart))
+  );
+}
+
 /**
  * Damaged data must not take the rest of the chat with it: the row keeps its
  * own columns and is marked, so the chat can say that a part is gone.
@@ -40,10 +66,21 @@ function readMetadata(json: string): Record<string, any> {
         delete parsed.completionResult;
         parsed.damaged = true;
       }
-      if (
-        sources != null &&
-        !(Array.isArray(sources) && sources.every(isObject))
-      ) {
+      if (Array.isArray(sources)) {
+        // Markers in the saved text keep their numbers when a neighbor is lost.
+        const seen = new Set<number>();
+        const usable = sources.filter(source => {
+          if (!validSource(source) || seen.has(source.index)) {
+            return false;
+          }
+          seen.add(source.index);
+          return true;
+        });
+        if (usable.length !== sources.length) {
+          parsed.sources = usable;
+          parsed.damaged = true;
+        }
+      } else if (sources != null) {
         delete parsed.sources;
         parsed.damaged = true;
       }
