@@ -172,7 +172,7 @@ describe('UIStore', () => {
       });
     });
 
-    it('completeOnboarding with null topic writes an empty snapshot (Skip / else path)', () => {
+    it('skipping the first run keeps the topic snapshot empty', () => {
       uiStore.completeOnboarding({topic: null, modelId: null});
       expect(uiStore.hasCompletedOnboarding).toBe(true);
       expect(uiStore.onboardingTopicsSnapshot).toEqual([]);
@@ -188,6 +188,33 @@ describe('UIStore', () => {
         selectedTopic: null,
         selectedModelId: null,
       });
+    });
+
+    it('keeps the saved topic if a replay ends before a new topic is picked', () => {
+      uiStore.completeOnboarding({topic: 'coding', modelId: 'm'});
+      uiStore.replayOnboarding();
+      uiStore.setOnboardingStep(2);
+      uiStore.completeOnboarding({
+        topic: uiStore.onboardingState.selectedTopic,
+        modelId: null,
+      });
+
+      expect(uiStore.hasCompletedOnboarding).toBe(true);
+      expect(uiStore.onboardingTopicsSnapshot).toEqual(['coding']);
+      expect(uiStore.onboardingState.currentStep).toBe(1);
+    });
+
+    it('replaces the previous topic when skipping only the model download', () => {
+      uiStore.completeOnboarding({topic: 'coding', modelId: 'm'});
+      uiStore.replayOnboarding();
+      uiStore.setOnboardingTopic('smartchat');
+      uiStore.completeOnboarding({
+        topic: uiStore.onboardingState.selectedTopic,
+        modelId: null,
+      });
+
+      expect(uiStore.onboardingTopicsSnapshot).toEqual(['smartchat']);
+      expect(uiStore.onboardingState.selectedTopic).toBeNull();
     });
 
     it('replayOnboarding re-enters the flow but keeps the topic snapshot', () => {

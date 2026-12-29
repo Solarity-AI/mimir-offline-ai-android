@@ -218,9 +218,11 @@ export class UIStore {
   }) {
     runInAction(() => {
       this.hasCompletedOnboarding = true;
-      // Persisted snapshot stays as `TopicKey[]` for multi-tag headroom.
-      // Derive from the new scalar: null → [], else [topic].
-      this.onboardingTopicsSnapshot = topic === null ? [] : [topic];
+      // Skipping before the topic step leaves a first run empty and
+      // preserves the previous choice during a replay.
+      if (topic !== null) {
+        this.onboardingTopicsSnapshot = [topic];
+      }
       this.onboardingState = {...INITIAL_ONBOARDING_STATE};
     });
   }
