@@ -23,6 +23,22 @@ describe('modelSettings', () => {
     });
   });
 
+  describe('thread count (#544)', () => {
+    it('sets no fixed core limit on a thread count saved with a chat', () => {
+      expect(validateCompletionSettings({n_threads: 24})).toEqual({
+        isValid: true,
+        errors: {},
+      });
+    });
+
+    it('has a default for every setting it validates', () => {
+      const withoutDefault = Object.entries(COMPLETION_PARAMS_METADATA)
+        .filter(([, metadata]) => metadata?.defaultValue === undefined)
+        .map(([name]) => name);
+      expect(withoutDefault).toEqual([]);
+    });
+  });
+
   describe('validateNumericField', () => {
     const numericRule = {
       type: 'numeric' as const,
