@@ -75,6 +75,20 @@ describe.each(engines)('stop while the %s voice loads', (id, create) => {
     expect(spoken()).toEqual([]);
   });
 
+  it('skips loading the voice when stopped before loading starts', async () => {
+    const playing = engine.play('old', voice);
+    await engine.stop();
+    await flush();
+    try {
+      expect(engine.loadInto).not.toHaveBeenCalled();
+    } finally {
+      finishLoading();
+      await playing;
+    }
+
+    expect(spoken()).toEqual([]);
+  });
+
   it('speaks only the text played after the stop', async () => {
     const first = engine.play('old', voice);
     await flush();

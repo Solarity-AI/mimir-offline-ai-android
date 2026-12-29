@@ -54,9 +54,9 @@ export function createEngineStreamingHandle(
       // Swallow stop errors — we still want to start the new stream.
     })
     .then(() => {
-      // Short-circuit: if cancel() was called while waiting, skip the
+      // Short-circuit: if cancel() or stop() ran while waiting, skip the
       // acquire entirely — avoids loading a 200+ MB engine for nothing.
-      if (dead) {
+      if (dead || isStopped?.()) {
         return;
       }
       return ttsRuntime.acquire(engine, async () => {
@@ -87,7 +87,7 @@ export function createEngineStreamingHandle(
 
   return {
     appendText(chunk: string) {
-      if (dead || finalized) {
+      if (dead || finalized || isStopped?.()) {
         return;
       }
       if (acquired && stream) {
@@ -102,7 +102,7 @@ export function createEngineStreamingHandle(
       }
       finalized = true;
       await ready;
-      if (dead) {
+      if (dead || isStopped?.()) {
         return;
       }
       await stream?.finalize();
