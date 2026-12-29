@@ -45,7 +45,7 @@ export function parseSplitGGUFFilename(
     prefix,
     shard,
     total,
-    groupKey: `${prefix.toLowerCase()}::${total}`,
+    groupKey: `${prefix}::${total}`,
   };
 }
 
@@ -73,10 +73,35 @@ export function getModelFileTotalSize(file: ModelFile): number | undefined {
 
 /** True when every byte of the file (every split part) has a known size. */
 export function isModelFileSizeComplete(file: ModelFile): boolean {
-  if (file.splitParts && file.splitParts.length > 0) {
-    return file.splitParts.every(part => knownPartSize(part) !== undefined);
+  if (file.isCompleteSplit === false) {
+    return false;
   }
-  return knownPartSize(file) !== undefined;
+  const split = parseSplitGGUFFilename(file.rfilename || '');
+  const parts = file.splitParts;
+  if (!parts?.length) {
+    // A complete listing can provide the total without a per-part breakdown.
+    const hasTotal = file.isCompleteSplit || (!split && !file.splitCount);
+    return hasTotal && knownPartSize(file) !== undefined;
+  }
+  if (file.splitCount !== undefined && parts.length !== file.splitCount) {
+    return false;
+  }
+  if (!parts.every(part => knownPartSize(part) !== undefined)) {
+    return false;
+  }
+  if (!split) {
+    return true;
+  }
+  // Older listings can have parts without an explicit completeness flag.
+  const seen = new Set<number>();
+  for (const part of parts) {
+    const parsed = parseSplitGGUFFilename(part.rfilename);
+    if (parsed?.groupKey !== split.groupKey || seen.has(parsed.shard)) {
+      return false;
+    }
+    seen.add(parsed.shard);
+  }
+  return seen.size === split.total;
 }
 
 /**
@@ -130,7 +155,7 @@ export function groupSplitGGUFFiles(siblings: ModelFile[]): ModelFile[] {
       index: number;
       prefix: string;
       total: number;
-      parts: Array<{shard: number; file: ModelFile}>;
+      parts: Map<number, ModelFile>;
     }
   >();
 
@@ -146,22 +171,29 @@ export function groupSplitGGUFFiles(siblings: ModelFile[]): ModelFile[] {
         index: result.length,
         prefix: parsed.prefix,
         total: parsed.total,
-        parts: [],
+        parts: new Map(),
       };
       groups.set(parsed.groupKey, group);
       // Placeholder replaced once all parts are collected
       result.push(file);
     }
-    group.parts.push({shard: parsed.shard, file});
+    const existing = group.parts.get(parsed.shard);
+    if (
+      !existing ||
+      (knownPartSize(existing) === undefined &&
+        knownPartSize(file) !== undefined)
+    ) {
+      group.parts.set(parsed.shard, file);
+    }
   }
 
   for (const group of groups.values()) {
-    group.parts.sort((a, b) => a.shard - b.shard);
-    const orderedParts = group.parts.map(p => p.file);
+    const orderedParts = Array.from(group.parts.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([, file]) => file);
     const primary = orderedParts[0];
-    const hasPart1 = group.parts[0]?.shard === 1;
-    const uniqueShards = new Set(group.parts.map(p => p.shard));
-    const isCompleteSplit = hasPart1 && uniqueShards.size === group.total;
+    // Parsing already limits each shard number to 1..total.
+    const isCompleteSplit = group.parts.size === group.total;
     const summedSize = getModelFileTotalSize({
       ...primary,
       splitParts: orderedParts,
