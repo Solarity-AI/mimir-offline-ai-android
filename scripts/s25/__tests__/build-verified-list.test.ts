@@ -202,6 +202,36 @@ it('rejects incomplete, stale, reserve or non-aggregate desk results', () => {
   }
 });
 
+it('QA-49: verifies capped counts without publishing private diagnostics', () => {
+  const budget = {
+    maxTokens: 160,
+    length: 18,
+    emptyRefusal: 16,
+    emptyControl: 1,
+    emptyKnowledge: 1,
+  };
+  const proof = (patch: object) => ({
+    id,
+    sha256,
+    desk: {...desk, control: 19, budget: {...budget, ...patch}},
+  });
+  expect(list(result, proof({}))).toEqual(list(result));
+  expect(list(result, proof({}))).toHaveLength(1);
+  for (const patch of [
+    {maxTokens: 161},
+    {length: 181},
+    {length: 17},
+    {emptyRefusal: 17, length: 19},
+    {emptyControl: 2, length: 19},
+    {emptyKnowledge: 29, length: 46},
+    {emptyControl: -1},
+    {emptyKnowledge: 0.5},
+    {answer: 'raw'},
+  ]) {
+    expect(list(result, proof(patch))).toEqual([]);
+  }
+});
+
 it('keeps the checked-in catalog and summary in sync with the evidence', () => {
   for (const [file, contents] of Object.entries(artifacts())) {
     expect(readFileSync(file, 'utf8')).toEqual(contents);
