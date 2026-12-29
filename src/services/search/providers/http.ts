@@ -121,15 +121,12 @@ const rateLimitResetMs = (value: string): number | null => {
 /** The wait before retrying a 429, or null when the server asks for longer. */
 const rateLimitRetryWaitMs = (res: Response): number | null => {
   const retryAfter = res.headers?.get?.('retry-after');
-  const reset =
-    res.headers?.get?.('x-ratelimit-reset') ??
-    res.headers?.get?.('ratelimit-reset');
+  const xReset = res.headers?.get?.('x-ratelimit-reset');
+  const reset = res.headers?.get?.('ratelimit-reset');
   const hint =
-    retryAfter != null
-      ? retryAfterMs(retryAfter)
-      : reset != null
-        ? rateLimitResetMs(reset)
-        : null;
+    (retryAfter != null ? retryAfterMs(retryAfter) : null) ??
+    (xReset != null ? rateLimitResetMs(xReset) : null) ??
+    (reset != null ? rateLimitResetMs(reset) : null);
   if (hint === null || hint < 0) {
     return DEFAULT_RETRY_WAIT_MS;
   }

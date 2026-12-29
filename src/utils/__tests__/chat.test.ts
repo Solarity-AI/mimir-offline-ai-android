@@ -264,6 +264,47 @@ describe('convertToChatMessages', () => {
       },
     ] as ChatMessage[]);
   });
+
+  it('keeps image-only messages with empty text when multimodal is enabled and drops them when disabled', () => {
+    const messages: MessageType.Text[] = [
+      {
+        id: '2',
+        author: assistant,
+        text: 'That looks like a mountain.',
+        type: 'text',
+        createdAt: Date.now(),
+      },
+      {
+        id: '1',
+        author: user,
+        text: '',
+        type: 'text',
+        imageUris: ['file:///path/to/photo.jpg'],
+        createdAt: Date.now(),
+      },
+    ];
+
+    expect(convertToChatMessages(messages, true)).toEqual([
+      {
+        role: 'user',
+        content: [
+          {type: 'text', text: ''},
+          {type: 'image_url', image_url: {url: 'file:///path/to/photo.jpg'}},
+        ],
+      },
+      {
+        role: 'assistant',
+        content: 'That looks like a mountain.',
+      },
+    ] as ChatMessage[]);
+
+    expect(convertToChatMessages(messages, false)).toEqual([
+      {
+        role: 'assistant',
+        content: 'That looks like a mountain.',
+      },
+    ] as ChatMessage[]);
+  });
 });
 
 // ---------- AssistantTurn coverage ----------

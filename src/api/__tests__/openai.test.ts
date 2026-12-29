@@ -1270,6 +1270,28 @@ describe('streamChatCompletion', () => {
     );
   });
 
+  it('formats structured error objects without stringifying to [object Object]', async () => {
+    const resultPromise = streamChatCompletion(
+      {
+        samplers: {},
+        messages: [{role: 'user', content: 'Hi'}],
+        model: 'test-model',
+      },
+      endpointFor(),
+    );
+
+    const xhr = MockXHR.instances[0];
+    xhr.simulateErrorResponse(500, {
+      error: {code: 500, type: 'server_error'},
+    });
+
+    const err = await resultPromise.catch(e => e);
+    expect(err.message).not.toContain('[object Object]');
+    expect(err.message).toBe(
+      'Server error: 500 — {"error":{"code":500,"type":"server_error"}}',
+    );
+  });
+
   it("reads a router's not-loaded refusal as such, from the captured body", async () => {
     const resultPromise = streamChatCompletion(
       {
@@ -1466,6 +1488,93 @@ describe('streamChatCompletion', () => {
     expect(result.content).toBe('Hello');
     expect(result.reasoning_content).toBe('why');
     expect(result.stopped_eos).toBe(true);
+  });
+
+  it('emits onToken for a final frame flushed at onload without a trailing blank line', async () => {
+    const onToken = jest.fn();
+    const resultPromise = streamChatCompletion(
+      {
+        samplers: {},
+        messages: [{role: 'user', content: 'Hi'}],
+        model: 'test-model',
+      },
+      endpointFor(),
+      undefined,
+      onToken,
+    );
+
+    const xhr = MockXHR.instances[0];
+    xhr.simulateHeaders(200);
+    xhr.simulateProgress(
+      'data: {"choices":[{"delta":{"content":"Hel"},"finish_reason":null}]}\n\n',
+    );
+    xhr.simulateProgress(
+      'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}',
+    );
+    xhr.simulateLoad();
+
+    const result = await resultPromise;
+    expect(result.content).toBe('Hello');
+    expect(onToken).toHaveBeenCalledTimes(2);
+    expect(onToken).toHaveBeenLastCalledWith(
+      expect.objectContaining({token: 'lo', content: 'Hello'}),
+    );
+  });
+
+  it('skips flushed onload frames when onToken aborts during final load', async () => {
+    const controller = new AbortController();
+    const onToken = jest.fn(() => {
+      controller.abort();
+    });
+    const resultPromise = streamChatCompletion(
+      {
+        samplers: {},
+        messages: [{role: 'user', content: 'Hi'}],
+        model: 'test-model',
+      },
+      endpointFor(),
+      controller.signal,
+      onToken,
+    );
+
+    const xhr = MockXHR.instances[0];
+    xhr.simulateHeaders(200);
+    xhr.responseText =
+      'data: {"choices":[{"delta":{"content":"a"},"finish_reason":null}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"b"},"finish_reason":"stop"}]}';
+    xhr.simulateLoad();
+
+    const result = await resultPromise;
+    expect(result.interrupted).toBe(true);
+    expect(result.content).toBe('a');
+    expect(onToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores flushed onload frames that trail a [DONE] sentinel', async () => {
+    const onToken = jest.fn();
+    const resultPromise = streamChatCompletion(
+      {
+        samplers: {},
+        messages: [{role: 'user', content: 'Hi'}],
+        model: 'test-model',
+      },
+      endpointFor(),
+      undefined,
+      onToken,
+    );
+
+    const xhr = MockXHR.instances[0];
+    xhr.simulateHeaders(200);
+    xhr.simulateProgress(
+      'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n' +
+        'data: [DONE]\n\n' +
+        'data: {"choices":[{"delta":{"content":"extra"},"finish_reason":null}]}',
+    );
+    xhr.simulateLoad();
+
+    const result = await resultPromise;
+    expect(result.content).toBe('ok');
+    expect(onToken).toHaveBeenCalledTimes(1);
   });
 
   it('reconciles token counts from timings prompt_n/predicted_n', async () => {

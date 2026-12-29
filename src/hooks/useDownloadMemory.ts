@@ -17,6 +17,7 @@ export function useDownloadMemory(providedTotal?: number) {
     let sequence = 0;
     const refresh = async () => {
       const current = ++sequence;
+      setMemory(undefined);
       try {
         const [total, live] = await Promise.all([
           providedTotal == null ? readTotalMemory() : undefined,
