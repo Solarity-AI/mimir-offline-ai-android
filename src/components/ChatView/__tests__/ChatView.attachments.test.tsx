@@ -163,3 +163,82 @@ it.each([
   expect(modelStore.enableAutoRelease).toHaveBeenCalledWith(reason);
   expect(view.queryByLabelText('Image preview 1 of 1')).toBeNull();
 });
+
+it.each(['stay', 'switch', 'return', 'write error', 'delete error'])(
+  'keeps an edited photo in its chat during a delayed edit (%s)',
+  async choice => {
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const {commitEdit, isEditMode} = chatSessionStore;
+    const commit = jest.fn(async () => {
+      await pending;
+      if (choice === 'delete error') throw new Error('Delete failed');
+    });
+    const save = jest.mocked(chatSessionStore.addMessageToSession);
+    try {
+      Object.assign(chatSessionStore, {isEditMode: true, commitEdit: commit});
+      const {view, send, changeChat, finish} = await openPicker('Gallery');
+      await finish(image);
+      const input = () =>
+        view.getByPlaceholderText(
+          l10n.en.components.chatInput.inputPlaceholder,
+        );
+      fireEvent.changeText(input(), 'Edited question');
+      fireEvent.press(
+        view.getByLabelText(l10n.en.components.sendButton.accessibilityLabel),
+      );
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(send).not.toHaveBeenCalled();
+      if (choice !== 'stay' && choice !== 'delete error') changeChat();
+      if (choice === 'return') changeChat('session-1');
+      expect(chatSessionStore.saveDraft).not.toHaveBeenCalledWith(
+        'session-1',
+        'Edited question',
+      );
+      if (choice === 'write error') {
+        save.mockRejectedValueOnce(new Error('Write failed'));
+      }
+      await act(async () => {
+        release();
+        await pending;
+      });
+      const expected = {
+        text: 'Edited question',
+        type: 'text',
+        imageUris: [image.assets[0].uri],
+      };
+      if (choice === 'delete error') {
+        expect(send).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+        expect(input().props.value).toBe(expected.text);
+        expect(view.getByLabelText('Image preview 1 of 1')).toBeTruthy();
+        return;
+      }
+      if (choice === 'stay') {
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send.mock.calls[0][0]).toEqual(expected);
+        expect(save).not.toHaveBeenCalled();
+        return;
+      }
+      expect(send).not.toHaveBeenCalled();
+      expect(input().props.value).toBe(choice === 'return' ? '' : 'next draft');
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(
+        'session-1',
+        expect.objectContaining({...expected, author: user}),
+      );
+      if (choice === 'write error') {
+        expect(chatSessionStore.saveDraft).toHaveBeenCalledWith(
+          'session-1',
+          'Edited question',
+        );
+      } else {
+        expect(chatSessionStore.saveDraft).not.toHaveBeenCalled();
+      }
+    } finally {
+      Object.assign(chatSessionStore, {isEditMode, commitEdit});
+    }
+  },
+);
