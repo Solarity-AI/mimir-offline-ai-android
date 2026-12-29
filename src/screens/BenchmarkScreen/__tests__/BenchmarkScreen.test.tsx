@@ -308,6 +308,136 @@ describe('BenchmarkScreen', () => {
       consoleError.mockRestore();
     });
 
+    it('shows the expected time without calling the benchmark uninterruptible', () => {
+      const view = render(<BenchmarkScreen />);
+      expect(
+        view.queryByText(l10n.en.benchmark.messages.testWarning),
+      ).toBeNull();
+      expect(
+        view.getByText(
+          '2–5 ' +
+            l10n.en.common.minutes +
+            ' · ' +
+            l10n.en.benchmark.messages.keepScreenOpen,
+        ),
+      ).toBeTruthy();
+      expect(view.queryByTestId('cancel-test-button')).toBeNull();
+    });
+
+    it.each(['finishes', 'returns zero', 'rejects', 'stop fails'])(
+      'cancels once and waits for the benchmark when it %s',
+      async outcome => {
+        const stop = jest.mocked(modelStore.context!.stopCompletion);
+        if (outcome === 'stop fails')
+          stop.mockRejectedValueOnce(new Error('busy'));
+        bench.mockReturnValueOnce(
+          new Promise((resolve, reject) => {
+            settle = () =>
+              outcome === 'rejects'
+                ? reject(new Error('cancelled'))
+                : resolve(
+                    outcome === 'returns zero'
+                      ? {speedPp: 0, speedTg: 0}
+                      : measured,
+                  );
+          }),
+        );
+        const view = render(<BenchmarkScreen />);
+        const start = () =>
+          fireEvent.press(view.getByTestId('start-test-button'));
+        await act(async () => {
+          start();
+        });
+        expect(bench).toHaveBeenCalledTimes(1);
+        await act(async () => {
+          fireEvent.press(view.getByTestId('cancel-test-button'));
+        });
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(
+          view.getByText(l10n.en.components.pendingIndicator.stopping),
+        ).toBeTruthy();
+        expect(view.getByTestId('cancel-test-button')).toBeDisabled();
+        fireEvent.press(view.getByTestId('cancel-test-button'));
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(modelStore.tryAcquireGeneration()).toBeNull();
+        expect(benchmarkStore.addResult).not.toHaveBeenCalled();
+        await act(async () => settle());
+        expect(modelStore.isGenerationBusy).toBe(false);
+        expect(view.queryByTestId('cancel-test-button')).toBeNull();
+        expect(view.queryByTestId('benchmark-run-error')).toBeNull();
+        expect(benchmarkStore.addResult).not.toHaveBeenCalled();
+        await act(async () => {
+          start();
+        });
+        expect(benchmarkStore.addResult).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('stops a running benchmark on model release and discards partial speeds', async () => {
+      const context = modelStore.context!;
+      bench.mockReturnValueOnce(
+        new Promise(resolve => {
+          settle = () => resolve(measured);
+        }),
+      );
+      const view = render(<BenchmarkScreen />);
+      await act(async () => {
+        fireEvent.press(view.getByTestId('start-test-button'));
+      });
+      await act(async () => {
+        modelStore.abortActiveGeneration();
+      });
+      expect(context.stopCompletion).toHaveBeenCalledTimes(1);
+      expect(modelStore.isGenerationBusy).toBe(true);
+      await act(async () => {
+        settle();
+      });
+      expect(modelStore.isGenerationBusy).toBe(false);
+      expect(benchmarkStore.addResult).not.toHaveBeenCalled();
+      expect(view.getByTestId('benchmark-run-error')).toBeTruthy();
+    });
+
+    it.each([
+      ['empty benchmark', {}, false],
+      ['no completed runs', {speedPp: 0, speedTg: 0}, false],
+      ['missing prompt speed', {speedTg: 10}, false],
+      ['missing generation speed', {speedPp: 100}, false],
+      ['not a number', {speedPp: Number.NaN, speedTg: 10}, false],
+      ['infinite speed', {speedPp: 100, speedTg: Infinity}, false],
+      ['negative speed', {speedPp: -50, speedTg: 10}, false],
+      ['zero decode speed', {speedPp: 100, speedTg: 0}, false],
+      ['small positive speeds', {speedPp: 0.12, speedTg: 0.01}, true],
+      ['normal speeds', measured, true],
+    ] as const)(
+      'handles %s and permits another benchmark',
+      async (_, response, save) => {
+        bench.mockResolvedValueOnce(response);
+        const view = render(<BenchmarkScreen />);
+        const start = () =>
+          fireEvent.press(view.getByTestId('start-test-button'));
+        await act(async () => {
+          start();
+        });
+        expect(bench).toHaveBeenCalledTimes(1);
+        expect(
+          view.getByTestId('start-test-button').props.accessibilityState
+            .disabled,
+        ).toBe(false);
+        expect(asrStore.chatBusyOnCpu).toBe(false);
+        expect(Boolean(view.queryByTestId('benchmark-run-error'))).toBe(!save);
+        expect(benchmarkStore.addResult).toHaveBeenCalledTimes(save ? 1 : 0);
+        await act(async () => {
+          start();
+        });
+        expect(bench).toHaveBeenCalledTimes(2);
+        expect(view.queryByTestId('benchmark-run-error')).toBeNull();
+        expect(benchmarkStore.addResult).toHaveBeenLastCalledWith(
+          expect.objectContaining({ppAvg: 100, tgAvg: 10}),
+        );
+        expect(benchmarkStore.addResult).toHaveBeenCalledTimes(save ? 2 : 1);
+      },
+    );
+
     it.each(['ends', 'fails'])(
       'makes a server request and dictation wait until the test %s',
       async outcome => {
@@ -379,6 +509,24 @@ describe('BenchmarkScreen', () => {
       });
 
       afterEach(() => finishDecode());
+
+      it('cancels the wait without stopping dictation or starting the benchmark', async () => {
+        const view = render(<BenchmarkScreen />);
+        await act(async () => {
+          fireEvent.press(view.getByTestId('start-test-button'));
+        });
+        expect(bench).not.toHaveBeenCalled();
+        await act(async () => {
+          fireEvent.press(view.getByTestId('cancel-test-button'));
+        });
+        expect(modelStore.isGenerationBusy).toBe(false);
+        expect(asrStore.decodingOnCpu).toBe(true);
+        expect(modelStore.context!.stopCompletion).not.toHaveBeenCalled();
+        expect(view.queryByTestId('benchmark-run-error')).toBeNull();
+        await act(finishDecode);
+        expect(bench).not.toHaveBeenCalled();
+        expect(benchmarkStore.addResult).not.toHaveBeenCalled();
+      });
 
       it('starts only when the speech is written down', async () => {
         const {getByTestId} = render(<BenchmarkScreen />);

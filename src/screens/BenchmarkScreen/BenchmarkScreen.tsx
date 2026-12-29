@@ -12,6 +12,7 @@ import {Menu, Dialog} from '../../components';
 
 import {useTheme} from '../../hooks';
 import {L10nContext} from '../../utils';
+import {stopQuietly} from '../../utils/stopQuietly';
 import {t} from '../../locales';
 
 import {createStyles} from './styles';
@@ -64,7 +65,11 @@ const BENCHMARK_PARAMS_METADATA = {
 };
 
 export const BenchmarkScreen: React.FC = observer(() => {
-  const [isRunning, setIsRunning] = useState(false);
+  const [run, setRun] = useState<{
+    cancel: () => void;
+    stopping: boolean;
+  } | null>(null);
+  const isRunning = run !== null;
   const [runError, setRunError] = useState(false);
   const [selectedConfig, setSelectedConfig] = useState<BenchmarkConfig>(
     DEFAULT_CONFIGS[0],
@@ -118,20 +123,9 @@ export const BenchmarkScreen: React.FC = observer(() => {
     }
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const stopBenchmark = async () => {
-    if (modelStore.context) {
-      try {
-        // TODO: This is not working for bench.
-        await modelStore.context.stopCompletion();
-      } catch (error) {
-        console.error('Error stopping benchmark:', error);
-      }
-    }
-  };
-
   const runBenchmark = async () => {
-    if (!modelStore.context || !modelStore.activeModel) {
+    const {context, activeModel} = modelStore;
+    if (!context || !activeModel) {
       return;
     }
     // The engine runs 1 call at a time: chat questions, server requests and
@@ -142,7 +136,17 @@ export const BenchmarkScreen: React.FC = observer(() => {
       return;
     }
 
-    setIsRunning(true);
+    let cancelled = false;
+    const cancel = () => {
+      if (lease.signal.aborted) return;
+      cancelled = true;
+      lease.abort();
+    };
+    const stop = () => {
+      setRun({cancel, stopping: true});
+      stopQuietly(() => context.stopCompletion());
+    };
+    setRun({cancel, stopping: false});
     setRunError(false);
     let peakMemoryUsage: NonNullable<
       BenchmarkResult['peakMemoryUsage']
@@ -152,7 +156,7 @@ export const BenchmarkScreen: React.FC = observer(() => {
     try {
       await speechWrittenDown(lease);
       if (lease.signal.aborted) {
-        setRunError(true);
+        setRunError(!cancelled);
         return;
       }
       const startTime = Date.now();
@@ -169,15 +173,29 @@ export const BenchmarkScreen: React.FC = observer(() => {
         }
       }, 1000);
 
-      const {speedPp: ppAvg, speedTg: tgAvg} = await modelStore.context.bench(
+      // During dictation only cancel the wait. Once bench starts, request a
+      // native stop but keep the lease until the last sample has returned.
+      lease.signal.addEventListener('abort', stop);
+      const {speedPp: ppAvg, speedTg: tgAvg} = await context.bench(
         selectedConfig.pp,
         selectedConfig.tg,
         selectedConfig.pl,
         selectedConfig.nr,
       );
-      const modelDesc = modelStore.context.model.desc;
-      const modelSize = modelStore.context.model.size;
-      const modelNParams = modelStore.context.model.nParams;
+      // An interrupted run may return partial speeds, or none at all.
+      if (
+        lease.signal.aborted ||
+        !Number.isFinite(ppAvg) ||
+        ppAvg <= 0 ||
+        !Number.isFinite(tgAvg) ||
+        tgAvg <= 0
+      ) {
+        setRunError(!cancelled);
+        return;
+      }
+      const modelDesc = context.model.desc;
+      const modelSize = context.model.size;
+      const modelNParams = context.model.nParams;
 
       const wallTimeMs = Date.now() - startTime;
 
@@ -191,11 +209,11 @@ export const BenchmarkScreen: React.FC = observer(() => {
         tgAvg,
         tgStd: 0,
         timestamp: new Date().toISOString(),
-        modelId: modelStore.activeModel.id,
-        modelName: modelStore.activeModel.name,
-        oid: modelStore.activeModel.hfModelFile?.oid,
-        rfilename: modelStore.activeModel.hfModelFile?.rfilename,
-        filename: modelStore.activeModel.filename,
+        modelId: activeModel.id,
+        modelName: activeModel.name,
+        oid: activeModel.hfModelFile?.oid,
+        rfilename: activeModel.hfModelFile?.rfilename,
+        filename: activeModel.filename,
         peakMemoryUsage: peakMemoryUsage || undefined,
         wallTimeMs,
         uuid: uuidv4(),
@@ -204,14 +222,16 @@ export const BenchmarkScreen: React.FC = observer(() => {
 
       benchmarkStore.addResult(result);
     } catch (error) {
+      if (cancelled) return;
       setRunError(true);
       if (error instanceof Error) {
         console.error('Benchmark error:', error);
       }
     } finally {
+      lease.signal.removeEventListener('abort', stop);
       clearInterval(memoryCheckInterval);
       lease.end();
-      setIsRunning(false);
+      setRun(null);
     }
   };
 
@@ -396,7 +416,7 @@ export const BenchmarkScreen: React.FC = observer(() => {
   const renderWarningMessage = () => (
     <View style={styles.warningContainer}>
       <Text variant="bodySmall" style={styles.warningText}>
-        {l10n.benchmark.messages.testWarning}
+        2–5 {l10n.common.minutes} · {l10n.benchmark.messages.keepScreenOpen}
       </Text>
     </View>
   );
@@ -459,7 +479,7 @@ export const BenchmarkScreen: React.FC = observer(() => {
                       </Text>
                     )}
 
-                    {isRunning && (
+                    {run && (
                       <View style={styles.loadingContainer}>
                         <ActivityIndicator
                           testID="loading-indicator-benchmark"
@@ -468,6 +488,15 @@ export const BenchmarkScreen: React.FC = observer(() => {
                         <Text style={styles.warningText}>
                           {l10n.benchmark.messages.keepScreenOpen}
                         </Text>
+                        <Button
+                          testID="cancel-test-button"
+                          mode="outlined"
+                          disabled={run.stopping}
+                          onPress={run.cancel}>
+                          {run.stopping
+                            ? l10n.components.pendingIndicator.stopping
+                            : l10n.benchmark.buttons.cancel}
+                        </Button>
                       </View>
                     )}
 
