@@ -20,6 +20,7 @@ type ModelNotLoadedScreenNavigationProp =
 export const ModelNotLoadedMessage: React.FC = () => {
   const l10n = React.useContext(L10nContext);
   const navigation = useNavigation<ModelNotLoadedScreenNavigationProp>();
+  const [dismissed, setDismissed] = useState(false);
   const [lastUsedModel, setLastUsedModel] = useState<Model | undefined>(
     undefined,
   );
@@ -48,15 +49,18 @@ export const ModelNotLoadedMessage: React.FC = () => {
     navigation.navigate('Models');
   };
 
-  const onDismiss = () => {
-    // TODO: Handle dismiss logic
-  };
+  if (dismissed) {
+    return null;
+  }
+  const onDismiss = () => setDismissed(true);
 
   return (
     <View style={styles.container}>
       <Snackbar
-        visible={true}
+        visible
         onDismiss={onDismiss}
+        onIconPress={onDismiss}
+        iconAccessibilityLabel={l10n.common.dismiss}
         action={{
           label: lastUsedModel ? l10n.chat.load : l10n.chat.goToModels,
           onPress: lastUsedModel ? loadModelDirectly : navigateToModelsPage,
