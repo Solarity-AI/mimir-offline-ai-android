@@ -409,6 +409,18 @@ export function classifyGGUFModel(item: GGUFClassifiable): GGUFClassification {
 
   // 1. Metadata first (strongest signal).
   const metaVerdict = classifyGGUFMetadata(item.ggufMetadata, filename);
+  // A device rule can pair an ordinary language model as a draft. Its
+  // architecture describes the file, while the pairing defines its role.
+  const fileRole = metaVerdict?.role ?? item.ggufRole;
+  if (item.modelType === 'draft' && (!fileRole || fileRole === 'chat')) {
+    return {
+      role: 'draft',
+      source: 'metadata',
+      reason: 'Paired draft model',
+      isStandaloneChat: false,
+    };
+  }
+
   if (metaVerdict) {
     return metaVerdict;
   }
