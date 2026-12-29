@@ -45,28 +45,38 @@ export const SimpleHistory = observer(
     const [query, setQuery] = useState('');
     const updatedAt = DeviceInfo.getLastUpdateTimeSync();
     const [renaming, setRenaming] = useState<SessionMetaData | null>(null);
-    const opening = useRef(false);
+    const opening = useRef<{id: string} | null>(null);
     const normalized = foldText(query.trim());
     const sessions = chatSessionStore.sessions
       .filter(session => foldText(titleOf(session)).includes(normalized))
       .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 
     const navigate = (route: string) => {
+      opening.current = null;
       Keyboard.dismiss();
       // merge keeps the page's own parameters, such as the Models kind filter.
       navigation.navigate(route, undefined, {merge: true});
       navigation.closeDrawer();
     };
     const open = async (session: SessionMetaData) => {
-      if (opening.current) {
+      if (opening.current?.id === session.id) {
         return;
       }
-      opening.current = true;
+      // A user can choose A, then B, then A again before the first read ends.
+      const request = {id: session.id};
+      opening.current = request;
       try {
-        await chatSessionStore.setActiveSession(session.id);
-        navigate(ROUTES.CHAT);
+        await chatSessionStore.setActiveSession(request.id);
+        if (
+          opening.current === request &&
+          chatSessionStore.sessions.some(item => item.id === request.id)
+        ) {
+          navigate(ROUTES.CHAT);
+        }
       } finally {
-        opening.current = false;
+        if (opening.current === request) {
+          opening.current = null;
+        }
       }
     };
 
