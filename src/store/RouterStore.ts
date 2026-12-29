@@ -421,6 +421,11 @@ export class RouterStore {
     signal?: AbortSignal,
     reread = false,
   ): Promise<Joined> {
+    // A stopped caller must not start discovery or claim a new load.
+    if (signal?.aborted) {
+      return {outcome: 'stopped'};
+    }
+    const url = serverStore.servers.find(s => s.id === serverId)?.url;
     this.activate();
     let listRead = false;
     for (;;) {
@@ -448,6 +453,11 @@ export class RouterStore {
           : (await step.unload).outcome;
       if (waited === 'stopped' || signal?.aborted) {
         return {outcome: 'stopped'};
+      }
+      // The same server ID can be pointed at a different URL while we
+      // wait. Its rows cannot answer the original request.
+      if (serverStore.servers.find(s => s.id === serverId)?.url !== url) {
+        return {outcome: 'not-router'};
       }
     }
   }
