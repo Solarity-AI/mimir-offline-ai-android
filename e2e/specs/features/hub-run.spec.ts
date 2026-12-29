@@ -1,8 +1,7 @@
 /**
  * Hub Run Deep Link E2E
  *
- * Drives the `pocketpal://hub/run` deep link end-to-end: fire the link (as the
- * Hugging Face "Use this model" button would), land on the full repo file list,
+ * Drives the `mimir://hub/run` deep link end-to-end: fire the link, land on the full repo file list,
  * download a small model, load it, and send a first chat message.
  *
  * Also asserts the negative path: a link missing repo_id is rejected and opens
@@ -36,8 +35,12 @@ const IOS_BUNDLE_ID = 'ai.pocketpal';
 // fixture stores search/select text; the deep link needs the repo id directly.
 const REPO_ID = 'bartowski/SmolLM2-135M-Instruct-GGUF';
 
+// Android registers Mimir's own scheme; the iOS project keeps upstream's.
+const hubRunUrl = (query: string): string =>
+  `${driver.isAndroid ? 'mimir' : 'pocketpal'}://hub/run?${query}`;
+
 /**
- * Fire a pocketpal:// deep link via Appium's mobile: deepLink, targeting the
+ * Fire a hub/run deep link via Appium's mobile: deepLink, targeting the
  * e2e build on Android and the prod bundle on iOS.
  */
 async function fireDeepLink(url: string): Promise<void> {
@@ -92,7 +95,7 @@ describe('Hub Run Deep Link', () => {
   });
 
   it('rejects a deep link missing repo_id and opens no sheet', async () => {
-    await fireDeepLink('pocketpal://hub/run?filename=x.gguf');
+    await fireDeepLink(hubRunUrl('filename=x.gguf'));
 
     // The landing sheet must not appear for an invalid link.
     const ready = browser.$(byTestId('hub-run-ready'));
@@ -114,7 +117,7 @@ describe('Hub Run Deep Link', () => {
 
   it(`downloads ${model.id} via hub/run deep link, loads, and chats`, async () => {
     // Fire the link with NO filename - the sheet must list the full repo.
-    await fireDeepLink(`pocketpal://hub/run?repo_id=${REPO_ID}&source=hf`);
+    await fireDeepLink(hubRunUrl(`repo_id=${REPO_ID}&source=hf`));
 
     // Wait for the repo to resolve and the DetailsView list to render.
     const ready = browser.$(byTestId('hub-run-ready'));

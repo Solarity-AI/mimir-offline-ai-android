@@ -45,7 +45,7 @@ jest.mock('../../services/DeepLinkService', () => ({
 }));
 
 const VALID_URL =
-  'pocketpal://hub/run?repo_id=author/model&filename=model.Q4_K_M.gguf&source=hf';
+  'mimir://hub/run?repo_id=author/model&filename=model.Q4_K_M.gguf&source=hf';
 
 describe('useDeepLinking — hub/run dispatch', () => {
   let getInitialURLSpy: jest.SpyInstance;
@@ -77,7 +77,11 @@ describe('useDeepLinking — hub/run dispatch', () => {
     await Promise.resolve();
 
     expect(registeredHandler).toBeDefined();
-    await registeredHandler!({host: 'hub', url: VALID_URL});
+    // The iOS project keeps upstream's scheme.
+    await registeredHandler!({
+      host: 'hub',
+      url: VALID_URL.replace('mimir:', 'pocketpal:'),
+    });
 
     expect(deepLinkStore.setPendingHubRun).toHaveBeenCalledWith({
       repoId: 'author/model',
