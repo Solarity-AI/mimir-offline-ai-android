@@ -405,6 +405,28 @@ describe('429 retry', () => {
     },
   );
 
+  it('falls back to reset headers when Retry-After or X-RateLimit-Reset is unparseable', async () => {
+    const mockOverCap = fetchReturning(
+      response(429, {'retry-after': 'soon', 'x-ratelimit-reset': '60'}),
+      response(200),
+    );
+    const overCap = outcome(searchRequest());
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(await overCap).toBe('request failed (429)');
+    expect(mockOverCap).toHaveBeenCalledTimes(1);
+
+    const mockResetFallback = fetchReturning(
+      response(429, {'x-ratelimit-reset': '', 'ratelimit-reset': '2'}),
+      response(200),
+    );
+    const result = outcome(searchRequest());
+    await jest.advanceTimersByTimeAsync(1999);
+    expect(mockResetFallback).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(mockResetFallback).toHaveBeenCalledTimes(2);
+    expect(await result).toBe('resolved');
+  });
+
   it.each([500, 503])('does not retry a %i', async status => {
     const mock = fetchReturning(response(status), response(200));
 

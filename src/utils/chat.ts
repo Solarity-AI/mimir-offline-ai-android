@@ -211,8 +211,15 @@ export function convertToChatMessages(
         return ((message as MessageType.AssistantTurn).steps ?? []).length > 0;
       }
       if (message.type === 'text') {
-        const text = (message as MessageType.Text).text;
-        return text !== undefined && text !== null && text.trim() !== '';
+        const textMessage = message as MessageType.Text;
+        const text = textMessage.text;
+        const hasText =
+          text !== undefined && text !== null && text.trim() !== '';
+        const hasImages =
+          isMultimodalEnabled &&
+          Array.isArray(textMessage.imageUris) &&
+          textMessage.imageUris.length > 0;
+        return hasText || hasImages;
       }
       return false;
     })

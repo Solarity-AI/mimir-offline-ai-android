@@ -170,3 +170,64 @@ it('keeps the title request in Turkish for an unambiguous Turkish exchange', asy
   expect(params.messages[1].content).toContain(question);
   expect(params.messages[1].content).not.toContain('Title:');
 });
+
+it('never splits UTF-16 surrogate pairs when capping or shrinking prompt and answer', async () => {
+  const hasLoneSurrogate = (text: string) => {
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = text.charCodeAt(i + 1);
+        if (!(next >= 0xdc00 && next <= 0xdfff)) {
+          return true;
+        }
+        i++;
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const {session, engine, lease, save} = setup();
+  const longPrompt = `${'a'.repeat(599)}🍎tail`;
+  const longAnswer = `${'b'.repeat(799)}🌊tail`;
+  session.title = provisionalTitle(longPrompt);
+  startTitle(session, 'selected', longPrompt);
+  finishFirstExchange(session, longAnswer);
+
+  // First test the 600/800 char caps with a large context window.
+  await generateTitle(
+    session,
+    'selected',
+    lease,
+    createTokenCounter(),
+    4096,
+    [],
+    save,
+  );
+  const cappedContent = (engine.completion.mock.calls[0] as any[])[0]
+    .messages[1].content as string;
+  expect(hasLoneSurrogate(cappedContent)).toBe(false);
+
+  // Now test halving under a tight context budget when length/2 lands inside a surrogate pair.
+  const session2 = {
+    title: provisionalTitle('🍎'.repeat(15)),
+  } as SessionMetaData;
+  const lease2 = new GenerationSlot().tryAcquire(() => engine as any)!;
+  startTitle(session2, 'selected', '🍎'.repeat(15)); // length 30 -> floor(30/2) = 15 (mid-emoji)
+  finishFirstExchange(session2, '🌊'.repeat(15));
+  await generateTitle(
+    session2,
+    'selected',
+    lease2,
+    createTokenCounter(),
+    275,
+    [],
+    save,
+  );
+  const halvedContent = (engine.completion.mock.calls[1] as any[])[0]
+    .messages[1].content as string;
+  expect(halvedContent).toContain('🍎'.repeat(7));
+  expect(halvedContent).not.toContain('🍎'.repeat(15));
+  expect(hasLoneSurrogate(halvedContent)).toBe(false);
+});
