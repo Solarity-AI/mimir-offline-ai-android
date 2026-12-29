@@ -36,15 +36,17 @@ Each claim of the [README](https://github.com/Solarity-AI/mimir-offline-ai-andro
 
 ## Not proven yet
 
-| Claim | What is missing | State |
-| --- | --- | --- |
-| A full chat in airplane mode | A recorded chat on a phone without a connection ([issue 38](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/38)) | not proven |
-| It runs well on the Galaxy S25 | A run of the [device checks](device-gates.md); none is published yet | not proven |
-| The suggested models work in Mimir | [Model verification results](verified-models.md) list 0 files that passed on a phone | not proven |
-| It never crashes | No test can show this. The tests show that a setting that crashed is skipped at the next start | not proven |
-| The app sends nothing else over the network | A recording of all its traffic; it contacts Hugging Face when you search or download a model | not proven |
-| An update keeps your chats and models | A recorded update from 1 release to the next | not proven |
-| Models stay in the folder after an uninstall | A recorded uninstall | not proven |
-| The model sizes suggested for each amount of memory fit | They are estimates; no measured list exists | not proven |
-| It works on every arm64 phone with Android 7 or newer | No list of tested phones is published | not proven |
-| Local API server and document chat | Planned; the released app does not have them | not proven |
+The issues describe related work. Closing an issue does not establish a claim without the evidence listed here.
+
+| Claim | What is missing | Related issues | State |
+| --- | --- | --- | --- |
+| A full chat in airplane mode | A recorded chat on a phone without a connection | [issue 38](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/38) | not proven |
+| It runs well on the Galaxy S25 | Published results from the [device checks](device-gates.md) | [issue 22](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/22) | not proven |
+| The suggested models work in Mimir | [Model verification results](verified-models.md) list 0 files with complete results on a phone | [issue 317](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/317) | not proven |
+| It never crashes | No test can prove this. The app skips a setting that crashed on the last load. A device run can count crashes over a fixed number of loads. | [issue 10](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/10) (closed), [issue 22](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/22) | not proven |
+| The app sends nothing else over the network | A recording of all traffic. The airplane mode check does not cover searches or downloads from Hugging Face. | [issue 38](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/38) | not proven |
+| An update keeps your chats and models | A recorded update from one release to the next | [issue 526](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/526) | not proven |
+| Models stay in the folder after an uninstall | A recorded uninstall showing that the files remain in the visible folder | [issue 51](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/51) (closed) | not proven |
+| The model sizes suggested for each amount of memory fit | Measured results for each memory class. The current sizes are estimates. | [issue 121](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/121) | not proven |
+| It works on every arm64 phone with Android 7 or newer | A published list of tested phones. The proposed checks cover selected devices, not every arm64 phone. | [issue 255](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/255) | not proven |
+| Local API server and document chat | The current release lacks both features. The offline check needs a recorded run with both enabled. | [issue 38](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/38) | not proven |
