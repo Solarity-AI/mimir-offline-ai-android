@@ -1,5 +1,6 @@
 import type {DownloadMemory} from '../../hooks/useDownloadMemory';
 import {modelStore} from '../../store';
+import {matchesCatalogModel} from '../../utils/catalogMatch';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {isUncensoredCandidate} from '../../utils/modelDescriptions';
 import {
@@ -36,20 +37,22 @@ export const defaultRecommended: RecommendedDownloadItem =
   ) ?? recommendedModels[0];
 
 export const matchesRecommended = (
-  model: Pick<Model, 'id' | 'filename'>,
+  model: Model,
   item: RecommendedDownloadItem,
-) => model.filename === item.modelFile.rfilename || model.id === item.entry.id;
+) => matchesCatalogModel(model, item.entry);
 
-export const findRecommended = (model: Pick<Model, 'id' | 'filename'>) =>
+export const findRecommended = (model: Model) =>
   recommendedModels.find(item => matchesRecommended(model, item));
 
-export const isRecommended = (model: Pick<Model, 'id' | 'filename'>) =>
-  Boolean(findRecommended(model));
+export const isRecommended = (model: Model) => Boolean(findRecommended(model));
 
 export function isUncensoredModel(model: Model) {
   const digest = model.hash || model.hfModelFile?.lfs?.oid;
   if (
     isRecommended(model) ||
+    // A saved ID can still identify the chat category without proving
+    // that the suggested file is installed.
+    (!digest && recommendedModels.some(({entry}) => entry.id === model.id)) ||
     (digest && isUncensoredCandidate(digest)) ||
     VERIFIED_MODELS.some(
       entry => entry.id === model.id || entry.sha256 === digest,
