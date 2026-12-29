@@ -24,6 +24,63 @@ const hfHeaders = (
 };
 
 /**
+ * Extracts the `rel="next"` target URL from an RFC 8288 `Link` header.
+ * Preserves a bare `<url>` without any `rel` parameter for legacy responses.
+ */
+const parseNextLink = (
+  headers: Record<string, unknown> | undefined,
+): string | null => {
+  const raw = headers?.link ?? headers?.Link;
+  const linkHeader = Array.isArray(raw)
+    ? raw.filter((v): v is string => typeof v === 'string').join(', ')
+    : typeof raw === 'string'
+      ? raw
+      : '';
+  if (!linkHeader) {
+    return null;
+  }
+
+  const entryPattern =
+    /<([^>]*)>((?:\s*;\s*[^,;=]+(?:\s*=\s*(?:"[^"]*"|[^,;]*))?)*)/g;
+  const paramPattern =
+    /;\s*([^,;=]+?)(?:\s*=\s*(?:"([^"]*)"|([^,;]*)))?(?=\s*(?:;|$))/g;
+  let firstBareUrl: string | null = null;
+  let sawAnyRel = false;
+  let match: RegExpExecArray | null;
+
+  while ((match = entryPattern.exec(linkHeader)) !== null) {
+    const url = match[1].trim();
+    const params = match[2];
+    if (!url) {
+      continue;
+    }
+
+    let entryHasRel = false;
+    let paramMatch: RegExpExecArray | null;
+    paramPattern.lastIndex = 0;
+    while ((paramMatch = paramPattern.exec(params)) !== null) {
+      if (paramMatch[1].trim().toLowerCase() !== 'rel') {
+        continue;
+      }
+      entryHasRel = true;
+      sawAnyRel = true;
+      const relValue = (paramMatch[2] ?? paramMatch[3] ?? '')
+        .trim()
+        .toLowerCase();
+      if (relValue.split(/\s+/).includes('next')) {
+        return url;
+      }
+    }
+
+    if (!entryHasRel && firstBareUrl === null) {
+      firstBareUrl = url;
+    }
+  }
+
+  return sawAnyRel ? null : firstBareUrl;
+};
+
+/**
  * Get information from all models in the Hub.
  * The response is paginated, use the Link header to get the next pages.
  *
@@ -81,15 +138,9 @@ export async function fetchModels({
       headers,
     });
 
-    const linkHeader = response.headers.link;
-    let nextLink = null;
-
-    if (linkHeader) {
-      const match = linkHeader.match(/<([^>]*)>/);
-      if (match) {
-        nextLink = match[1];
-      }
-    }
+    const nextLink = parseNextLink(
+      response.headers as Record<string, unknown> | undefined,
+    );
 
     return {
       models: response.data as HuggingFaceModel[],

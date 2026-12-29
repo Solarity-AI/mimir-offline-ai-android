@@ -89,6 +89,7 @@ export function localChatEngine(
             data.reasoning_content ??
             (!tags && !data.content ? reasoning : undefined),
           partial: true,
+          flush: final,
         });
         // llama.rn snapshots can omit either field during a partial parse.
         const addedAnswer = !!next.content && next.content !== content;
