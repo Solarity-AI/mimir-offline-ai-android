@@ -105,21 +105,24 @@ export function diagnoseModelLoadError(
   }
 
   // 2. Too big for this phone's memory.
+  const size = input.model?.size;
+  const memory = input.deviceMemoryBytes;
+  const reachesLimit =
+    typeof size === 'number' &&
+    Number.isFinite(size) &&
+    typeof memory === 'number' &&
+    Number.isFinite(memory) &&
+    memory > 0 &&
+    size >= memory;
   if (
     input.memoryRejectedReason ||
     OOM_PATTERN.test(rawError) ||
-    (typeof input.model?.size === 'number' &&
-      input.model.size > 0 &&
-      typeof input.deviceMemoryBytes === 'number' &&
-      input.deviceMemoryBytes > 0 &&
-      input.model.size >= input.deviceMemoryBytes)
+    reachesLimit
   ) {
     const provenCause =
       input.memoryRejectedReason ||
-      (typeof input.model?.size === 'number' &&
-      typeof input.deviceMemoryBytes === 'number' &&
-      input.model.size >= input.deviceMemoryBytes
-        ? `Model size (${formatBytes(input.model.size, 2)}) exceeds phone memory (${formatBytes(input.deviceMemoryBytes, 2)}).`
+      (reachesLimit
+        ? `Model size (${formatBytes(size, 2)}) ${size === memory ? 'equals' : 'exceeds'} phone memory (${formatBytes(memory, 2)}).`
         : 'The engine ran out of memory while loading this model.');
 
     return {

@@ -155,6 +155,13 @@ export function buildModelLoadReport(
   };
 }
 
+// Escape only the table cells. Keep the original engine output in the details.
+const tableCell = (value: string): string =>
+  value
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/\r\n?|\n/g, ' ');
+
 /**
  * Formats the 6-answer problem report as plain copyable Markdown text.
  */
@@ -164,12 +171,12 @@ export function formatModelLoadReportText(report: ModelLoadReport): string {
     '',
     '| Question | Answer |',
     '|---|---|',
-    `| What | ${report.what} |`,
-    `| How | ${report.how} |`,
-    `| Why | ${report.why} |`,
-    `| Where | ${report.where} |`,
-    `| When | ${report.when} |`,
-    `| Who | ${report.who} |`,
+    `| What | ${tableCell(report.what)} |`,
+    `| How | ${tableCell(report.how)} |`,
+    `| Why | ${tableCell(report.why)} |`,
+    `| Where | ${tableCell(report.where)} |`,
+    `| When | ${tableCell(report.when)} |`,
+    `| Who | ${tableCell(report.who)} |`,
     '',
     `Summary: ${report.plainMessage}`,
     `Engine error: ${report.rawEngineError}`,
