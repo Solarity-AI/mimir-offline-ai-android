@@ -254,4 +254,44 @@ describe('openEventStream', () => {
     jest.advanceTimersByTime(1000);
     expect(handlers.onConnectTimeout).toHaveBeenCalledTimes(1);
   });
+
+  it('does not invoke onLoad if the caller closes the stream during final onload events', () => {
+    const {handlers, events} = recordingHandlers();
+    let stream!: ReturnType<typeof openEventStream>;
+    handlers.onEvents = jest.fn(batch => {
+      for (const event of batch) {
+        events.push(event);
+        if (event === 'done') {
+          stream.close();
+        }
+      }
+    });
+    stream = openEventStream('http://h/sse', options, handlers);
+    const xhr = MockXHR.instances[0];
+
+    xhr.headers(200);
+    xhr.responseText = 'data: {"n":1}\n\ndata: [DONE]\n\ndata: {"n":2}';
+    xhr.load();
+
+    expect(events).toEqual([{n: 1}, 'done']);
+    expect(handlers.onLoad).not.toHaveBeenCalled();
+    expect(handlers.onAbort).not.toHaveBeenCalled();
+  });
+
+  it('reports non-2xx status as onHttpError if onload fires without readystatechange DONE', () => {
+    const {handlers} = recordingHandlers();
+    openEventStream('http://h/sse', options, handlers);
+    const xhr = MockXHR.instances[0];
+
+    xhr.headers(503);
+    xhr.progress('{"error":"overloaded"}');
+    xhr.load();
+
+    expect(handlers.onHttpError).toHaveBeenCalledWith(
+      503,
+      '{"error":"overloaded"}',
+    );
+    expect(handlers.onLoad).not.toHaveBeenCalled();
+    expect(handlers.onEvents).not.toHaveBeenCalled();
+  });
 });

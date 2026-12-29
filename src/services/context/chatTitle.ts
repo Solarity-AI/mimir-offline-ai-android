@@ -57,6 +57,24 @@ type Pending = {
 // persisted title, even one identical to the opening message, is never eligible.
 const pending = new WeakMap<SessionMetaData, Pending>();
 
+/** Slices at most `limit` UTF-16 code units without splitting a surrogate pair. */
+function safeSlice(text: string, limit: number): string {
+  if (limit <= 0) {
+    return '';
+  }
+  if (text.length <= limit) {
+    return text;
+  }
+  const end =
+    text.charCodeAt(limit - 1) >= 0xd800 &&
+    text.charCodeAt(limit - 1) <= 0xdbff &&
+    text.charCodeAt(limit) >= 0xdc00 &&
+    text.charCodeAt(limit) <= 0xdfff
+      ? limit - 1
+      : limit;
+  return text.slice(0, end);
+}
+
 export function startTitle(
   session: SessionMetaData,
   modelId: string,
@@ -65,7 +83,7 @@ export function startTitle(
   if (session.title === provisionalTitle(prompt)) {
     pending.set(session, {
       modelId,
-      prompt: prompt.slice(0, 600),
+      prompt: safeSlice(prompt, 600),
       fallback: session.title,
     });
   }
@@ -78,7 +96,7 @@ export function cancelTitle(session: SessionMetaData) {
 export function finishFirstExchange(session: SessionMetaData, answer: string) {
   const request = pending.get(session);
   if (request && request.answer === undefined) {
-    request.answer = removeThinkingParts(answer).trim().slice(0, 800);
+    request.answer = safeSlice(removeThinkingParts(answer).trim(), 800);
   }
 }
 
@@ -168,7 +186,7 @@ export async function generateTitle(
       }
       return;
     }
-    question = question.slice(0, Math.floor(question.length / 2));
-    answer = answer.slice(0, Math.floor(answer.length / 2));
+    question = safeSlice(question, Math.floor(question.length / 2));
+    answer = safeSlice(answer, Math.floor(answer.length / 2));
   }
 }

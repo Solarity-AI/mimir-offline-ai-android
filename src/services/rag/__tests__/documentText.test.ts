@@ -157,6 +157,14 @@ describe('text of a document (#28)', () => {
       ['cut short', '{"version":2,"pages":[{"page":1,"te'],
       // From before scans with a stamp were read.
       ['from version 1', '{"version":1,"pages":[{"page":1,"text":"Signed"}]}'],
+      ['not an array', '{"version":2,"pages":"corrupt"}'],
+      ['a null page entry', '{"version":2,"pages":[null]}'],
+      ['missing page text', '{"version":2,"pages":[{"page":1}]}'],
+      ['non-string page text', '{"version":2,"pages":[{"page":1,"text":42}]}'],
+      [
+        'an invalid page number',
+        '{"version":2,"pages":[{"page":0,"text":""}]}',
+      ],
     ])('are read again when the saved ones are %s', async (_, text) => {
       saved[`${scan}.pages`] = text;
       await expect(newApp()).resolves.toEqual({pages});

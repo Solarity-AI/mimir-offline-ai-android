@@ -244,4 +244,84 @@ describe('McpTalentEngine.execute', () => {
     });
     expect(server.methods()).toContain('notifications/cancelled');
   });
+
+  it('does not start a handshake when the signal is already aborted', async () => {
+    const server = createFakeMcpServer({tools: [weather]});
+    globalThis.fetch = server.fetchMock as unknown as typeof fetch;
+    const client = new McpClient({url: URL_ON_DEVICE});
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(client.listTools(controller.signal)).rejects.toThrow(
+      'cancelled',
+    );
+    await expect(
+      client.callTool('get.weather', {city: 'Izmir'}, controller.signal),
+    ).rejects.toThrow('cancelled');
+    expect(server.requests).toEqual([]);
+  });
+
+  it('parses event-stream responses regardless of Content-Type casing', async () => {
+    const server = createFakeMcpServer({tools: [weather], stream: true});
+    globalThis.fetch = jest.fn(async (input: any, init: any) => {
+      const response = await server.fetchMock(input, init);
+      const originalGet = response.headers.get.bind(response.headers);
+      return {
+        ...response,
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === 'content-type'
+              ? 'Text/Event-Stream; charset=utf-8'
+              : originalGet(name),
+        },
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const client = new McpClient({url: URL_ON_DEVICE});
+    const result = await client.callTool('get.weather', {city: 'Izmir'});
+    expect(result).toEqual({text: 'Sunny in Izmir', isError: false});
+  });
+
+  it('does not start a second handshake on 404 retry after abort', async () => {
+    const server = createFakeMcpServer({tools: [weather]});
+    const controller = new AbortController();
+    globalThis.fetch = jest.fn(async (input: any, init: any) => {
+      const parsed = JSON.parse(init.body);
+      if (parsed.method === 'tools/call') {
+        return {
+          ok: false,
+          status: 404,
+          url: '',
+          headers: {get: () => null},
+          text: async () => '',
+        } as unknown as Response;
+      }
+      return server.fetchMock(input, init);
+    }) as unknown as typeof fetch;
+
+    const client = new McpClient({url: URL_ON_DEVICE});
+    await client.listTools();
+    expect(server.methods().filter(m => m === 'initialize')).toHaveLength(1);
+
+    // Abort right as the 404 settles so the retry path sees signal.aborted.
+    const originalFetchMock = globalThis.fetch as jest.Mock;
+    originalFetchMock.mockImplementationOnce(async () => ({
+      ok: false,
+      status: 404,
+      url: '',
+      headers: {get: () => null},
+      text: async () => '',
+    }));
+    // Trigger abort when send() catches SessionExpiredError by aborting on a
+    // microtask between fetch resolution and retry connect.
+    const pending = client.callTool(
+      'get.weather',
+      {city: 'Izmir'},
+      controller.signal,
+    );
+    await Promise.resolve();
+    controller.abort();
+    await expect(pending).rejects.toThrow('cancelled');
+    expect(server.methods().filter(m => m === 'initialize')).toHaveLength(1);
+  });
 });

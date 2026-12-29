@@ -2,7 +2,7 @@ import {ErrorState} from './errors';
 
 export const HF_TOKENS_URL = 'https://huggingface.co/settings/tokens';
 
-const HF_REPO_ID_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const HF_SEGMENT_RE = /^[A-Za-z0-9_.-]+$/;
 const EXPIRED_TOKEN_RE =
   /\b(expired|revoked)\b|invalid\s+(or\s+expired\s+)?token|token\s+(is\s+)?(invalid|expired|revoked)/i;
 
@@ -11,7 +11,9 @@ export type HfAccessErrorKind =
 
 export interface HfModelLinkSource {
   hfUrl?: string;
+  author?: string;
   repo?: string;
+  id?: string;
   hfModel?: {
     id?: string;
   };
@@ -33,6 +35,33 @@ export interface HfAccessErrorGuidance {
   primaryLinkKind?: 'modelPage' | 'tokenPage';
 }
 
+function isValidRepoSegment(segment: string): boolean {
+  return (
+    segment.length > 0 &&
+    segment !== '.' &&
+    segment !== '..' &&
+    HF_SEGMENT_RE.test(segment)
+  );
+}
+
+function normalizeRepoId(
+  raw: string | undefined,
+  allowFileSuffix = false,
+): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const parts = trimmed.split('/');
+  if (parts.length === 2 || (allowFileSuffix && parts.length >= 3)) {
+    const [owner, repo] = parts;
+    if (isValidRepoSegment(owner) && isValidRepoSegment(repo)) {
+      return `${owner}/${repo}`;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Resolves the canonical Hugging Face model page URL for a model or repo id.
  */
@@ -44,12 +73,19 @@ export function hfModelPageUrl(
   if (direct && /^https:\/\//i.test(direct)) {
     return direct;
   }
-  const candidate =
-    model?.repo?.trim() || model?.hfModel?.id?.trim() || modelId?.trim();
-  if (candidate && HF_REPO_ID_RE.test(candidate)) {
-    return `https://huggingface.co/${candidate}`;
-  }
-  return undefined;
+  const repo = model?.repo?.trim();
+  const author = model?.author?.trim();
+  const candidates = [
+    normalizeRepoId(repo),
+    author && repo && !repo.includes('/')
+      ? normalizeRepoId(`${author}/${repo}`)
+      : undefined,
+    normalizeRepoId(model?.hfModel?.id),
+    normalizeRepoId(modelId, true),
+    normalizeRepoId(model?.id, true),
+  ];
+  const resolved = candidates.find(Boolean);
+  return resolved ? `https://huggingface.co/${resolved}` : undefined;
 }
 
 export function isExpiredTokenError(
