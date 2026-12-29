@@ -44,7 +44,7 @@ jobs:
   proof:
     name: Fix proof (fails on the old code, passes on the new)
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
-    runs-on: [self-hosted, pocketpal-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out code
@@ -56,6 +56,12 @@ jobs:
           fetch-depth: 0
           # No job step needs to push, so no token stays in .git/config.
           persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
 
       # Without a changed test there is nothing to install. e2e/ is a package of
       # its own, so only a changed unit test in it needs its packages.

@@ -14,6 +14,28 @@ const {resolveBash} = require('../lib/bash');
 
 const BASH = resolveBash();
 
+// Checks of a public repository are free on GitHub's own runners.
+describe('runners of the pull request workflows', () => {
+  const folder = path.join('.github', 'workflows');
+  const names = fs
+    .readdirSync(path.join(ROOT, folder))
+    .filter(name => /^ {2}pull_request:/m.test(read(path.join(folder, name))));
+
+  it('finds the workflows', () => {
+    expect(names).toEqual(
+      expect.arrayContaining(['android-build.yml', 'ci.yml', 'fix-proof.yml']),
+    );
+  });
+
+  it.each(names)('%s runs on a GitHub-hosted runner', name => {
+    const runners = read(path.join(folder, name)).match(/^\s+runs-on:.*$/gm);
+    expect(runners).not.toBeNull();
+    for (const runner of runners) {
+      expect(runner.trim()).toMatch(/^runs-on: ubuntu-[\w.]+$/);
+    }
+  });
+});
+
 describe('CI workflow native artifact skipping', () => {
   it('sets RNLLAMA_SKIP_POSTINSTALL=1 on Install dependencies in ci.yml', () => {
     const ci = read(path.join('.github', 'workflows', 'ci.yml'));

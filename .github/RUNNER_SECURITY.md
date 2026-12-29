@@ -1,6 +1,6 @@
 # Self-hosted runner security
 
-This public repository runs pull-request CI only on self-hosted runners; the signed release runs on a GitHub-hosted single-use runner. These are the controls that keep untrusted code away from them and away from the release signing key.
+This public repository runs pull-request CI and the signed release on GitHub-hosted runners, a new machine for every job. Only the phone checks of `device-gates.yml`, started by hand, need a self-hosted runner, because they need a real phone. These are the controls that keep untrusted code away from that runner and away from the release signing key.
 
 ## Controls enforced by GitHub or the runner (not by workflow files)
 
@@ -29,10 +29,10 @@ This public repository runs pull-request CI only on self-hosted runners; the sig
 
 - Since #291 the release job runs on `ubuntu-latest`, a GitHub-hosted VM that exists for 1 job only, so no pull-request code ever ran on it and no runner has to be registered by hand.
 
-- It must never be the pull-request runner (`pocketpal-ci`), whose machine account runs code from pull requests.
+- It must never be a self-hosted runner.
 
 ## Known limits
 
-- Pull-request jobs from this repository's branches share the `pocketpal-ci` runner and its Gradle, compiler (ccache), Metro and yarn caches. Only people with write access can push those branches, and the signed release uses none of these caches.
+- Pull-request jobs restore yarn and Gradle caches that GitHub keeps for this repository. The signed release uses none of these caches.
 
 - The organization is on GitHub's free plan, which has no runner groups, so a runner label cannot be limited to one workflow. The job-started hook and the guard test cover that instead.

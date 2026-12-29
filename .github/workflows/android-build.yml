@@ -1,6 +1,6 @@
 name: Android build
 
-# Debug APK for arm64 phones plus the JVM unit tests, on the self-hosted runner.
+# Debug APK for arm64 phones plus the JVM unit tests, on a GitHub-hosted runner.
 # Uses llama.rn's prebuilt native libraries (no Hexagon SDK on this runner).
 on:
   pull_request:
@@ -27,7 +27,7 @@ jobs:
   build:
     name: Android debug build and JVM tests
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
-    runs-on: [self-hosted, pocketpal-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'false'
@@ -38,6 +38,20 @@ jobs:
         with:
           # No job step needs to push, so no token stays in .git/config.
           persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+
+      # The cache holds what Gradle downloaded and the results of its tasks.
+      - name: Set up Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile --prefer-offline
@@ -53,9 +67,8 @@ jobs:
       - name: Download Gradle
         run: bash scripts/ci/fetch-gradle.sh
 
-      # The checkout wipes every build folder. Compiled C++ (ccache), the results
-      # of Gradle tasks and transformed JavaScript stay on the runner's disk
-      # instead, each up to a size limit, so a build redoes only what changed.
+      # Every job starts on a new machine. Gradle's results come from the cache of
+      # the Java step. ccache is pinned for macOS only, so here the C++ compiles.
       - name: Set up the build caches
         run: |
           bash scripts/ci/setup-ccache.sh
