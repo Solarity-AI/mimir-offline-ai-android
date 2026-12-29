@@ -204,6 +204,27 @@ describe('multimodalHelpers', () => {
       expect(result).toBe('mmproj-llama-3.1-vision-q5_k_m.gguf');
     });
 
+    it.each(['vision_Q4_K_M.gguf', 'Q8_0/vision-Q4_K_M.gguf'])(
+      'matches the file precision for %s when several projectors are available',
+      name => {
+        expect(
+          getRecommendedProjectionModel(name, [
+            'mmproj-Q8_0.gguf',
+            'mmproj-Q4_0.gguf',
+          ]),
+        ).toBe('mmproj-Q4_0.gguf');
+      },
+    );
+
+    it('recognizes an underscore before a projector precision', () => {
+      expect(
+        getRecommendedProjectionModel('vision-Q4_K_M.gguf', [
+          'mmproj-Q8_0.gguf',
+          'mmproj_Q4_0.gguf',
+        ]),
+      ).toBe('mmproj_Q4_0.gguf');
+    });
+
     // Test case 3: Exact quantization match
     it('returns the projection model with exact quantization match', () => {
       const result = getRecommendedProjectionModel(
