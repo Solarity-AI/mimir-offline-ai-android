@@ -1,5 +1,6 @@
 import {detectQuantizationType} from '../../utils/deviceSelection';
 
+import {routePrompt} from './router';
 import {
   BACKEND_ORDER,
   BackendDenial,
@@ -9,6 +10,7 @@ import {
   CapabilityReport,
   DenyReason,
   ProbeVerdict,
+  PromptRouting,
 } from './types';
 
 // Pure ladder planning: no native calls, no storage. The broker feeds it the
@@ -38,6 +40,8 @@ export function backendForDevices(devices: string[] | undefined): BackendId {
 export interface LadderInput {
   /** Backend of the user's resolved selection (the existing preference). */
   preferred: BackendId;
+  /** Only for automatic routing, never an explicit user selection. */
+  routing?: PromptRouting;
   request: {
     nGpuLayers?: number;
     flashAttnType?: 'auto' | 'on' | 'off';
@@ -125,6 +129,11 @@ function fallbackDenial(
   return null;
 }
 
+function offloadLayers(input: LadderInput) {
+  const layers = input.request.nGpuLayers;
+  return layers && layers > 0 ? layers : FULL_OFFLOAD_LAYERS;
+}
+
 function fallbackOverrides(
   backend: BackendId,
   input: LadderInput,
@@ -136,10 +145,7 @@ function fallbackOverrides(
   if (backend === 'opencl') {
     return {
       devices: [report.openclDevice!],
-      n_gpu_layers:
-        request.nGpuLayers && request.nGpuLayers > 0
-          ? request.nGpuLayers
-          : FULL_OFFLOAD_LAYERS,
+      n_gpu_layers: offloadLayers(input),
     };
   }
   // Same shape resolveDeviceSelection uses for an Android CPU selection.
@@ -151,7 +157,9 @@ function fallbackOverrides(
  * quarantined and unavailable backends below it, and always end with `cpu`.
  */
 export function buildLadder(input: LadderInput): BackendPlan {
-  const {preferred, quarantined} = input;
+  const {quarantined} = input;
+  const automatic = routePrompt(input.routing, offloadLayers(input));
+  const preferred = automatic ?? input.preferred;
   const start = BACKEND_ORDER.indexOf(preferred);
   const rungs: BackendRung[] = [];
   const denied: BackendDenial[] = [];
@@ -168,7 +176,8 @@ export function buildLadder(input: LadderInput): BackendPlan {
       denied.push({backend, reason: 'quarantined'});
       return;
     }
-    if (backend === preferred) {
+    // Automatic routing is never an explicit device selection.
+    if (!automatic && backend === preferred) {
       const blocked = probeDenial(backend, input.report, true);
       if (blocked) {
         denied.push({backend, reason: blocked});
@@ -189,7 +198,8 @@ export function buildLadder(input: LadderInput): BackendPlan {
 
   rungs.push({
     backend: 'cpu',
-    overrides: preferred === 'cpu' ? {} : fallbackOverrides('cpu', input),
+    overrides:
+      !automatic && preferred === 'cpu' ? {} : fallbackOverrides('cpu', input),
   });
 
   return {preferred, rungs, denied};

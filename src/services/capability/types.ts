@@ -1,6 +1,17 @@
 // Shapes for the capability broker: which compute backend a model load may use
 // on this phone, and which ones failed before and stay skipped.
 
+import type {MemoryPlanInput} from '../../utils/memoryEstimator';
+
+export interface PromptRouting {
+  /** First prompt length with a certified OpenCL advantage on this device. */
+  crossoverPromptTokens?: number;
+  promptTokens: number;
+  /** Working set retained during the switch, zero after releasing the old model. */
+  residentBytes: number;
+  memory?: Omit<MemoryPlanInput, 'backend' | 'nGpuLayers' | 'flashAttn'>;
+}
+
 /** Android compute backends, fastest first. `cpu` always works and is last. */
 export type BackendId = 'hexagon' | 'opencl' | 'cpu';
 

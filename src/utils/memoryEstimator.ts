@@ -283,7 +283,7 @@ export function tiedEmbeddingBytes(
 }
 
 // Guards against corrupted metadata persisted by older app versions.
-function isValidGGUFMetadata(metadata: GGUFMetadata): boolean {
+export function isValidGGUFMetadata(metadata: GGUFMetadata): boolean {
   const requiredFields = [
     metadata.n_layers,
     metadata.n_embd,

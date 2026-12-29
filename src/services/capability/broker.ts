@@ -10,6 +10,7 @@ import {
   rungsBelow,
 } from './ladder';
 import type {Quarantine} from './quarantine';
+import {promptPreference} from './router';
 import type {LoadAttempt} from './sentinel';
 import {
   BACKEND_ORDER,
@@ -19,6 +20,7 @@ import {
   CapabilityReport,
   ProbeTarget,
   ProbeVerdict,
+  PromptRouting,
   QuarantineEntry,
 } from './types';
 
@@ -159,6 +161,7 @@ async function safeFingerprint(deps: BrokerDeps): Promise<string> {
 export async function initWithFallback<P extends BackendParams, C>(args: {
   params: P;
   model: BrokerModel;
+  routing?: PromptRouting;
   init: (params: P) => Promise<C>;
   deps: BrokerDeps;
 }): Promise<BrokerResult<C, P>> {
@@ -170,8 +173,9 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
     return {ctx: await init(params), params, backend: preferred};
   }
 
+  const automatic = promptPreference(args.routing);
   const guard = deps.sentinel;
-  if (!guard && preferred === 'cpu') {
+  if (!guard && !automatic && preferred === 'cpu') {
     return {ctx: await init(params), params, backend: preferred};
   }
 
@@ -201,8 +205,11 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
   };
 
   // Android CPU has nothing to fall back to.
-  if (preferred === 'cpu') {
-    return {ctx: await attemptInit('cpu', params), params, backend: preferred};
+  if (automatic === 'cpu' || (!automatic && preferred === 'cpu')) {
+    const cpu = automatic
+      ? {...params, devices: ['CPU'], n_gpu_layers: 0}
+      : params;
+    return {ctx: await attemptInit('cpu', cpu), params: cpu, backend: 'cpu'};
   }
 
   const quarantined = await deps.quarantine.backendsFor(fingerprint, model.key);
@@ -212,13 +219,17 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
     if (!plan) {
       plan = buildLadder({
         preferred,
+        routing:
+          args.routing && params.n_ctx !== args.routing.memory?.nCtx
+            ? {...args.routing, memory: undefined}
+            : args.routing,
         request: {
           nGpuLayers: params.n_gpu_layers,
           flashAttnType: params.flash_attn_type,
           modelFilename: model.filename,
         },
         report: await probeCapabilities(deps, {
-          backend: preferred,
+          backend: automatic ?? preferred,
           fingerprint,
         }),
         quarantined,
@@ -232,14 +243,18 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
 
   // The user's selection first, unless it already failed here before or the
   // probe saw it crash, hang or hit a denylisted driver in its own process.
-  const selectionVerdict = await probeVerdict(deps, preferred, fingerprint);
+  const selectionVerdict = automatic
+    ? undefined
+    : await probeVerdict(deps, preferred, fingerprint);
   if (probeBlocksSelection(selectionVerdict)) {
     console.warn(
       `[capability] probe: ${preferred} ${selectionVerdict.reason}, skipping it`,
     );
   }
   const queue =
-    quarantined.has(preferred) || probeBlocksSelection(selectionVerdict)
+    automatic ||
+    quarantined.has(preferred) ||
+    probeBlocksSelection(selectionVerdict)
       ? (await getPlan()).rungs
       : [{backend: preferred, overrides: {}}];
 
@@ -251,9 +266,9 @@ export async function initWithFallback<P extends BackendParams, C>(args: {
     try {
       const ctx = await attemptInit(rung.backend, attempt);
       await deps.quarantine.record(...failed);
-      if (rung.backend !== preferred) {
+      if (rung.backend !== (automatic ?? preferred)) {
         console.warn(
-          `[capability] loaded on ${rung.backend} instead of ${preferred}`,
+          `[capability] loaded on ${rung.backend} instead of ${automatic ?? preferred}`,
         );
       }
       return {ctx, params: attempt, backend: rung.backend};
