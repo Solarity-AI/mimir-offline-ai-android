@@ -141,3 +141,40 @@ describe('Draft pull requests', () => {
     expect(ci.split('    steps:')[0]).not.toContain('draft');
   });
 });
+
+// Every pull request check once waited for hours and was cancelled, because the
+// only runners with its label were off.
+describe('Runners of pull request checks', () => {
+  const folder = path.join('.github', 'workflows');
+  const onPullRequest = fs
+    .readdirSync(path.join(ROOT, folder))
+    .filter(name => /\.ya?ml$/.test(name))
+    .map(name => ({name, text: read(path.join(folder, name))}))
+    .filter(({text}) => /^ {2}pull_request(_target)?:/m.test(text));
+
+  it('covers every workflow that a pull request starts', () => {
+    expect(onPullRequest.map(({name}) => name).sort()).toEqual([
+      'android-build.yml',
+      'ci.yml',
+      'fix-proof.yml',
+      'start.yml',
+    ]);
+  });
+
+  it('never waits for a self-hosted runner', () => {
+    for (const {name, text} of onPullRequest) {
+      const runners = [...text.matchAll(/^ {4}runs-on:(.*)$/gm)].map(m =>
+        m[1].trim(),
+      );
+      expect({name, runners}).toEqual({name, runners: ['ubuntu-latest']});
+    }
+  });
+
+  it('sets up the Node version of the repository before any script runs', () => {
+    for (const {name, text} of onPullRequest) {
+      const node = text.indexOf('node-version-file: .nvmrc');
+      expect({name, found: node > -1}).toEqual({name, found: true});
+      expect(node).toBeLessThan(text.search(/^ {8}run:/m));
+    }
+  });
+});
