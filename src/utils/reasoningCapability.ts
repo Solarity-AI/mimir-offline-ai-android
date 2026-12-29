@@ -59,9 +59,11 @@ export function clampEffort(
   if (effortValues.includes(effort)) {
     return effort;
   }
+  const ordered = orderEffortValues(effortValues);
+  const candidates = ordered.length > 0 ? ordered : effortValues;
   const rank = (level: string) => EFFORT_LEVELS.indexOf(level as EffortLevel);
-  const lower = effortValues.filter(value => rank(value) < rank(effort));
-  return lower[lower.length - 1] ?? effortValues[0];
+  const lower = candidates.filter(value => rank(value) < rank(effort));
+  return lower[lower.length - 1] ?? candidates[0];
 }
 
 const UNKNOWN: ReasoningCapability = {
