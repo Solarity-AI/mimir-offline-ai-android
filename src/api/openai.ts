@@ -484,6 +484,7 @@ export async function streamChatCompletion(
     let fullReasoningContent = '';
     let finishReason: string | null = null;
     let tokensPredicted = 0;
+    let seenDone = false;
     let serverFinish: FinishRead | undefined;
     // OpenAI streams partial tool_calls across chunks, indexed by
     // `delta.tool_calls[i].index`. Rebuild the per-call shape here so
@@ -547,12 +548,13 @@ export async function streamChatCompletion(
       return {content, reasoningContent, toolCallsDelta};
     };
 
-    const processEvents = (events: Iterable<SSEEvent>) => {
+    const processEvents = (events: Iterable<SSEEvent>, resetIdle = true) => {
       for (const event of events) {
-        if (signal?.aborted) {
+        if (seenDone || signal?.aborted) {
           return;
         }
         if (event === 'done') {
+          seenDone = true;
           return;
         }
 
@@ -560,7 +562,9 @@ export async function streamChatCompletion(
           continue;
         }
 
-        resetIdleTimer();
+        if (resetIdle) {
+          resetIdleTimer();
+        }
 
         const {content, reasoningContent, toolCallsDelta} =
           accumulateChunk(event);
@@ -590,15 +594,7 @@ export async function streamChatCompletion(
 
       // A server that closes the stream on a final frame with no trailing
       // blank line leaves it in the parser buffer.
-      for (const event of flushed) {
-        if (event === 'done') {
-          break;
-        }
-        if (!isValidChatChunk(event)) {
-          continue;
-        }
-        accumulateChunk(event);
-      }
+      processEvents(flushed, false);
 
       // Mirror llama.rn's shape: undefined when no tool_calls were
       // observed during the stream.
@@ -656,16 +652,31 @@ export async function streamChatCompletion(
       let serverMessage: string | undefined;
       try {
         const errorBody = JSON.parse(responseText);
-        const detail =
-          errorBody?.error?.message || errorBody?.error || responseText;
         if (typeof errorBody?.error?.message === 'string') {
           serverMessage = errorBody.error.message;
         }
-        errorMessage = `Server error: ${status} — ${detail}`;
-        console.log(
-          '[OpenAI] Error:',
-          errorBody?.error?.message || errorBody?.error,
-        );
+        const nestedMessage =
+          typeof errorBody?.error?.message === 'string' &&
+          errorBody.error.message
+            ? errorBody.error.message
+            : undefined;
+        const stringError =
+          typeof errorBody?.error === 'string' && errorBody.error
+            ? errorBody.error
+            : undefined;
+        const topMessage =
+          typeof errorBody?.message === 'string' && errorBody.message
+            ? errorBody.message
+            : undefined;
+        const detail =
+          nestedMessage ??
+          stringError ??
+          topMessage ??
+          (responseText ? responseText.substring(0, 200) : '');
+        if (detail) {
+          errorMessage = `Server error: ${status} — ${detail}`;
+        }
+        console.log('[OpenAI] Error:', detail || errorBody?.error);
       } catch {
         if (responseText) {
           errorMessage = `Server error: ${status} — ${responseText.substring(0, 200)}`;

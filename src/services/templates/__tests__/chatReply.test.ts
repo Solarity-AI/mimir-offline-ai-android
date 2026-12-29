@@ -81,6 +81,68 @@ describe('readChatReply', () => {
     });
   });
 
+  it('keeps already-separated native answers when forcedOpen and template tags are passed', () => {
+    const thinkTags = {open: '<think>', close: '</think>'};
+    expect(
+      readChatReply({
+        text: 'plan</think>Paris.',
+        reasoningContent: 'plan',
+        content: 'Paris.',
+        tags: thinkTags,
+        forcedOpen: true,
+      }),
+    ).toEqual({
+      reasoning: 'plan',
+      content: 'Paris.',
+    });
+    expect(
+      readChatReply({
+        text: '</think>Paris.',
+        reasoningContent: '',
+        content: 'Paris.',
+        tags: thinkTags,
+        forcedOpen: true,
+      }),
+    ).toEqual({
+      reasoning: '',
+      content: 'Paris.',
+    });
+  });
+
+  it('holds split closing tags while streaming and flushes them only at the end', () => {
+    const thinkTags = {open: '<think>', close: '</think>'};
+    const customTags = {open: '<|thought|>', close: '<|/thought|>'};
+    expect(readChatReply({text: '<think>plan</thi', partial: true})).toEqual({
+      reasoning: 'plan',
+      content: '',
+    });
+    expect(
+      readChatReply({
+        text: 'plan</thi',
+        partial: true,
+        tags: thinkTags,
+        forcedOpen: true,
+      }),
+    ).toEqual({
+      reasoning: 'plan',
+      content: '',
+    });
+    expect(
+      readChatReply({
+        text: '<|thought|>plan<|/tho',
+        partial: true,
+        tags: customTags,
+      }),
+    ).toEqual({
+      reasoning: 'plan',
+      content: '',
+    });
+    expect(readChatReply({text: '<think>plan</thi'})).toEqual({
+      reasoning: 'plan</thi',
+      content: EMPTY_REPLY,
+    });
+  });
+
   it('keeps end-of-turn markers while removing thinking boundaries', () => {
     expect(
       replyStops(
@@ -160,6 +222,72 @@ describe('local chat budget', () => {
 
     expect(result.reasoning_content).toBe('plan tides');
     expect(result.content).toBe('Tides are driven by gravity.');
+  });
+
+  it('holds partial closing tags while streaming and preserves a final answer that starts like a tag', async () => {
+    const streamed: CompletionStreamData[] = [];
+    const thinkingNative = {
+      completion: jest.fn(async (_params, callback) => {
+        callback?.({accumulated_text: 'plan', content: ''});
+        callback?.({accumulated_text: 'plan</thi', content: ''});
+        callback?.({accumulated_text: 'plan</think>Paris.', content: ''});
+        return {text: 'plan</think>Paris.', content: ''};
+      }),
+      stopCompletion: jest.fn(async () => {}),
+    } satisfies CompletionEngine;
+
+    const thinkingResult = await localChatEngine(thinkingNative, {
+      signal: new AbortController().signal,
+      mayThink: true,
+      room: 4096,
+      template: {
+        type: 'jinja',
+        prompt: '<think>',
+        has_media: false,
+        thinking_forced_open: true,
+        thinking_start_tag: '<think>',
+        thinking_end_tag: '</think>',
+      },
+    }).completion({n_predict: -1, thinking_budget_tokens: 1024}, data =>
+      streamed.push(data),
+    );
+
+    expect(streamed.map(d => d.reasoning_content)).toEqual(['plan', 'plan']);
+    expect(thinkingResult.reasoning_content).toBe('plan');
+    expect(thinkingResult.content).toBe('Paris.');
+
+    const shortNative = {
+      completion: jest.fn(async (_params, callback) => {
+        callback?.({accumulated_text: '<', content: '<'});
+        return {text: '<', content: '<'};
+      }),
+      stopCompletion: jest.fn(async () => {}),
+    } satisfies CompletionEngine;
+
+    const shortResult = await localChatEngine(shortNative, {
+      signal: new AbortController().signal,
+      mayThink: false,
+      room: 4096,
+    }).completion({n_predict: 16}, jest.fn());
+
+    expect(shortResult.content).toBe('<');
+
+    const thinkingOnlyNative = {
+      completion: jest.fn(async (_params, callback) => {
+        callback?.({accumulated_text: '<think>check x <', content: ''});
+        return {text: '<think>check x <', content: ''};
+      }),
+      stopCompletion: jest.fn(async () => {}),
+    } satisfies CompletionEngine;
+
+    const thinkingOnlyResult = await localChatEngine(thinkingOnlyNative, {
+      signal: new AbortController().signal,
+      mayThink: true,
+      room: 4096,
+    }).completion({n_predict: -1, thinking_budget_tokens: 1024}, jest.fn());
+
+    expect(thinkingOnlyResult.reasoning_content).toBe('check x <');
+    expect(thinkingOnlyResult.content).toBe('');
   });
 
   it('never restores late tokens after a manual stop', async () => {

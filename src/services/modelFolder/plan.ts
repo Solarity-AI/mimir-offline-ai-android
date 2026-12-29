@@ -58,7 +58,7 @@ const nameOf = (path: string) => path.split('/').pop() ?? path;
 
 /**
  * Folds a folder scan (and any import results) into what the app does next.
- * A file counts once even when both the import and the scan report it.
+ * The scan runs after import, so its result replaces the earlier one for each path.
  */
 export const summarizeScan = (
   scanned: ScannedFile[],
@@ -76,7 +76,8 @@ export const summarizeScan = (
     if (OK_STATUSES.has(file.status)) {
       flagged.delete(file.path);
       ok.set(file.path, file.size);
-    } else if (!ok.has(file.path)) {
+    } else {
+      ok.delete(file.path);
       flagged.set(file.path, {
         path: file.path,
         name: nameOf(file.path),
