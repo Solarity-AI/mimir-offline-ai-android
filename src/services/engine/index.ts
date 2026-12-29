@@ -9,3 +9,8 @@ export type {
   EngineTokenizeResult,
   InferenceEngine,
 } from './types';
+export {
+  EngineProcessCrashedError,
+  OutOfProcessLlamaEngine,
+  type BindEngineWorker,
+} from './OutOfProcessLlamaEngine';
