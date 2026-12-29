@@ -1,8 +1,17 @@
-import {version as shippedVersion} from '../../../../package.json';
+import fs from 'fs';
+import path from 'path';
+
 import androidBundledRules from '../../../store/bundledDeviceRules/rules.android.json';
 import iosBundledRules from '../../../store/bundledDeviceRules/rules.ios.json';
 import {parseDeviceRules} from '../parse';
 import {Tier} from '../types';
+
+// The rules come from upstream, so their min_app_version gates count in
+// upstream's versions, not in the fork's own (package.json).
+const upstreamVersion =
+  /upstream tag `v(\d+\.\d+\.\d+)`/.exec(
+    fs.readFileSync(path.join(__dirname, '../../../../NOTICE.md'), 'utf8'),
+  )?.[1] ?? '';
 
 const TIERS: Tier[] = ['low', 'mid', 'high', 'flagship'];
 
@@ -24,8 +33,8 @@ describe.each([
   ['android', androidBundledRules],
   ['ios', iosBundledRules],
 ] as const)('bundled %s rules', (_platform, raw) => {
-  it('is a schema 2.0.0 document that keeps every candidate at the shipped app version', () => {
-    const rules = parseDeviceRules(raw, shippedVersion);
+  it('is a schema 2.0.0 document that keeps every candidate at the upstream version of the fork', () => {
+    const rules = parseDeviceRules(raw, upstreamVersion);
     expect(rules.schemaVersion).toBe('2.0.0');
     for (const tier of TIERS) {
       const rawCandidates = rawCandidatesOf(raw, tier);
@@ -43,14 +52,12 @@ describe.each([
   });
 
   it('drops only the gated candidates under an unknown app version', () => {
-    const shipped = parseDeviceRules(raw, shippedVersion);
+    const known = parseDeviceRules(raw, upstreamVersion);
     const unknown = parseDeviceRules(raw, 'unknown');
     for (const tier of TIERS) {
       const rawCandidates = rawCandidatesOf(raw, tier);
       expect(unknown.tiers[tier].models).toEqual(
-        shipped.tiers[tier].models.filter(
-          (_m, i) => !isGated(rawCandidates[i]),
-        ),
+        known.tiers[tier].models.filter((_m, i) => !isGated(rawCandidates[i])),
       );
     }
   });
