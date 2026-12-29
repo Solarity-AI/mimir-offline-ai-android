@@ -112,6 +112,7 @@ class ChunkedReader {
   private bytes = new Uint8Array(0);
   private view = new DataView(new ArrayBuffer(0));
   private eof = false;
+  private totalBytes?: number;
 
   constructor(
     private readonly url: string,
@@ -119,6 +120,35 @@ class ChunkedReader {
     private readonly chunkSize: number,
     private readonly extraHeaders?: Record<string, string>,
   ) {}
+
+  // A server can cap a 206 below the requested size. Resume at the end of
+  // the returned interval, without stitching together gaps or repeated bytes.
+  private checkRange(header: string, from: number, size: number): boolean {
+    const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(header.trim());
+    const next = from + size;
+    if (
+      !match ||
+      Number(match[1]) !== from ||
+      Number(match[2]) !== next - 1 ||
+      size > this.chunkSize
+    ) {
+      throw new Error('gguf Content-Range does not match the received bytes');
+    }
+    if (match[3] !== '*') {
+      const total = Number(match[3]);
+      if (
+        !Number.isSafeInteger(total) ||
+        (this.totalBytes !== undefined && this.totalBytes !== total)
+      ) {
+        throw new Error('gguf Content-Range total is inconsistent');
+      }
+      this.totalBytes = total;
+    }
+    if (this.totalBytes !== undefined && next > this.totalBytes) {
+      throw new Error('gguf Content-Range extends past the file');
+    }
+    return next === this.totalBytes;
+  }
 
   private async ensure(end: number): Promise<void> {
     if (end > HTTP_TOTAL_MAX) {
@@ -155,14 +185,15 @@ class ChunkedReader {
       if (this.bytes.byteLength + chunk.byteLength > HTTP_TOTAL_MAX) {
         throw new Error(`gguf header read past ${HTTP_TOTAL_MAX} byte budget`);
       }
+      const range = res.status === 206 && res.headers?.get?.('content-range');
+      this.eof = range
+        ? this.checkRange(range, from, chunk.byteLength)
+        : res.status === 200 || chunk.byteLength < this.chunkSize;
       const grown = new Uint8Array(this.bytes.byteLength + chunk.byteLength);
       grown.set(this.bytes);
       grown.set(chunk, this.bytes.byteLength);
       this.bytes = grown;
       this.view = new DataView(grown.buffer);
-      if (res.status === 200 || chunk.byteLength < this.chunkSize) {
-        this.eof = true;
-      }
     }
     if (this.bytes.byteLength < end) {
       throw new Error('gguf header truncated');
