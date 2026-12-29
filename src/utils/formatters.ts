@@ -38,8 +38,13 @@ export const formatBytes = (
   const value = size / Math.pow(base, multiple);
 
   if (threeDigits) {
-    const digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
-    return value.toFixed(digits) + ' ' + units[multiple];
+    const digits = (n: number) => (n >= 100 ? 0 : n >= 10 ? 1 : 2);
+    const rounded = Number(value.toFixed(digits(value)));
+    // Rounding can cross a digit boundary or reach the next unit.
+    if (rounded >= base && multiple < units.length - 1) {
+      return '1.00 ' + units[multiple + 1];
+    }
+    return rounded.toFixed(digits(rounded)) + ' ' + units[multiple];
   }
 
   return parseFloat(value.toFixed(safeDigits)) + ' ' + units[multiple];
