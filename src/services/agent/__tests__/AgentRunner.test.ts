@@ -807,6 +807,35 @@ describe('runAgent', () => {
     expect(events.filter(e => e.type === 'marker_seen')).toHaveLength(1);
   });
 
+  it('does not forge a false marker_seen across cumulative content snapshots', async () => {
+    // Real engines emit cumulative `content` snapshots where each chunk starts
+    // with the previous snapshot. Concatenating `call> <tool_` + `call> <tool_x`
+    // would artificially create `<tool_call>` even though the model never wrote it.
+    const engine = makeScriptedEngine({
+      scripts: [
+        {
+          tokens: [{content: 'call> <tool_'}, {content: 'call> <tool_x'}],
+          result: {
+            text: 'call> <tool_x',
+            content: 'call> <tool_x',
+          },
+        },
+      ],
+    });
+    const events = await collect(
+      runAgent({
+        engine,
+        initialParams: baseParams,
+        allowedTalentNames: [],
+        talentLookup: () => undefined,
+        messageId: 'msg',
+        triggerMarkers: ['<tool_call>'],
+      }),
+    );
+
+    expect(events.filter(e => e.type === 'marker_seen')).toHaveLength(0);
+  });
+
   it('#20 triggerMarkers: [] → no marker_seen events; tool flow still correct via tool_call_started', async () => {
     // Empty triggerMarkers disables marker scanning entirely. The
     // runner must skip the scan and still emit tool_call_started/
