@@ -1,6 +1,6 @@
 name: Android build
 
-# Debug APK for arm64 phones plus the JVM unit tests, on the self-hosted runner.
+# Debug APK for arm64 phones plus the JVM unit tests, on a GitHub-hosted runner.
 # Uses llama.rn's prebuilt native libraries (no Hexagon SDK on this runner).
 on:
   pull_request:
@@ -27,7 +27,7 @@ jobs:
   build:
     name: Android debug build and JVM tests
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
-    runs-on: [self-hosted, pocketpal-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       ORG_GRADLE_PROJECT_rnllamaBuildFromSource: 'false'
@@ -38,6 +38,17 @@ jobs:
         with:
           # No job step needs to push, so no token stays in .git/config.
           persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Set up Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile --prefer-offline
@@ -55,7 +66,9 @@ jobs:
 
       # The checkout wipes every build folder. Compiled C++ (ccache), the results
       # of Gradle tasks and transformed JavaScript stay on the runner's disk
-      # instead, each up to a size limit, so a build redoes only what changed.
+      # instead, each up to a size limit. A GitHub-hosted runner starts with an
+      # empty disk, so there every build compiles everything; only a runner that
+      # keeps its disk redoes just what changed.
       - name: Set up the build caches
         run: |
           bash scripts/ci/setup-ccache.sh
@@ -72,6 +85,10 @@ jobs:
           export ANDROID_NDK_MAX_JOBS="${ANDROID_NDK_MAX_JOBS:-2}"
           export ANDROID_NDK_LINK_JOBS="${ANDROID_NDK_LINK_JOBS:-1}"
           export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$ANDROID_NDK_MAX_JOBS}"
+          # The same limits as in release.yml, which builds on the same kind of
+          # runner: 4 GB for the JavaScript bundler, and 1 worker of it.
+          export NODE_OPTIONS="--max-old-space-size=4096 ${NODE_OPTIONS:-}"
+          export METRO_MAX_WORKERS="${METRO_MAX_WORKERS:-1}"
           export METRO_KEPT_CACHE="$HOME/.cache/metro"
           ./gradlew --no-daemon --build-cache --stacktrace -Dorg.gradle.jvmargs="-Xms4096m -Xmx4096m -XX:MaxMetaspaceSize=512m" --max-workers="${GRADLE_MAX_WORKERS:-3}" assembleProdDebug
           if [ -n "${CCACHE_STATSLOG:-}" ]; then "$CMAKE_CXX_COMPILER_LAUNCHER" --show-log-stats || true; fi
