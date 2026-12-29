@@ -1,6 +1,6 @@
-# Self-hosted runner security
+# Runner security
 
-This public repository runs pull-request CI only on self-hosted runners; the signed release runs on a GitHub-hosted single-use runner. These are the controls that keep untrusted code away from them and away from the release signing key.
+This public repository runs pull-request checks and the signed release on GitHub-hosted runners, a fresh single-use VM per job. Only the phone checks, started by hand, use self-hosted runners. These are the controls that keep untrusted code away from the self-hosted runners and away from the release signing key.
 
 ## Controls enforced by GitHub or the runner (not by workflow files)
 
@@ -14,6 +14,8 @@ This public repository runs pull-request CI only on self-hosted runners; the sig
 ## Controls in the workflow files (checked by `scripts/__tests__/release-workflow.test.js`)
 
 - Every pull-request job skips pull requests from forks.
+
+- No workflow that a pull request starts uses a self-hosted runner (checked by `scripts/__tests__/ci-workflow.test.js`).
 
 - Every checkout sets `persist-credentials: false`, so no token stays in `.git/config` for install or build scripts.
 
@@ -29,10 +31,10 @@ This public repository runs pull-request CI only on self-hosted runners; the sig
 
 - Since #291 the release job runs on `ubuntu-latest`, a GitHub-hosted VM that exists for 1 job only, so no pull-request code ever ran on it and no runner has to be registered by hand.
 
-- It must never be the pull-request runner (`pocketpal-ci`), whose machine account runs code from pull requests.
+- It must never be a self-hosted runner that ran code from pull requests, such as the former pull-request runner (`pocketpal-ci`).
 
 ## Known limits
 
-- Pull-request jobs from this repository's branches share the `pocketpal-ci` runner and its Gradle, compiler (ccache), Metro and yarn caches. Only people with write access can push those branches, and the signed release uses none of these caches.
+- Pull-request jobs from this repository's branches run on GitHub-hosted runners, so no job finds files or caches of another. An Android build therefore compiles everything each time.
 
 - The organization is on GitHub's free plan, which has no runner groups, so a runner label cannot be limited to one workflow. The job-started hook and the guard test cover that instead.
