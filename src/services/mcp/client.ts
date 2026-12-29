@@ -42,7 +42,7 @@ export function isLoopbackUrl(raw: string): boolean {
     const url = new URL(raw);
     return (
       url.protocol === 'http:' &&
-      LOOPBACK_HOSTS.has(url.hostname) &&
+      LOOPBACK_HOSTS.has(url.hostname.toLowerCase()) &&
       !url.username &&
       !url.password
     );
@@ -71,7 +71,7 @@ function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
 }
 
 function parseMessages(body: string, contentType: string): unknown[] {
-  if (contentType.includes('text/event-stream')) {
+  if (contentType.toLowerCase().includes('text/event-stream')) {
     const parser = new SSEParser();
     return [...parser.feed(body), ...parser.flush()];
   }
@@ -164,13 +164,23 @@ export class McpClient {
     params: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
-    await abortable(this.connect(), signal);
-    const usedSession = this.session;
+    if (signal?.aborted) {
+      throw new Error('cancelled');
+    }
+    let usedSession = this.connect();
+    await abortable(usedSession, signal);
+    if (this.session && this.session !== usedSession) {
+      usedSession = this.session;
+      await abortable(usedSession, signal);
+    }
     try {
       return await this.send(method, params, signal);
     } catch (error) {
       if (!(error instanceof SessionExpiredError)) {
         throw error;
+      }
+      if (signal?.aborted) {
+        throw new Error('cancelled');
       }
       // The server refused the request without running it, so 1 retry is safe.
       if (this.session === usedSession) {
