@@ -134,6 +134,56 @@ describe('citationsIn', () => {
     expect(citationsIn('A [1].', [])).toEqual([]);
   });
 
+  it.each([
+    'Use ``list[1]``.',
+    'Use ``a ` before list[1]``.',
+    'Use ``a ` after list[1] and another ``` here``.',
+    'Use ``list[1]\nand list[2]``.',
+    'Use ``list[1]\r\nand list[2]``.',
+    '```list[1]```',
+    '~~~js\nlist[1]\n~~~',
+    '  ~~~~js\r\nlist[1]\r\n  ~~~~~  ',
+    '````md\n```js\nlist[1]\n```\n````',
+    '~~~\n```\nlist[1]\n```\n~~~',
+    '```js\nconst s = "```";\nlist[1]\n```',
+    '~~~~\n~~~\nlist[1]\n~~~~',
+    '~~~\n~~~ with text\nlist[1]\n~~~',
+  ])('keeps code intact between real citations in %j', example => {
+    const text = 'First [3].\n' + example + '\nLast [2].';
+    expect(cited(text)).toEqual([3, 2]);
+    expect(withoutCitations(text)).toBe('First.\n' + example + '\nLast.');
+  });
+
+  it.each(['~~~ts\nlist[1]', '````\n```\nlist[1]'])(
+    'preserves the unfinished block while the answer streams: %j',
+    code => {
+      const text = 'First [3].\n' + code;
+      expect(cited(text)).toEqual([3]);
+      expect(withoutCitations(text)).toBe('First.\n' + code);
+    },
+  );
+
+  it('does not let unmatched ticks or ordinary tildes hide a later source', () => {
+    const sample = 'An unmatched ``, then `list[1]` and ~~~ text.';
+    const text = sample + ' Read [2-3] and [1](https://example.org).';
+    expect(cited(text)).toEqual([2, 3]);
+    expect(withoutCitations(text)).toBe(
+      sample + ' Read and [1](https://example.org).',
+    );
+  });
+
+  it('never joins unmatched ticks across paragraphs', () => {
+    const text = 'Use ` here [1].\r\n \r\nOr ` there [2].';
+    expect(cited(text)).toEqual([1, 2]);
+    expect(withoutCitations(text)).toBe('Use ` here.\r\n \r\nOr ` there.');
+  });
+
+  it('keeps independent code spans apart from a source between them', () => {
+    const text = '``list[1]`` [3] and ``list[2]`` [2].';
+    expect(cited(text)).toEqual([3, 2]);
+    expect(withoutCitations(text)).toBe('``list[1]`` and ``list[2]``.');
+  });
+
   it('ignores links and code', () => {
     expect(cited('See [1](https://example.com) and `list[2]`.')).toEqual([]);
     expect(cited('```\nlist[2]\n```\nThen [3].')).toEqual([3]);
