@@ -72,6 +72,78 @@ describe('modelSettings', () => {
     it('validates non-numeric strings correctly', () => {
       expect(validateNumericField('abc', numericRule).isValid).toBe(false);
       expect(validateNumericField('5a', numericRule).isValid).toBe(false);
+      expect(validateNumericField('-', numericRule).isValid).toBe(false);
+      expect(validateNumericField('.', numericRule).isValid).toBe(false);
+      expect(validateNumericField('-.', numericRule).isValid).toBe(false);
+    });
+
+    it('rejects non-numeric strings and NaN even when the field is optional', () => {
+      expect(validateNumericField('abc', optionalRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Please enter a valid number',
+      });
+      expect(validateNumericField('-', optionalRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Please enter a valid number',
+      });
+      expect(validateNumericField(NaN, optionalRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Please enter a valid number',
+      });
+    });
+
+    it('parses decimal strings accurately against bounds instead of truncating', () => {
+      const temperatureRule =
+        COMPLETION_PARAMS_METADATA.temperature!.validation;
+      const topPRule = COMPLETION_PARAMS_METADATA.top_p!.validation;
+      const nPredictRule = COMPLETION_PARAMS_METADATA.n_predict!.validation;
+
+      expect(validateNumericField('2.5', temperatureRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Value must be between 0 and 2',
+      });
+      expect(validateNumericField('-0.5', temperatureRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Value must be between 0 and 2',
+      });
+      expect(validateNumericField('1.5', topPRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Value must be between 0 and 1',
+      });
+      expect(validateNumericField('-1.5', nPredictRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Value must be at least -1',
+      });
+      expect(validateNumericField('.5', temperatureRule)).toEqual({
+        isValid: true,
+        errorMessage: undefined,
+      });
+      expect(validateNumericField('0.75', topPRule)).toEqual({
+        isValid: true,
+        errorMessage: undefined,
+      });
+    });
+
+    it('rejects non-finite numbers and overflowing numeric strings', () => {
+      const nPredictRule = COMPLETION_PARAMS_METADATA.n_predict!.validation;
+      expect(validateNumericField(Infinity, nPredictRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Please enter a valid number',
+      });
+      expect(
+        validateNumericField(-Infinity, {
+          type: 'numeric',
+          max: 100,
+          required: true,
+        }),
+      ).toEqual({
+        isValid: false,
+        errorMessage: 'Please enter a valid number',
+      });
+      expect(validateNumericField('9'.repeat(310), nPredictRule)).toEqual({
+        isValid: false,
+        errorMessage: 'Please enter a valid number',
+      });
     });
 
     it('returns appropriate error messages', () => {
