@@ -22,6 +22,31 @@ module.exports = {
       lines: 60,
       statements: 60,
     },
+    // Jest checks each directory as a group. The remaining files use global.
+    './src/services/capability/': {
+      branches: 90,
+      functions: 95,
+      lines: 95,
+      statements: 95,
+    },
+    './src/services/downloads/': {
+      branches: 70,
+      functions: 85,
+      lines: 80,
+      statements: 80,
+    },
+    './src/services/memory/': {
+      branches: 85,
+      functions: 95,
+      lines: 90,
+      statements: 90,
+    },
+    './src/utils/memoryEstimator.ts': {
+      branches: 90,
+      functions: 95,
+      lines: 95,
+      statements: 95,
+    },
   },
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json', 'node'],
   setupFiles: ['./jest/setup.ts'],
