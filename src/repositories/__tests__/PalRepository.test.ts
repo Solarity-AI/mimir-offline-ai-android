@@ -196,6 +196,18 @@ describe('PalRepository', () => {
       errSpy.mockRestore();
     });
 
+    it('distinguishes a failed startup read from an empty database', async () => {
+      const error = new Error('read failed');
+      mockFetch.mockRejectedValueOnce(error);
+      await expect(palRepository.getAllPals({throwOnError: true})).rejects.toBe(
+        error,
+      );
+      mockFetch.mockResolvedValueOnce([]);
+      await expect(
+        palRepository.getAllPals({throwOnError: true}),
+      ).resolves.toEqual([]);
+    });
+
     it('getPalByPalshubId returns matching pal or null', async () => {
       const rec = makeRecord({id: 'p2', name: 'Hub Pal', source: 'palshub'});
       mockFetch.mockResolvedValueOnce([rec]);
