@@ -1,5 +1,5 @@
 import React from 'react';
-import {Text} from 'react-native';
+import {Alert, Text} from 'react-native';
 import {runInAction} from 'mobx';
 
 import {NavigationContainer} from '@react-navigation/native';
@@ -57,7 +57,7 @@ const mockStore = chatSessionStore as unknown as {
   groupedSessions: Record<string, any[]>;
 };
 
-describe('SidebarContent pin/unpin menu item', () => {
+describe('SidebarContent session menu', () => {
   const originalGroups = mockStore.groupedSessions;
 
   beforeEach(() => {
@@ -96,5 +96,29 @@ describe('SidebarContent pin/unpin menu item', () => {
     openMenuFor(getByText, 'Session 1');
 
     expect(getByText('Unpin')).toBeTruthy();
+  });
+  it('deletes a different session without clearing the active chat', async () => {
+    const prior = chatSessionStore.activeSessionId;
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      runInAction(() => {
+        chatSessionStore.activeSessionId = 'session-2';
+      });
+      const {getByText} = render(<TestNavigator />);
+      openMenuFor(getByText, 'Session 1');
+      fireEvent.press(getByText('Delete'));
+      const confirm = alert.mock.calls[0][2]?.find(
+        button => button.style === 'destructive',
+      );
+      expect(confirm?.onPress).toBeDefined();
+      await confirm?.onPress?.();
+      expect(chatSessionStore.deleteSession).toHaveBeenCalledWith('session-1');
+      expect(chatSessionStore.resetActiveSession).not.toHaveBeenCalled();
+    } finally {
+      alert.mockRestore();
+      runInAction(() => {
+        chatSessionStore.activeSessionId = prior;
+      });
+    }
   });
 });
