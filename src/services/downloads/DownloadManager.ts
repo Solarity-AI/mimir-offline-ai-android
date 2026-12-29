@@ -887,6 +887,40 @@ export class DownloadManager {
     console.log(`${TAG}: Download jobs cleared`);
   }
 
+  // Android reattaches the saved row and schedules it only if it has no
+  // runner. Starting a new download here would discard that distinction.
+  private async reconnectAndroidDownload(modelId: string) {
+    const job = this.downloadJobs.get(modelId);
+    if (!job?.downloadId) return;
+    const current = () =>
+      this.downloadJobs.get(modelId) === job &&
+      !this.cancelledModelIds.has(modelId);
+
+    // The native bridge can briefly be unavailable during startup.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!current()) return;
+      try {
+        const attached = await NativeDownloadModule.reattachDownloadObserver(
+          job.downloadId,
+        );
+        if (attached !== false) return;
+      } catch {
+        // Completion or cancellation can arrive while the observer connects.
+      }
+    }
+
+    if (!current()) return;
+    // Keep the partial file and allow Retry instead of leaving a stuck job.
+    runInAction(() => {
+      this.downloadJobs.delete(modelId);
+    });
+    this.callbacksOf(modelId).onError?.(
+      modelId,
+      new SystemStopError(uiStore.l10n.errors.downloadStoppedBySystem),
+      job.state.progress?.progress,
+    );
+  }
+
   /**
    * Synchronizes the downloadJobs map with active downloads in the native layer.
    * This should be called after the model store is initialized.
@@ -899,8 +933,10 @@ export class DownloadManager {
     try {
       console.log(`${TAG}: Syncing download jobs with native layer`);
 
-      // Get active downloads from native module
-      const activeDownloads = await NativeDownloadModule.getActiveDownloads();
+      const activeDownloads =
+        await NativeDownloadModule.getActiveDownloads().catch(() =>
+          NativeDownloadModule.getActiveDownloads(),
+        );
       console.log(
         `${TAG}: Found ${activeDownloads.length} active downloads in native layer`,
       );
@@ -922,11 +958,20 @@ export class DownloadManager {
           continue;
         }
 
-        // Parse progress value safely
-        const progress =
-          typeof download.progress === 'string'
-            ? parseFloat(download.progress)
-            : download.progress || 0;
+        // A failed row can have a pending error to deliver. Reattaching
+        // observes that error without retrying a user stop.
+        if (
+          this.isDownloading(model.id) ||
+          (download.status &&
+            !['QUEUED', 'RUNNING', 'FAILED'].includes(download.status))
+        ) {
+          continue;
+        }
+
+        const saved = Number(download.progress);
+        const progress = Number.isFinite(saved)
+          ? Math.max(0, Math.min(100, saved))
+          : 0;
 
         // Calculate bytes from model size and progress
         const totalBytes = model.size || 0;
@@ -962,25 +1007,12 @@ export class DownloadManager {
           `${TAG}: Restored download job for model: ${model.id}, progress: ${progress}%`,
         );
 
-        // Notify listeners that download is in progress
-        this.callbacksOf(model.id).onStart?.(model.id);
-
-        // Re-register for progress updates by calling the native module
-        try {
-          // We need to tell the native module to re-register the observer for this download
-          if (NativeDownloadModule.reattachDownloadObserver) {
-            await NativeDownloadModule.reattachDownloadObserver(download.id);
-            console.log(
-              `${TAG}: Re-attached observer for download ID: ${download.id}`,
-            );
-          } else {
-            console.warn(
-              `${TAG}: reattachDownloadObserver method not available in NativeDownloadModule`,
-            );
-          }
-        } catch (error) {
-          console.error(`${TAG}: Error re-attaching observer:`, error);
+        const callbacks = this.callbacksOf(model.id);
+        callbacks.onStart?.(model.id);
+        if (downloadJob.state.progress) {
+          callbacks.onProgress?.(model.id, downloadJob.state.progress);
         }
+        await this.reconnectAndroidDownload(model.id);
       }
     } catch (error) {
       console.error(`${TAG}: Error syncing download jobs:`, error);
