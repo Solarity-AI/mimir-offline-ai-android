@@ -1,6 +1,6 @@
 {
   "name": "mimir-offline-ai-android",
-  "version": "1.25.1",
+  "version": "0.1.21",
   "private": true,
   "scripts": {
     "prepare": "husky",

@@ -1,0 +1,26 @@
+import groovy.json.JsonSlurper
+
+/**
+ * versionName and versionCode of a build. The release workflow passes the
+ * tag's version (#291). A local build uses the version in package.json, and
+ * scripts/release/nightly.js turns it into the code that a release tag gets.
+ */
+def repoRoot = rootProject.projectDir.parentFile
+
+def fromPackageJson = {
+    def version = new JsonSlurper().parse(new File(repoRoot, "package.json")).version
+    def output = providers.exec {
+        workingDir repoRoot
+        commandLine "node", "scripts/release/nightly.js", "version", "v${version}"
+    }.standardOutput.asText.get()
+    output.readLines().findAll { it.contains("=") }.collectEntries { it.split("=", 2) as List }
+}
+
+def name = project.findProperty("mimirVersionName")
+def code = project.findProperty("mimirVersionCode")
+def local = name && code ? [:] : fromPackageJson()
+
+ext.mimirVersion = [
+    name: name ?: local.name,
+    code: (code ?: local.code) as Integer,
+]
