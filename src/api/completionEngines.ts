@@ -143,6 +143,9 @@ export class OpenAICompletionEngine implements CompletionEngine {
       if (streamed || !isModelNotLoaded(error)) {
         throw error;
       }
+      if (controller.signal.aborted) {
+        throw new RemoteModelRequestWithdrawnError();
+      }
       const ready = await ensureReady(controller.signal, {reread: true});
       if (controller.signal.aborted) {
         throw new RemoteModelRequestWithdrawnError();
