@@ -172,3 +172,86 @@ it('never shows a failed read as an empty history, and reads again on request', 
     store.sessionListError = false;
   }
 });
+
+describe('QA-102 pending conversation selection', () => {
+  afterEach(() => {
+    jest.mocked(chatSessionStore.setActiveSession).mockReset();
+  });
+
+  function pauseFirstRead() {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const select = jest.mocked(chatSessionStore.setActiveSession);
+    select.mockClear();
+    select.mockReturnValueOnce(pending);
+    return {select, finish};
+  }
+
+  it('stays on Documents if an earlier conversation finishes loading', async () => {
+    const {finish} = pauseFirstRead();
+    const view = renderDrawer();
+    fireEvent.press(view.getByLabelText('Coastal tides'));
+    fireEvent.press(view.getByTestId('drawer-item-documents'));
+    await waitFor(() => expect(view.getByText('Imported files')).toBeTruthy());
+    await act(async () => finish());
+    expect(Boolean(view.queryByText('Current conversation'))).toBe(false);
+    expect(view.getByText('Imported files')).toBeTruthy();
+  });
+
+  it('honors a second conversation choice before the first one loads', async () => {
+    const {select, finish} = pauseFirstRead();
+    const view = renderDrawer();
+    fireEvent.press(view.getByLabelText('Coastal tides'));
+    await act(async () => {
+      fireEvent.press(view.getByLabelText('Rain garden'));
+    });
+    await act(async () => finish());
+    expect(select.mock.calls).toEqual([['tide'], ['rain']]);
+    expect(view.getByText('Current conversation')).toBeTruthy();
+  });
+
+  it('does not switch screens if the selected conversation was removed', async () => {
+    const {finish} = pauseFirstRead();
+    const view = renderDrawer();
+    fireEvent.press(view.getByLabelText('Coastal tides'));
+    await act(async () => {
+      chatSessionStore.sessions = chatSessionStore.sessions.filter(
+        s => s.id !== 'tide',
+      );
+      finish();
+    });
+    expect(Boolean(view.queryByText('Current conversation'))).toBe(false);
+    expect(view.getByText('Local models')).toBeTruthy();
+  });
+
+  it('ignores the earlier load while the newer conversation is pending', async () => {
+    const {select, finish} = pauseFirstRead();
+    let finishSecond!: () => void;
+    select.mockReturnValueOnce(
+      new Promise<void>(resolve => {
+        finishSecond = resolve;
+      }),
+    );
+    const view = renderDrawer();
+    fireEvent.press(view.getByLabelText('Coastal tides'));
+    fireEvent.press(view.getByLabelText('Rain garden'));
+    await act(async () => finish());
+    expect(Boolean(view.queryByText('Current conversation'))).toBe(false);
+    fireEvent.press(view.getByLabelText('Rain garden'));
+    await act(async () => finishSecond());
+    expect(select.mock.calls).toEqual([['tide'], ['rain']]);
+    expect(view.getByText('Current conversation')).toBeTruthy();
+  });
+
+  it('opens the same pending chat just once', async () => {
+    const {select, finish} = pauseFirstRead();
+    const view = renderDrawer();
+    fireEvent.press(view.getByLabelText('Coastal tides'));
+    fireEvent.press(view.getByLabelText('Coastal tides'));
+    await act(async () => finish());
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(view.getByText('Current conversation')).toBeTruthy();
+  });
+});

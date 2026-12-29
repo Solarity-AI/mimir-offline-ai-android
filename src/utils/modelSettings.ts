@@ -24,14 +24,11 @@ export interface CompletionParamMetadata {
   step?: number;
 }
 
+// n_threads is a load setting: ModelStore takes its default and its maximum from
+// the device's cores, so it has no rule here.
 export const COMPLETION_PARAMS_METADATA: Partial<
   Record<keyof CompletionParams, CompletionParamMetadata>
 > = {
-  n_threads: {
-    // TODO: get number of cores from device
-    validation: {type: 'numeric', min: 1, max: 16, required: true},
-    defaultValue: defaultCompletionParams.n_threads,
-  },
   n_predict: {
     validation: {type: 'numeric', min: -1, required: true},
     defaultValue: defaultCompletionParams.n_predict,
@@ -132,6 +129,8 @@ export const COMPLETION_PARAMS_METADATA: Partial<
   },
 };
 
+const NUMERIC_STRING_PATTERN = /^-?(?:\d+\.?\d*|\.\d+)$/;
+
 // Validation helpers
 export const validateNumericField = (
   value: string | number,
@@ -141,26 +140,29 @@ export const validateNumericField = (
     return {isValid: true};
   }
 
-  const numValue = typeof value === 'string' ? parseInt(value, 10) : value;
-
-  if (
-    rule.required &&
-    (value === undefined || value === null || value === '')
-  ) {
-    return {
-      isValid: false,
-      errorMessage: 'This field is required',
-    };
+  if (value === undefined || value === null || value === '') {
+    if (rule.required) {
+      return {
+        isValid: false,
+        errorMessage: 'This field is required',
+      };
+    }
+    return {isValid: true};
   }
 
-  if (isNaN(numValue)) {
-    return {
-      isValid: !rule.required,
-      errorMessage: rule.required ? 'Please enter a valid number' : undefined,
-    };
+  let numValue: number;
+  if (typeof value === 'string') {
+    if (!NUMERIC_STRING_PATTERN.test(value)) {
+      return {isValid: false, errorMessage: 'Please enter a valid number'};
+    }
+    numValue = Number(value);
+  } else if (typeof value === 'number') {
+    numValue = value;
+  } else {
+    return {isValid: false, errorMessage: 'Please enter a valid number'};
   }
 
-  if (typeof value === 'string' && !/^-?\d*\.?\d*$/.test(value)) {
+  if (!Number.isFinite(numValue)) {
     return {isValid: false, errorMessage: 'Please enter a valid number'};
   }
 

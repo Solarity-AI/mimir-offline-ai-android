@@ -133,41 +133,44 @@ describe('HeaderRight', () => {
         expect(getByTestId('chat-generation-settings-sheet')).toBeTruthy();
       });
 
-      it('handles delete action with confirmation', async () => {
-        const {getByTestId, findByText} = renderWithI18n(<HeaderRight />);
-        const menuButton = getByTestId('menu-button');
-        fireEvent.press(menuButton);
+      it.each(['test-session', 'next-session'])(
+        'delegates deletion of the original chat while %s is active',
+        async activeId => {
+          const {getByTestId, findByText} = renderWithI18n(<HeaderRight />);
+          const menuButton = getByTestId('menu-button');
+          fireEvent.press(menuButton);
 
-        const deleteButton = await findByText('Delete');
-        fireEvent.press(deleteButton);
+          const deleteButton = await findByText('Delete');
+          fireEvent.press(deleteButton);
 
-        // Verify Alert was shown with correct options
-        expect(Alert.alert).toHaveBeenCalledWith(
-          'Delete Chat',
-          'Are you sure you want to delete this chat?',
-          expect.arrayContaining([
-            expect.objectContaining({text: 'Cancel'}),
-            expect.objectContaining({
-              text: 'Delete',
-              style: 'destructive',
-              onPress: expect.any(Function),
-            }),
-          ]),
-        );
+          // Verify Alert was shown with correct options
+          expect(Alert.alert).toHaveBeenCalledWith(
+            'Delete Chat',
+            'Are you sure you want to delete this chat?',
+            expect.arrayContaining([
+              expect.objectContaining({text: 'Cancel'}),
+              expect.objectContaining({
+                text: 'Delete',
+                style: 'destructive',
+                onPress: expect.any(Function),
+              }),
+            ]),
+          );
 
-        // Get the delete callback and call it
-        const alertCall = (Alert.alert as jest.Mock).mock.calls[0];
-        const deleteCallback = alertCall[2].find(
-          (button: any) => button.text === 'Delete',
-        ).onPress;
-        deleteCallback();
+          // Get the delete callback and call it
+          const alertCall = (Alert.alert as jest.Mock).mock.calls[0];
+          const deleteCallback = alertCall[2].find(
+            (button: any) => button.text === 'Delete',
+          ).onPress;
+          chatSessionStore.activeSessionId = activeId;
+          await deleteCallback();
 
-        // Verify the delete actions were called
-        expect(chatSessionStore.resetActiveSession).toHaveBeenCalled();
-        expect(chatSessionStore.deleteSession).toHaveBeenCalledWith(
-          'test-session',
-        );
-      });
+          expect(chatSessionStore.resetActiveSession).not.toHaveBeenCalled();
+          expect(chatSessionStore.deleteSession).toHaveBeenCalledWith(
+            'test-session',
+          );
+        },
+      );
 
       it('handles duplicate action', async () => {
         const {getByTestId, findByText} = renderWithI18n(<HeaderRight />);

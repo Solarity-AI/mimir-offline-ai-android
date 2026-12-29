@@ -1,5 +1,5 @@
 import type {MessageType} from '../../utils/types';
-import {splitReasoning, type ReasoningTags} from './reasoningSplit';
+import {ReasoningStreamSplitter, type ReasoningTags} from './reasoningSplit';
 
 const tagPairs: ReasoningTags[] = [
   'think',
@@ -46,6 +46,8 @@ interface ChatReply {
   content?: string;
   reasoningContent?: string;
   partial?: boolean;
+  /** Flush held-back tag prefixes; defaults to `!partial`. */
+  flush?: boolean;
   /** Delimiters from a loaded template when the native parser has no fields. */
   tags?: ReasoningTags;
   forcedOpen?: boolean;
@@ -61,6 +63,7 @@ export function readChatReply({
   content = '',
   reasoningContent = '',
   partial = false,
+  flush = !partial,
   tags: templateTags,
   forcedOpen = false,
 }: ChatReply): {reasoning: string; content: string} {
@@ -72,18 +75,24 @@ export function readChatReply({
   const matchesTags = ({open, close}: ReasoningTags) =>
     candidate.startsWith(open) ||
     (candidate.includes(close) && !candidate.includes(open));
+  const alreadySplit =
+    Boolean(parsed) && (Boolean(reasoning) || (Boolean(raw) && parsed !== raw));
   const tags =
-    templateTags && (forcedOpen || matchesTags(templateTags))
+    templateTags && ((forcedOpen && !alreadySplit) || matchesTags(templateTags))
       ? templateTags
       : tagPairs.find(matchesTags);
   if (tags) {
-    const split = splitReasoning(candidate, tags, {
+    const splitter = new ReasoningStreamSplitter(tags, {
       forcedOpen: !candidate.startsWith(tags.open),
     });
-    reasoning = reasoning || split.reasoning;
-    answer = split.content;
+    splitter.feed(candidate);
+    if (flush) {
+      splitter.flush();
+    }
+    reasoning = reasoning || splitter.reasoning;
+    answer = splitter.content;
   } else if (
-    partial &&
+    !flush &&
     candidate.length > 0 &&
     (templateTags?.open.startsWith(candidate) ||
       tagPairs.some(({open}) => open.startsWith(candidate)))

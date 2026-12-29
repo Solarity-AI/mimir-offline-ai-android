@@ -81,7 +81,6 @@ export const HeaderRight: React.FC = observer(() => {
             text: l10n.common.delete,
             style: 'destructive',
             onPress: async () => {
-              chatSessionStore.resetActiveSession();
               await chatSessionStore.deleteSession(session.id);
               closeMenu();
             },

@@ -109,6 +109,42 @@ describe('modelFolder plan', () => {
       expect(summary.flagged).toEqual([]);
     });
 
+    it.each(['unreadable', 'not-model', 'size-mismatch', 'hash-mismatch'])(
+      'QA-153 rejects an imported file when the scan reports %s',
+      status => {
+        const path = '/vis/copied.gguf';
+        const other = {path: '/vis/other.gguf', size: 303, status: 'ok'};
+        const summary = summarizeScan(
+          [{path, size: 101, status, error: 'scan failed'}, other],
+          [{path, size: 101, status: 'imported'}],
+          [],
+        );
+
+        expect(summary).toEqual({
+          toRegister: [other.path],
+          flagged: [{path, name: 'copied.gguf', status, error: 'scan failed'}],
+          modelCount: 1,
+          totalBytes: other.size,
+        });
+      },
+    );
+
+    it('flags a known file when a scan invalidates its import', () => {
+      const path = '/vis/known.gguf';
+      const summary = summarizeScan(
+        [{path, size: 128, status: 'size-mismatch'}],
+        [{path, size: 256, status: 'imported'}],
+        [path],
+      );
+
+      expect(summary.toRegister).toEqual([]);
+      expect(summary.flagged).toEqual([
+        {path, name: 'known.gguf', status: 'size-mismatch'},
+      ]);
+      expect(summary.modelCount).toBe(0);
+      expect(summary.totalBytes).toBe(0);
+    });
+
     it('clears a prior failure if a later entry succeeds and keeps failure if not', () => {
       const summary = summarizeScan(
         [{path: '/vis/a.gguf', size: 1024, status: 'ok'}],
