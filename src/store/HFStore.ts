@@ -36,6 +36,9 @@ class HFStore {
   isLoading = false;
   error: ErrorState | null = null;
   nextPageLink: string | null = null;
+  // A page belongs to the search that produced its cursor. Changing the
+  // search or mirror invalidates every pending response from the old one.
+  private searchVersion = 0;
   private lastFetchedNextLink: string | null = null;
   private lastFetchMoreAttempt: number = 0;
   private consecutiveSmallResults: number = 0;
@@ -155,6 +158,9 @@ class HFStore {
     if (result.value !== this.hfBaseUrl) {
       this.hfBaseUrl = result.value;
       // Results and the next-page link came from the old base.
+      this.searchVersion++;
+      this.isLoading = false;
+      this.error = null;
       this.models = [];
       this.nextPageLink = null;
       this.lastFetchedNextLink = null;
@@ -323,8 +329,15 @@ class HFStore {
     }
   }
 
+  private finishSearch(version: number) {
+    if (version === this.searchVersion) {
+      this.isLoading = false;
+    }
+  }
+
   // Fetch the models from the Hugging Face API
   async fetchModels() {
+    const version = ++this.searchVersion;
     this.isLoading = true;
     this.error = null;
 
@@ -349,13 +362,19 @@ class HFStore {
         authToken: authToken,
       });
 
-      let processedModels = processHFSearchResults(models);
+      if (version !== this.searchVersion) {
+        return;
+      }
+      const processedModels = processHFSearchResults(models);
 
       runInAction(() => {
         this.models = processedModels;
         this.nextPageLink = nextLink;
       });
     } catch (error) {
+      if (version !== this.searchVersion) {
+        return;
+      }
       runInAction(() => {
         this.isLoading = false;
         this.nextPageLink = null;
@@ -366,9 +385,7 @@ class HFStore {
         this.error = createErrorState(error, 'search', 'huggingface');
       });
     } finally {
-      runInAction(() => {
-        this.isLoading = false;
-      });
+      this.finishSearch(version);
     }
   }
 
@@ -392,6 +409,7 @@ class HFStore {
       );
       return;
     }
+    const version = this.searchVersion;
     this.lastFetchedNextLink = this.nextPageLink;
     this.lastFetchMoreAttempt = Date.now();
 
@@ -405,7 +423,10 @@ class HFStore {
         authToken: authToken,
       });
 
-      let processedModels = processHFSearchResults(models);
+      if (version !== this.searchVersion) {
+        return;
+      }
+      const processedModels = processHFSearchResults(models);
 
       runInAction(() => {
         // Track consecutive small results for pagination protection
@@ -421,13 +442,16 @@ class HFStore {
         this.nextPageLink = nextLink;
       });
     } catch (error) {
+      if (version !== this.searchVersion) {
+        return;
+      }
       runInAction(() => {
+        // Only a successful page should block the same cursor on retry.
+        this.lastFetchedNextLink = null;
         this.error = createErrorState(error, 'search', 'huggingface');
       });
     } finally {
-      runInAction(() => {
-        this.isLoading = false;
-      });
+      this.finishSearch(version);
     }
   }
 }
