@@ -54,7 +54,7 @@
     "chat-formatter": "^0.3.4",
     "date-fns": "^4.4.0",
     "dayjs": "^1.11.23",
-    "expr-eval": "^2.0.2",
+    "expr-eval-fork": "^3.0.3",
     "llama.rn": "0.13.0-rc.11",
     "mobx": "^7.1.8",
     "mobx-persist-store": "^1.1.8",
