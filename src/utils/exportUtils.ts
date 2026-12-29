@@ -11,6 +11,7 @@ import {buildBackupBundle} from './backupBundle';
 import {ensureLegacyStoragePermission} from './androidPermission';
 import {derivedText, userId} from './chat';
 import {getAbsoluteThumbnailPath, isLocalThumbnailPath} from './imageUtils';
+import type {ImportedChatSession} from './importUtils';
 import type {Pal} from '../types/pal';
 import type {Message} from '../database';
 
@@ -47,35 +48,48 @@ const toExportedMessage = (msg: Message) => {
     createdAt: msg.createdAt,
   };
 };
+
+async function readExportSession(sessionId: string) {
+  const data = await chatSessionRepository.getSessionById(sessionId);
+  if (!data) {
+    throw new Error('Session not found');
+  }
+
+  const {session, messages, completionSettings} = data;
+  return {
+    id: session.id,
+    title: session.title,
+    date: session.date,
+    messages: messages.map(toExportedMessage),
+    completionSettings: completionSettings
+      ? safeParseJsonObject(completionSettings.settings)
+      : {},
+    activePalId: session.activePalId,
+  };
+}
+
+async function readAllExportSessions() {
+  const sessions = await chatSessionRepository.getAllSessions();
+  const exported: ImportedChatSession[] = [];
+  // Read one chat at a time. A failed read must stop the whole export
+  // before a partial file can be written or shared.
+  for (const {id} of sessions) {
+    exported.push(await readExportSession(id));
+  }
+  return exported;
+}
+
 /**
  * Export a single chat session to a JSON file
  * @param sessionId The ID of the session to export
  */
 export const exportChatSession = async (sessionId: string): Promise<void> => {
   try {
-    // Get the session data
-    const sessionData = await chatSessionRepository.getSessionById(sessionId);
-    if (!sessionData) {
-      throw new Error('Session not found');
-    }
-
-    // Format the session data for export
-    const {session, messages, completionSettings} = sessionData;
-
-    const exportData = {
-      id: session.id,
-      title: session.title,
-      date: session.date,
-      messages: messages.map(toExportedMessage),
-      completionSettings: completionSettings
-        ? safeParseJsonObject(completionSettings.settings)
-        : {},
-      activePalId: session.activePalId,
-    };
+    const exportData = await readExportSession(sessionId);
 
     // Create a filename with the session title and date
     const timestamp = format(new Date(), 'yyyy-MM-dd_HH-mm-ss');
-    const sanitizedTitle = session.title
+    const sanitizedTitle = exportData.title
       .replace(/[^a-z0-9]/gi, '_')
       .toLowerCase();
     const filename = `chat_${sanitizedTitle}_${timestamp}.json`;
@@ -96,36 +110,7 @@ export const exportChatSession = async (sessionId: string): Promise<void> => {
  */
 export const exportAllChatSessions = async (): Promise<void> => {
   try {
-    // Get all sessions
-    const sessions = await chatSessionRepository.getAllSessions();
-
-    // Create an array to hold all exported sessions
-    const exportData: any[] = [];
-
-    // Process each session
-    for (const session of sessions) {
-      const sessionData = await chatSessionRepository.getSessionById(
-        session.id,
-      );
-      if (sessionData) {
-        const {
-          session: sessionInfo,
-          messages,
-          completionSettings,
-        } = sessionData;
-
-        exportData.push({
-          id: sessionInfo.id,
-          title: sessionInfo.title,
-          date: sessionInfo.date,
-          messages: messages.map(toExportedMessage),
-          completionSettings: completionSettings
-            ? safeParseJsonObject(completionSettings.settings)
-            : {},
-          activePalId: sessionInfo.activePalId,
-        });
-      }
-    }
+    const exportData = await readAllExportSessions();
 
     // Create a filename with the current date
     const timestamp = format(new Date(), 'yyyy-MM-dd_HH-mm-ss');
@@ -147,32 +132,7 @@ export const exportAllChatSessions = async (): Promise<void> => {
  */
 export const exportMimirBackup = async (): Promise<void> => {
   try {
-    const sessions = await chatSessionRepository.getAllSessions();
-    const exportedSessions: any[] = [];
-
-    for (const session of sessions) {
-      const sessionData = await chatSessionRepository.getSessionById(
-        session.id,
-      );
-      if (sessionData) {
-        const {
-          session: sessionInfo,
-          messages,
-          completionSettings,
-        } = sessionData;
-        exportedSessions.push({
-          id: sessionInfo.id,
-          title: sessionInfo.title,
-          date: sessionInfo.date,
-          messages: messages.map(toExportedMessage),
-          completionSettings: completionSettings
-            ? safeParseJsonObject(completionSettings.settings)
-            : {},
-          activePalId: sessionInfo.activePalId,
-        });
-      }
-    }
-
+    const exportedSessions = await readAllExportSessions();
     const bundle = buildBackupBundle({
       sessions: exportedSessions,
       models: modelStore.models,

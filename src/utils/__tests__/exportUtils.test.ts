@@ -15,6 +15,7 @@ import {
   exportLegacyChatSessions,
   exportChatSession,
   exportAllChatSessions,
+  exportMimirBackup,
   exportPal,
   exportAllPals,
   exportChatSessionAsMarkdown,
@@ -277,24 +278,50 @@ describe('exportUtils', () => {
         .mockResolvedValue(mockSessionData as any);
     });
 
-    it('should export all chat sessions successfully', async () => {
-      await exportAllChatSessions();
+    describe.each([
+      ['all chats', exportAllChatSessions],
+      ['Mimir backup', exportMimirBackup],
+    ] as const)('%s', (_, exportChats) => {
+      const writtenSessions = () => {
+        const data = JSON.parse((RNFS.writeFile as jest.Mock).mock.calls[0][1]);
+        return exportChats === exportMimirBackup ? data.sessions : data;
+      };
 
-      expect(chatSessionRepository.getAllSessions).toHaveBeenCalled();
-      expect(chatSessionRepository.getSessionById).toHaveBeenCalledTimes(2);
-      expect(RNFS.writeFile).toHaveBeenCalled();
-      expect(Share.open).toHaveBeenCalled();
-    });
+      it('exports each listed chat in order', async () => {
+        for (const session of mockSessions) {
+          (
+            chatSessionRepository.getSessionById as jest.Mock
+          ).mockResolvedValueOnce({...mockSessionData, session});
+        }
 
-    it('should handle empty sessions list', async () => {
-      (chatSessionRepository.getAllSessions as jest.Mock).mockResolvedValueOnce(
-        [],
-      );
+        await exportChats();
 
-      await exportAllChatSessions();
+        expect(writtenSessions()).toMatchObject(mockSessions);
+        expect(Share.open).toHaveBeenCalledTimes(1);
+      });
 
-      expect(RNFS.writeFile).toHaveBeenCalled();
-      expect(Share.open).toHaveBeenCalled();
+      it('writes nothing when a listed chat cannot be read', async () => {
+        (chatSessionRepository.getSessionById as jest.Mock)
+          .mockResolvedValueOnce(mockSessionData)
+          .mockResolvedValueOnce(null);
+
+        await expect(exportChats()).rejects.toThrow('Session not found');
+
+        expect(RNFS.writeFile).not.toHaveBeenCalled();
+        expect(RNFS.copyFile).not.toHaveBeenCalled();
+        expect(Share.open).not.toHaveBeenCalled();
+      });
+
+      it('allows an empty chat history', async () => {
+        (
+          chatSessionRepository.getAllSessions as jest.Mock
+        ).mockResolvedValueOnce([]);
+
+        await exportChats();
+
+        expect(writtenSessions()).toEqual([]);
+        expect(Share.open).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
