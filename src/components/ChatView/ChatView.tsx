@@ -379,6 +379,30 @@ export const ChatView = observer(
       }
     }, [initialInputText, onInitialTextConsumed]);
 
+    // A picker can finish after we leave a chat and even after we return.
+    // Each visit owns its selection. Text drafts are saved separately.
+    const activeSessionId = chatSessionStore.activeSessionId;
+    const imageVisit = React.useMemo(
+      () => ({sessionId: activeSessionId}),
+      [activeSessionId],
+    );
+    const currentImageVisit = React.useRef(imageVisit);
+    React.useLayoutEffect(() => {
+      if (currentImageVisit.current !== imageVisit) {
+        currentImageVisit.current = imageVisit;
+        setInputImages([]);
+      }
+    }, [imageVisit]);
+
+    const handleImagesChange = (images: string[]) => {
+      if (
+        currentImageVisit.current === imageVisit &&
+        chatSessionStore.activeSessionId === imageVisit.sessionId
+      ) {
+        setInputImages(images);
+      }
+    };
+
     // ============ DRAFT AUTOSAVE ============
     // Save draft on session switch, restore draft for new session
     const prevSessionId = usePrevious(chatSessionStore.activeSessionId);
@@ -497,9 +521,41 @@ export const ChatView = observer(
         if (chatSessionStore.isStopping) {
           return;
         }
-        const draftKey = chatSessionStore.activeSessionId ?? NEW_CHAT_DRAFT_KEY;
+        const sessionId = chatSessionStore.activeSessionId;
+        const draftKey = sessionId ?? NEW_CHAT_DRAFT_KEY;
         if (chatSessionStore.isEditMode) {
-          await chatSessionStore.commitEdit();
+          // A switch during deletion must not also save the edit as a draft.
+          setInputText('');
+          try {
+            await chatSessionStore.commitEdit();
+          } catch {
+            if (sessionId) restoreUndone({message, sessionId});
+            return;
+          }
+          if (
+            sessionId !== chatSessionStore.activeSessionId ||
+            currentImageVisit.current !== imageVisit
+          ) {
+            // The old question has already been removed. Save the replacement
+            // in its chat without sending it through the new composer.
+            if (sessionId) {
+              try {
+                await chatSessionStore.addMessageToSession(sessionId, {
+                  ...message,
+                  id: '',
+                  author: user,
+                  createdAt: Date.now(),
+                  metadata: {
+                    copyable: true,
+                    multimodal: !!message.imageUris?.length,
+                  },
+                });
+              } catch {
+                restoreUndone({message, sessionId});
+              }
+            }
+            return;
+          }
         }
         const sent = onSendPress(message);
         setInputText('');
@@ -511,7 +567,7 @@ export const ChatView = observer(
           restoreUndone(undone);
         }
       },
-      [onSendPress, restoreUndone],
+      [onSendPress, restoreUndone, imageVisit, user],
     );
 
     const handleCancelEdit = React.useCallback(() => {
@@ -1077,7 +1133,7 @@ export const ChatView = observer(
                     showImageUpload,
                     isVisionEnabled,
                     defaultImages: inputImages,
-                    onDefaultImagesChange: setInputImages,
+                    onDefaultImagesChange: handleImagesChange,
                     appendTranscript: composerShowsPromptText
                       ? undefined
                       : appendTranscript,
