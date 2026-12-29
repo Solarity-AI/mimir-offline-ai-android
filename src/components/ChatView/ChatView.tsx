@@ -379,6 +379,30 @@ export const ChatView = observer(
       }
     }, [initialInputText, onInitialTextConsumed]);
 
+    // A picker can finish after we leave a chat and even after we return.
+    // Each visit owns its selection. Text drafts are saved separately.
+    const activeSessionId = chatSessionStore.activeSessionId;
+    const imageVisit = React.useMemo(
+      () => ({sessionId: activeSessionId}),
+      [activeSessionId],
+    );
+    const currentImageVisit = React.useRef(imageVisit);
+    React.useLayoutEffect(() => {
+      if (currentImageVisit.current !== imageVisit) {
+        currentImageVisit.current = imageVisit;
+        setInputImages([]);
+      }
+    }, [imageVisit]);
+
+    const handleImagesChange = (images: string[]) => {
+      if (
+        currentImageVisit.current === imageVisit &&
+        chatSessionStore.activeSessionId === imageVisit.sessionId
+      ) {
+        setInputImages(images);
+      }
+    };
+
     // ============ DRAFT AUTOSAVE ============
     // Save draft on session switch, restore draft for new session
     const prevSessionId = usePrevious(chatSessionStore.activeSessionId);
@@ -1077,7 +1101,7 @@ export const ChatView = observer(
                     showImageUpload,
                     isVisionEnabled,
                     defaultImages: inputImages,
-                    onDefaultImagesChange: setInputImages,
+                    onDefaultImagesChange: handleImagesChange,
                     appendTranscript: composerShowsPromptText
                       ? undefined
                       : appendTranscript,
