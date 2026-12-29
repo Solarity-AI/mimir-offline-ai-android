@@ -330,8 +330,12 @@ export class DocumentIndexer {
             );
             return queryVector;
           },
-          search: (ids, vector, topK) => vectorIndex.search(ids, vector, topK),
-          readChunks: keys => repository.readChunks(keys),
+          search: (ids, vector, topK) =>
+            signal?.aborted
+              ? Promise.resolve([])
+              : vectorIndex.search(ids, vector, topK),
+          readChunks: keys =>
+            signal?.aborted ? Promise.resolve([]) : repository.readChunks(keys),
         });
 
       const chunks = await search().catch(async error => {
@@ -347,13 +351,22 @@ export class DocumentIndexer {
             if (!isBrokenIndex(reason)) {
               throw reason;
             }
+            if (signal?.aborted) {
+              return;
+            }
             // Not `failed`: the question can be stopped before its turn.
             await repository.setStatus(id, 'indexing');
             await prepare(id);
           });
         }
+        if (signal?.aborted) {
+          return [];
+        }
         return search();
       });
+      if (signal?.aborted) {
+        return {chunks: [], skipped: []};
+      }
       return {
         chunks,
         skipped: docIds
@@ -388,11 +401,18 @@ export class DocumentIndexer {
     const document = await repository.getDocument(id);
     // Until the end this status keeps a new vector file from being read with
     // the old chunks, also when the app is closed in between.
-    if (!document || !(await repository.setStatus(id, 'indexing'))) {
+    if (
+      signal?.aborted ||
+      !document ||
+      !(await repository.setStatus(id, 'indexing'))
+    ) {
       return false;
     }
     try {
       const {parts, pageCount, notice} = await this.readParts(document);
+      if (signal?.aborted || !(await repository.getDocument(id))) {
+        return false;
+      }
       const total = parts.reduce((sum, {text}) => sum + text.length, 0);
       const chunks: DocChunk[] = [];
       const vectors: number[] = [];
@@ -400,6 +420,9 @@ export class DocumentIndexer {
       for (const part of parts) {
         const waiting = chunkPart(id, part);
         for (let next = waiting.shift(); next; next = waiting.shift()) {
+          if (signal?.aborted) {
+            return false;
+          }
           const chunk = next;
           const vector = await this.callModel(model, () =>
             embedder.embedPassage(chunk.text),
