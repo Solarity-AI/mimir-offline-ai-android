@@ -59,47 +59,48 @@ export const useMessageActions = ({
         return;
       }
 
-      // If it's the user's message (only Text rows can be authored by
-      // the user), resubmit it.
-      if (message.type === 'text' && message.author.id === user.id) {
-        const messageText = message.text;
-        const relatedImages = message.imageUris;
-
-        await chatSessionStore.removeMessagesFromId(message.id, true);
-        await handleSendPress({
-          text: messageText,
-          type: 'text',
-          imageUris:
-            relatedImages && relatedImages.length > 0
-              ? relatedImages
-              : undefined,
-        });
+      const index = messages.findIndex(row => row.id === message.id);
+      if (index < 0) {
         return;
       }
 
-      // Assistant message (Text or AssistantTurn) — find and resubmit
-      // the last user message. The walk-back logic is index-based and
-      // doesn't depend on assistant text content, so AssistantTurn
-      // rows behave identically to legacy Text rows here.
-      const messageIndex = messages.findIndex(msg => msg.id === message.id);
-      const previousMessage = messages
-        .slice(messageIndex + 1)
-        .find(msg => msg.author.id === user.id && msg.type === 'text') as
-        MessageType.Text | undefined;
-
-      if (previousMessage && previousMessage.text) {
-        const messageText = previousMessage.text;
-        const relatedImages = previousMessage.imageUris;
-        await chatSessionStore.removeMessagesFromId(previousMessage.id, true);
-        await handleSendPress({
-          text: messageText,
-          type: 'text',
-          imageUris:
-            relatedImages && relatedImages.length > 0
-              ? relatedImages
-              : undefined,
-        });
+      // The list is newest first. An answer retries the preceding question.
+      const question =
+        message.type === 'text' && message.author.id === user.id
+          ? message
+          : messages
+              .slice(index + 1)
+              .find(row => row.author.id === user.id && row.type === 'text');
+      if (question?.type !== 'text') {
+        return;
       }
+      const {id, text, imageUris} = question;
+      if (question !== message && !text) {
+        return;
+      }
+      const sessionId = chatSessionStore.activeSessionId;
+      const modelId = modelStore.activeModelId;
+      await chatSessionStore.removeMessagesFromId(id, true);
+      if (
+        chatSessionStore.activeSessionId !== sessionId ||
+        modelStore.activeModelId !== modelId
+      ) {
+        // Drafts only store text. Restore a question with images as a row.
+        if (sessionId && imageUris?.length) {
+          await chatSessionStore.addMessageToSession(sessionId, {
+            ...question,
+            id: '',
+          });
+        } else {
+          chatSessionStore.restoreUnsentText(sessionId, text);
+        }
+        return;
+      }
+      await handleSendPress({
+        text,
+        type: 'text',
+        imageUris: imageUris?.length ? imageUris : undefined,
+      });
     },
     [messages, handleSendPress, user.id],
   );
@@ -112,8 +113,14 @@ export const useMessageActions = ({
       }
       const model = modelStore.availableModels.find(m => m.id === modelId);
       if (model) {
+        const sessionId = chatSessionStore.activeSessionId;
         await modelStore.selectModel(model);
-        await handleTryAgain(message);
+        if (
+          chatSessionStore.activeSessionId === sessionId &&
+          modelStore.activeModelId === modelId
+        ) {
+          await handleTryAgain(message);
+        }
       }
     },
     [handleTryAgain],

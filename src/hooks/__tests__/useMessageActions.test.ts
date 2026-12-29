@@ -180,6 +180,105 @@ describe('useMessageActions', () => {
     });
   });
 
+  describe('retrying a saved answer', () => {
+    const rows = [messages[1], messages[0]];
+    const retry = () =>
+      renderHook(() =>
+        useMessageActions({
+          user,
+          messages: rows,
+          handleSendPress: mockHandleSendPress,
+        }),
+      ).result.current;
+    const originalSession = chatSessionStore.activeSessionId;
+    const originalModel = modelStore.activeModelId;
+    const originalModels = modelStore.models;
+
+    beforeEach(() => {
+      chatSessionStore.activeSessionId = 'original';
+      modelStore.activeModelId = 'model-1';
+      modelStore.models = [
+        createModel({id: 'model-2', name: 'Model 2', isDownloaded: true}),
+      ];
+    });
+
+    afterEach(() => {
+      chatSessionStore.activeSessionId = originalSession;
+      modelStore.activeModelId = originalModel;
+      modelStore.models = originalModels;
+    });
+
+    it('ignores an answer which is no longer in the chat', async () => {
+      const actions = retry();
+      await actions.handleTryAgain({...rows[0], id: 'removed'});
+      expect(chatSessionStore.removeMessagesFromId).not.toHaveBeenCalled();
+      expect(mockHandleSendPress).not.toHaveBeenCalled();
+    });
+
+    it.each(['chat switched', 'model not loaded'])(
+      'keeps the messages when model selection finishes with %s',
+      async situation => {
+        jest.mocked(modelStore.selectModel).mockImplementationOnce(async () => {
+          if (situation === 'chat switched') {
+            modelStore.activeModelId = 'model-2';
+            chatSessionStore.activeSessionId = 'other';
+          }
+        });
+        await retry().handleTryAgainWith('model-2', rows[0]);
+        expect(modelStore.selectModel).toHaveBeenCalled();
+        expect(chatSessionStore.removeMessagesFromId).not.toHaveBeenCalled();
+        expect(mockHandleSendPress).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps an attached image in the original chat if the retry is interrupted', async () => {
+      const question = {...rows[1], imageUris: ['photo.png']};
+      jest
+        .mocked(chatSessionStore.removeMessagesFromId)
+        .mockImplementationOnce(async () => {
+          chatSessionStore.activeSessionId = 'other';
+        });
+      await retry().handleTryAgain(question);
+      expect(mockHandleSendPress).not.toHaveBeenCalled();
+      expect(chatSessionStore.addMessageToSession).toHaveBeenCalledWith(
+        'original',
+        expect.objectContaining({text: 'Hello', imageUris: ['photo.png']}),
+      );
+      expect(chatSessionStore.restoreUnsentText).not.toHaveBeenCalled();
+    });
+
+    it('does not resend if removing the old rows failed', async () => {
+      jest
+        .mocked(chatSessionStore.removeMessagesFromId)
+        .mockRejectedValueOnce(new Error('Storage failed'));
+      await expect(retry().handleTryAgain(rows[0])).rejects.toThrow(
+        'Storage failed',
+      );
+      expect(mockHandleSendPress).not.toHaveBeenCalled();
+    });
+
+    it.each(['chat', 'model'])(
+      'returns the question to its own draft when the %s changes during removal',
+      async change => {
+        jest
+          .mocked(chatSessionStore.removeMessagesFromId)
+          .mockImplementationOnce(async () => {
+            if (change === 'chat') {
+              chatSessionStore.activeSessionId = 'other';
+            } else {
+              modelStore.activeModelId = 'model-2';
+            }
+          });
+        await retry().handleTryAgain(rows[0]);
+        expect(mockHandleSendPress).not.toHaveBeenCalled();
+        expect(chatSessionStore.restoreUnsentText).toHaveBeenCalledWith(
+          'original',
+          'Hello',
+        );
+      },
+    );
+  });
+
   describe('handleTryAgainWith', () => {
     it('uses current model if model ID matches', async () => {
       const {result} = renderHook(() =>
@@ -217,6 +316,11 @@ describe('useMessageActions', () => {
         createModel({id: 'model-2', name: 'Model 2', isDownloaded: true}),
       ];
 
+      jest
+        .mocked(modelStore.selectModel)
+        .mockImplementationOnce(async model => {
+          modelStore.activeModelId = model.id;
+        });
       await act(async () => {
         await result.current.handleTryAgainWith('model-2', messages[0]);
       });
