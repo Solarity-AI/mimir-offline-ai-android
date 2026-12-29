@@ -47,6 +47,7 @@ export function openEventStream(
   const parser = new SSEParser();
   let lastProcessedLength = 0;
   let closed = false;
+  let callerClosed = false;
 
   const onSignalAbort = () => xhr.abort();
 
@@ -118,11 +119,17 @@ export function openEventStream(
     if (!finish()) {
       return;
     }
+    if (xhr.status !== 0 && !isSuccess(xhr.status)) {
+      handlers.onHttpError(xhr.status, xhr.responseText);
+      return;
+    }
     const chunk = unseenText();
     if (chunk) {
       handlers.onEvents(parser.feed(chunk));
     }
-    handlers.onLoad(parser.flush());
+    if (!callerClosed) {
+      handlers.onLoad(parser.flush());
+    }
   };
 
   xhr.onerror = () => {
@@ -147,6 +154,7 @@ export function openEventStream(
 
   return {
     close: () => {
+      callerClosed = true;
       if (finish()) {
         xhr.abort();
       }
