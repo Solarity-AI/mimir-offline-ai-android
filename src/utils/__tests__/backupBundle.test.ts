@@ -201,6 +201,36 @@ describe('backupBundle', () => {
     ).toThrow('missing id');
   });
 
+  it.each([undefined, null, 'unreadable', {id: 'm1'}])(
+    'rejects a damaged chat instead of importing an empty session for messages %p',
+    messages => {
+      const backup = {
+        format: MIMIR_BACKUP_FORMAT,
+        version: MIMIR_BACKUP_VERSION,
+        sessions: [
+          sampleSession(),
+          {id: 'session-2', title: 'Another chat', messages},
+        ],
+        modelSettings: [],
+      };
+      expect(() =>
+        parseBackupBundle(JSON.parse(JSON.stringify(backup))),
+      ).toThrow('messages must be an array');
+    },
+  );
+
+  it('keeps a deliberately empty chat alongside a populated chat', () => {
+    const parsed = parseBackupBundle({
+      format: MIMIR_BACKUP_FORMAT,
+      version: MIMIR_BACKUP_VERSION,
+      sessions: [sampleSession(), sampleSession({id: 'empty', messages: []})],
+      modelSettings: [],
+    });
+    expect(parsed.sessions.map(session => session.messages.length)).toEqual([
+      2, 0,
+    ]);
+  });
+
   it('sanitizes unsafe and non-array message imageUris in backup sessions', () => {
     const parsed = parseBackupBundle({
       format: MIMIR_BACKUP_FORMAT,

@@ -151,8 +151,10 @@ function validateBackupSession(raw: unknown): ImportedChatSession {
   if (!isRecord(raw) || typeof raw.title !== 'string' || !raw.title) {
     throw new Error('Invalid backup: session is missing a valid title');
   }
-  const rawMessages = Array.isArray(raw.messages) ? raw.messages : [];
-  const messages: ImportedMessage[] = rawMessages.map((msg: unknown) => {
+  if (!Array.isArray(raw.messages)) {
+    throw new Error('Invalid backup: session messages must be an array');
+  }
+  const messages: ImportedMessage[] = raw.messages.map((msg: unknown) => {
     if (!isRecord(msg) || typeof msg.author !== 'string' || !msg.author) {
       throw new Error('Invalid backup: message is missing author');
     }
