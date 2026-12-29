@@ -188,10 +188,9 @@ export class LocalEmbedder {
     ) {
       // The memory check does not know the loaded search model: count it.
       const check = await this.checkMemory(runtimeBytes);
-      if (!options.allowTight) {
-        // A question loaded it in tight memory: an import would keep it there.
-        requireMemory(candidate, check);
-      }
+      // A question loaded it in tight memory: an import would keep it there,
+      // and wont_fit is refused even when allowTight is true.
+      requireMemory(candidate, check, options.allowTight);
       return check;
     }
     if (this.context) {
@@ -235,7 +234,18 @@ export class LocalEmbedder {
     let question = text;
     let excess = await this.excessOf(prefix + question);
     while (excess > 1 && question !== '') {
-      question = question.slice(0, Math.floor(question.length / excess));
+      let cut = Math.floor(question.length / excess);
+      if (
+        cut > 0 &&
+        cut < question.length &&
+        question.charCodeAt(cut - 1) >= 0xd800 &&
+        question.charCodeAt(cut - 1) <= 0xdbff &&
+        question.charCodeAt(cut) >= 0xdc00 &&
+        question.charCodeAt(cut) <= 0xdfff
+      ) {
+        cut -= 1;
+      }
+      question = question.slice(0, cut);
       excess = await this.excessOf(prefix + question);
     }
     return this.embed(prefix + question);

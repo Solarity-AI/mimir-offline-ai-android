@@ -702,4 +702,30 @@ describe('OpenAICompletionEngine when the router has unloaded the model', () => 
     );
     expect(mockedStreamChat).toHaveBeenCalledTimes(1);
   });
+
+  it('withdraws without calling ensureReady reread when stopped during the first request', async () => {
+    const ensureReady = jest.fn().mockResolvedValue(true);
+    let rejectFirst!: (err: unknown) => void;
+    mockedStreamChat.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+    );
+    const engine = new OpenAICompletionEngine(ENDPOINT, {ensureReady});
+
+    const pending = engine.completion(params);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(ensureReady).toHaveBeenCalledTimes(1);
+    expect(mockedStreamChat).toHaveBeenCalledTimes(1);
+
+    await engine.stopCompletion();
+    rejectFirst(notLoaded());
+
+    await expect(pending).rejects.toBeInstanceOf(
+      RemoteModelRequestWithdrawnError,
+    );
+    expect(ensureReady).toHaveBeenCalledTimes(1);
+    expect(mockedStreamChat).toHaveBeenCalledTimes(1);
+  });
 });

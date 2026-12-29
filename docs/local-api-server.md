@@ -13,16 +13,13 @@ Any other path returns `404`, and a wrong method returns `405`.
 
 ## Authentication
 
-If you set an API key, send it as `Authorization: Bearer <key>`. A missing or wrong key returns `401`. Use a long random key: a web page can try keys as fast as the server answers.
+Every request requires an API key, sent as `Authorization: Bearer <key>`. Mimir creates a random key automatically when the server starts if none is set, and refuses every request with `401` when no key is set or when the key is missing or wrong. Use a long random key: a web page can try keys as fast as the server answers.
 
 ## Web apps
 
 Browsers send an `Origin` header with requests from web pages. Until you turn on **Allow web apps** (off by default; turn the server off to change it), every such request is refused with `403` and code `web_apps_off`. Apps and scripts, which send no `Origin`, are not affected.
 
-With **Allow web apps** on, web pages are treated like any other client:
-
-- With an API key set, they need the key.
-- With no key, any website you open can use the model while the server runs.
+With **Allow web apps** on, web pages are treated like any other client and must send the API key; if no key is set, requests are refused with `401`.
 
 CORS preflight (`OPTIONS`) requests are answered without the key, and every response to a web page carries `Access-Control-Allow-Origin: *`.
 
