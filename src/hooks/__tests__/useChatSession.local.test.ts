@@ -574,6 +574,41 @@ describe('a question that got no answer', () => {
       .filter((row: any) => row.role !== 'system')
       .map((row: any) => row.content);
 
+  it.each(['question', 'answer', 'document question'] as const)(
+    'keeps a reply with its question if another chat opens during the %s write',
+    async phase => {
+      realChatStore.sessions.push({
+        ...realChatStore.sessions[0],
+        id: 'other',
+        title: 'Another chat',
+        messages: [],
+      });
+      const insert = jest.mocked(chatSessionRepository.addMessageToSession);
+      const write = insert.getMockImplementation()!;
+      insert.mockImplementation(async (...args) => {
+        const row = await write(...args);
+        if (insert.mock.calls.length === (phase === 'answer' ? 2 : 1)) {
+          realChatStore.activeSessionId = 'other';
+        }
+        return row;
+      });
+      await openChat().ask(
+        question,
+        phase === 'document question'
+          ? {preparePrompt: async () => ({text: 'Excerpts', metadata: {}})}
+          : {},
+      );
+      expect(realChatStore.activeSessionId).toBe('other');
+      expect(insert.mock.calls.map(([id]) => id)).toEqual([
+        'local-chat',
+        'local-chat',
+      ]);
+      expect(realChatStore.currentSessionMessages).toEqual([]);
+      realChatStore.activeSessionId = 'local-chat';
+      expect(shown()).toEqual([question, 'All day.']);
+    },
+  );
+
   const places: Array<[string, string | null]> = [
     ['an open chat', 'local-chat'],
     ['a new chat', null],

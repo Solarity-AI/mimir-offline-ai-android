@@ -121,6 +121,7 @@ const localWindow = () =>
 // Offline chat uses the last completed checkpoint. Only the extended
 // interface runs its original tool-aware compaction during a send.
 const compactForSend = async ({
+  sessionId,
   rows,
   isMultimodalEnabled,
   systemMessages,
@@ -130,6 +131,7 @@ const compactForSend = async ({
   jinja,
   deps,
 }: {
+  sessionId: string;
   rows: MessageType.Any[];
   isMultimodalEnabled: boolean;
   systemMessages: Array<{role: 'system'; content: string}>;
@@ -143,7 +145,6 @@ const compactForSend = async ({
   const nCtx = deps?.localChatOnly
     ? localWindow()
     : modelStore.activeModelCaps.effectiveContextLength;
-  const sessionId = chatSessionStore.activeSessionId;
   if (!deps || !model || model.origin === ModelOrigin.REMOTE || !nCtx) {
     return undefined;
   }
@@ -168,7 +169,7 @@ const compactForSend = async ({
       return await localHistory({rows, nCtx, counter, fixedTokens});
     }
     const result = await compactHistory({
-      sessionId: sessionId!,
+      sessionId,
       entries: toHistoryEntries(rows, isMultimodalEnabled),
       fixedTokens,
       nCtx,
@@ -229,7 +230,8 @@ const prepareCompletion = async ({
   spoken,
   localSettings,
   compaction,
-  turn,
+  sessionId,
+  turnMetadata,
 }: {
   imageUris: string[];
   message: MessageType.PartialText;
@@ -243,11 +245,17 @@ const prepareCompletion = async ({
   spoken: boolean;
   localSettings?: CompletionParams;
   compaction?: ContextCompactionDeps;
-  /** The chat the answer belongs to, when that can be another one by now. */
-  turn?: {sessionId: string; metadata: Record<string, unknown>};
+  sessionId: string;
+  turnMetadata?: Record<string, unknown>;
 }) => {
   const sessionCompletionSettings =
-    localSettings ?? (await chatSessionStore.getCurrentCompletionSettings());
+    localSettings ??
+    (sessionId && sessionId !== chatSessionStore.activeSessionId
+      ? await chatSessionStore.resolveCompletionSettings(
+          sessionId,
+          chatSessionStore.sessions.find(s => s.id === sessionId)?.activePalId,
+        )
+      : await chatSessionStore.getCurrentCompletionSettings());
   const model = modelStore.activeModel;
   const stopWords =
     model?.origin === ModelOrigin.REMOTE
@@ -304,6 +312,7 @@ const prepareCompletion = async ({
   // which expands each step into assistant + tool API messages.
   const historyRows = currentMessages.filter(msg => msg.type !== 'image');
   const compacted = await compactForSend({
+    sessionId,
     rows: historyRows,
     isMultimodalEnabled,
     systemMessages,
@@ -438,20 +447,20 @@ const prepareCompletion = async ({
       // partial content.
       multimodal: hasImages,
       ...(spoken ? {spoken: true} : {}),
-      ...turn?.metadata,
+      ...turnMetadata,
     },
   };
 
-  if (turn) {
-    await chatSessionStore.addMessageToSession(turn.sessionId, emptyTurn);
+  if (turnMetadata || sessionId !== chatSessionStore.activeSessionId) {
+    await chatSessionStore.addMessageToSession(sessionId, emptyTurn);
   } else {
     await chatSessionStore.addMessageToCurrentSession(emptyTurn);
   }
 
   const messageInfo = {
     createdAt,
-    id: emptyTurn.id, // set by addMessageToCurrentSession
-    sessionId: turn?.sessionId ?? chatSessionStore.activeSessionId!,
+    id: emptyTurn.id,
+    sessionId,
   };
 
   const contextSize = modelStore.activeModelCaps.effectiveContextLength;
@@ -1160,6 +1169,21 @@ export const useChatSession = (
         s => s.id === chatSessionStore.activeSessionId,
       )?.title ?? NEW_SESSION_TITLE) === NEW_SESSION_TITLE;
     await addMessage(textMessage);
+    // A first question creates its chat. For an existing chat the user may
+    // already have opened a different one while the question was saving.
+    const answerSessionId = from ?? chatSessionStore.activeSessionId;
+    if (!answerSessionId) {
+      return;
+    }
+    const activeSession = chatSessionStore.sessions.find(
+      s => s.id === answerSessionId,
+    );
+    if (
+      !activeSession &&
+      answerSessionId !== chatSessionStore.activeSessionId
+    ) {
+      return;
+    }
     if (
       from &&
       (retryRows.length || unansweredRef.current.has(from)) &&
@@ -1178,9 +1202,6 @@ export const useChatSession = (
       runUi.holdAwake();
     }
 
-    const activeSession = chatSessionStore.sessions.find(
-      s => s.id === chatSessionStore.activeSessionId,
-    );
     if (firstLocalTurn && activeSession && selectedModelId) {
       startTitle(activeSession, selectedModelId, message.text);
     }
@@ -1205,8 +1226,7 @@ export const useChatSession = (
         : null;
 
     let modelMessage = message;
-    let turn:
-      {sessionId: string; metadata: Record<string, unknown>} | undefined;
+    let turnMetadata: Record<string, unknown> | undefined;
     if (localChatOnly && opts.preparePrompt && activeSession) {
       const sessionId = activeSession.id;
       const prepared = await unlessAborted(
@@ -1237,7 +1257,7 @@ export const useChatSession = (
         return;
       }
       modelMessage = {...message, text: prepared.text};
-      turn = {sessionId, metadata: prepared.metadata};
+      turnMetadata = prepared.metadata;
     }
 
     const systemMessages = resolveSystemMessages({
@@ -1261,7 +1281,8 @@ export const useChatSession = (
         : undefined,
       imageUris: imageUris || [],
       message: modelMessage,
-      turn,
+      sessionId: answerSessionId,
+      turnMetadata,
       systemMessages,
       contextId,
       assistant,
