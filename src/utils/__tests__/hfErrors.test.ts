@@ -175,4 +175,30 @@ describe('hfErrors', () => {
     );
     expect(hfModelPageUrl(undefined, 'not-a-repo')).toBeUndefined();
   });
+
+  it('resolves model page URL when Model stores author and bare repo separately or passes a file-level modelId', () => {
+    expect(
+      hfModelPageUrl({
+        author: 'meta-llama',
+        repo: 'Llama-3.2-3B-Instruct',
+      }),
+    ).toBe('https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct');
+
+    expect(
+      hfModelPageUrl({
+        repo: 'Llama-3.2-3B-Instruct',
+        hfModel: {id: 'meta-llama/Llama-3.2-3B-Instruct'},
+      }),
+    ).toBe('https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct');
+
+    expect(
+      hfModelPageUrl(
+        undefined,
+        'meta-llama/Llama-3.2-3B-Instruct/Llama-3.2-3B-Instruct-Q4_K_M.gguf',
+      ),
+    ).toBe('https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct');
+
+    expect(hfModelPageUrl({repo: '../..'})).toBeUndefined();
+    expect(hfModelPageUrl(undefined, './secret')).toBeUndefined();
+  });
 });

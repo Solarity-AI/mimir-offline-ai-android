@@ -132,6 +132,8 @@ export const COMPLETION_PARAMS_METADATA: Partial<
   },
 };
 
+const NUMERIC_STRING_PATTERN = /^-?(?:\d+\.?\d*|\.\d+)$/;
+
 // Validation helpers
 export const validateNumericField = (
   value: string | number,
@@ -141,26 +143,29 @@ export const validateNumericField = (
     return {isValid: true};
   }
 
-  const numValue = typeof value === 'string' ? parseInt(value, 10) : value;
-
-  if (
-    rule.required &&
-    (value === undefined || value === null || value === '')
-  ) {
-    return {
-      isValid: false,
-      errorMessage: 'This field is required',
-    };
+  if (value === undefined || value === null || value === '') {
+    if (rule.required) {
+      return {
+        isValid: false,
+        errorMessage: 'This field is required',
+      };
+    }
+    return {isValid: true};
   }
 
-  if (isNaN(numValue)) {
-    return {
-      isValid: !rule.required,
-      errorMessage: rule.required ? 'Please enter a valid number' : undefined,
-    };
+  let numValue: number;
+  if (typeof value === 'string') {
+    if (!NUMERIC_STRING_PATTERN.test(value)) {
+      return {isValid: false, errorMessage: 'Please enter a valid number'};
+    }
+    numValue = Number(value);
+  } else if (typeof value === 'number') {
+    numValue = value;
+  } else {
+    return {isValid: false, errorMessage: 'Please enter a valid number'};
   }
 
-  if (typeof value === 'string' && !/^-?\d*\.?\d*$/.test(value)) {
+  if (!Number.isFinite(numValue)) {
     return {isValid: false, errorMessage: 'Please enter a valid number'};
   }
 
