@@ -1372,6 +1372,12 @@ describe('chatSessionStore', () => {
   });
 
   describe('removeMessagesFromId', () => {
+    const deleteMessage = jest.spyOn(chatSessionRepository, 'deleteMessage');
+    const getSession = chatSessionRepository.getSessionById as jest.Mock;
+    const messageIds = () =>
+      chatSessionStore.sessions[0].messages.map(m => m.id);
+
+    const oldest = {...mockMessage, id: 'message1'};
     const mockMessage2 = {
       id: 'message2',
       text: 'Second message',
@@ -1396,91 +1402,74 @@ describe('chatSessionStore', () => {
         messages: [
           mockMessage3, // newest - user (message3)
           mockMessage2, // middle - assistant (message2)
-          mockMessage, // oldest - user (message1)
+          oldest, // oldest - user (message1)
         ],
         completionSettings: defaultCompletionSettings,
         settingsSource: 'pal' as 'pal' | 'custom',
       };
+      // A reload must see only the rows the store actually left in the database.
+      const rows = new Map(
+        session.messages.map(message => [message.id, message]),
+      );
+      deleteMessage.mockImplementation(async id => {
+        rows.delete(id);
+      });
+      getSession.mockImplementation(async (id: string) => {
+        if (id !== session.id) {
+          return null;
+        }
+        return {
+          session,
+          messages: Array.from(rows.values(), message => ({
+            id: message.id,
+            toMessageObject: () => message,
+          })),
+          completionSettings: {getSettings: () => defaultCompletionSettings},
+        };
+      });
+
       chatSessionStore.sessions = [session];
-      chatSessionStore.activeSessionId = 'session1';
+      chatSessionStore.activeSessionId = session.id;
     });
 
-    it('removes messages up to a specific ID (including the message)', async () => {
-      // TODO: this is cheating: we need to mock db so we can test this
-      (chatSessionRepository.getSessionById as jest.Mock).mockResolvedValueOnce(
-        {
-          session: {
-            id: 'session1',
-            title: 'Session 1',
-            date: new Date().toISOString(),
-          },
-          messages: [
-            {
-              toMessageObject: () => mockMessage,
-            },
-          ],
-          completionSettings: {
-            getSettings: () => defaultCompletionSettings,
-          },
-        },
-      );
-
-      await chatSessionStore.removeMessagesFromId(mockMessage2.id, true);
-
-      // Should remove mockMessage3 and mockMessage2, leaving only mockMessage
-      expect(chatSessionStore.sessions[0].messages.length).toBe(1);
-      expect(chatSessionStore.sessions[0].messages[0].id).toBe(mockMessage.id);
+    afterEach(() => {
+      deleteMessage.mockReset();
+      getSession.mockReset();
     });
 
-    it('removes messages up to a specific ID (excluding the message)', async () => {
-      // TODO: this is cheating: we need to mock db so we can test this
-      (chatSessionRepository.getSessionById as jest.Mock).mockResolvedValueOnce(
-        {
-          session: {
-            id: 'session1',
-            title: 'Session 1',
-            date: new Date().toISOString(),
-          },
-          messages: [
-            {
-              toMessageObject: () => mockMessage2,
-            },
-            {
-              toMessageObject: () => mockMessage,
-            },
-          ],
-          completionSettings: {
-            getSettings: () => defaultCompletionSettings,
-          },
-        },
-      );
+    it.each([
+      {include: true, remaining: [oldest.id]},
+      {include: false, remaining: [mockMessage2.id, oldest.id]},
+    ])(
+      'QA-155 keeps the same messages after reopening with includeMessage=$include',
+      async ({include, remaining}) => {
+        await chatSessionStore.removeMessagesFromId(mockMessage2.id, include);
+        expect(messageIds()).toEqual(remaining);
 
-      await chatSessionStore.removeMessagesFromId(mockMessage2.id, false);
+        const [session] = chatSessionStore.sessions;
+        chatSessionStore.sessions = [
+          {...session, messages: [], messagesLoaded: false},
+        ];
+        chatSessionStore.activeSessionId = null;
+        await chatSessionStore.setActiveSession(session.id);
 
-      // Should remove only mockMessage3, leaving mockMessage2 and mockMessage
-      expect(chatSessionStore.sessions[0].messages.length).toBe(2);
-      expect(chatSessionStore.sessions[0].messages[0].id).toBe(mockMessage2.id);
-      expect(chatSessionStore.sessions[0].messages[1].id).toBe(mockMessage.id);
-    });
+        expect(getSession).toHaveBeenCalledWith(session.id);
+        expect(messageIds()).toEqual(remaining);
+      },
+    );
 
     it('does nothing for non-existent message ID', async () => {
       await chatSessionStore.removeMessagesFromId('non-existent');
 
-      expect(chatSessionStore.sessions[0].messages.length).toBe(3);
+      expect(deleteMessage).not.toHaveBeenCalled();
+      expect(messageIds()).toEqual([
+        mockMessage3.id,
+        mockMessage2.id,
+        oldest.id,
+      ]);
     });
 
     it('clears the stale context-banner state when messages are removed', async () => {
-      (chatSessionRepository.getSessionById as jest.Mock).mockResolvedValueOnce(
-        {
-          session: {
-            id: 'session1',
-            title: 'Session 1',
-            date: new Date().toISOString(),
-          },
-          messages: [{toMessageObject: () => mockMessage}],
-          completionSettings: {getSettings: () => defaultCompletionSettings},
-        },
-      );
       chatSessionStore.lastCompletionResult = {
         used: 4096,
         contextFull: true,
