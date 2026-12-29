@@ -163,10 +163,30 @@ async function readTextFile(path: string): Promise<DocPage[]> {
 /** Raise it when `extractPages` gives other pages for the same file. */
 const SAVED_PAGES_VERSION = 2;
 
+function isSavedPage(value: unknown): value is DocPage {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as DocPage).page === 'number' &&
+    Number.isInteger((value as DocPage).page) &&
+    (value as DocPage).page >= 1 &&
+    typeof (value as DocPage).text === 'string'
+  );
+}
+
 async function readSavedPages(path: string): Promise<DocPage[] | null> {
   try {
     const saved = JSON.parse(await RNFS.readFile(path + SAVED_PAGES, 'utf8'));
-    return saved.version === SAVED_PAGES_VERSION ? saved.pages : null;
+    if (
+      typeof saved !== 'object' ||
+      saved === null ||
+      saved.version !== SAVED_PAGES_VERSION ||
+      !Array.isArray(saved.pages) ||
+      !saved.pages.every(isSavedPage)
+    ) {
+      return null;
+    }
+    return saved.pages;
   } catch {
     // Not there, or cut short when the app was closed.
     return null;
