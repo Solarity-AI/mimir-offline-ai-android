@@ -203,8 +203,13 @@ export class CapabilityProbe {
     target: ProbeTarget,
     fingerprint: string,
   ): Promise<ProbeVerdict | undefined> {
+    const generation = this.generation;
+    const stored = await this.load();
+    if (generation !== this.generation) {
+      return undefined;
+    }
     const ttl = this.deps.ttlMs ?? PROBE_TTL_MS;
-    const cached = (await this.load()).find(
+    const cached = stored.find(
       entry =>
         entry.fingerprint === fingerprint &&
         entry.target === target &&
@@ -234,7 +239,7 @@ export class CapabilityProbe {
       `[capability] probe ${target}:`,
       verdict.available ? 'available' : verdict.reason,
     );
-    if (verdict.reason !== 'probe-timeout') {
+    if (generation === this.generation && verdict.reason !== 'probe-timeout') {
       await this.save({fingerprint, target, lines, at: this.deps.now()});
     }
     return verdict;
@@ -261,6 +266,12 @@ export class CapabilityProbe {
                 (e.target === 'opencl' || e.target === 'hexagon') &&
                 typeof e.lines === 'object' &&
                 e.lines !== null &&
+                !Array.isArray(e.lines) &&
+                (e.lines.status === 'ok' ||
+                  e.lines.status === 'probe-crashed') &&
+                Object.values(e.lines).every(
+                  value => typeof value === 'string',
+                ) &&
                 typeof e.at === 'number',
             )
           : [];
@@ -281,8 +292,8 @@ export class CapabilityProbe {
   }
 
   private async save(entry: StoredProbe): Promise<void> {
-    // Only this device build's answers are worth keeping.
-    await this.load();
+    // lookup already loaded storage. Enqueue the write before clear can
+    // advance the generation and enqueue removal of the saved answers.
     const kept = (this.stored ?? []).filter(
       e => e.fingerprint === entry.fingerprint && e.target !== entry.target,
     );

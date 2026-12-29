@@ -273,6 +273,66 @@ describe('CapabilityProbe', () => {
     });
   });
 
+  it.each([
+    {saved: []},
+    {saved: {status: 'ok', 'opencl.device.name': 5}},
+    {saved: {status: 'probe-unavailable'}},
+    {saved: {status: 'probe-timeout'}},
+  ])(
+    'rechecks the device for an unusable saved answer (%j)',
+    async ({saved}) => {
+      storage.data.set(
+        PROBE_STORAGE_KEY,
+        JSON.stringify([
+          {fingerprint: 'build-1', target: 'opencl', lines: saved, at: clock},
+        ]),
+      );
+      const run = jest.fn().mockResolvedValue(lines(OPENCL_OK));
+      expect(await probe(run).verdict('opencl', 'build-1')).toMatchObject({
+        available: true,
+      });
+      expect(run).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a newer result when a probe started before clear finishes last', async () => {
+    let finish!: (text: string) => void;
+    const first = new Promise<string>(resolve => (finish = resolve));
+    const run = jest.fn().mockReturnValueOnce(first).mockResolvedValue(CRASHED);
+    const p = probe(run);
+    const previous = p.verdict('opencl', 'build-1');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(run).toHaveBeenCalledTimes(1);
+    await p.clear();
+    expect(await p.verdict('opencl', 'build-1')).toMatchObject({
+      available: false,
+    });
+    finish(lines(OPENCL_OK));
+    await previous;
+    expect(await probe(run).verdict('opencl', 'build-1')).toMatchObject({
+      available: false,
+      reason: 'probe-crashed',
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start a stale device check when cleared during a storage read', async () => {
+    let finish!: (value: null) => void;
+    const pending = new Promise<null>(resolve => (finish = resolve));
+    jest.spyOn(storage, 'getItem').mockReturnValueOnce(pending);
+    const run = jest.fn().mockResolvedValue(lines(OPENCL_OK));
+    const p = probe(run);
+    const previous = p.verdict('opencl', 'build-1');
+    await p.clear();
+    finish(null);
+    expect(await previous).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+    expect(storage.data.has(PROBE_STORAGE_KEY)).toBe(false);
+    expect(await p.verdict('opencl', 'build-1')).toMatchObject({
+      available: true,
+    });
+  });
+
   it('clear() forgets every answer', async () => {
     const run = jest.fn().mockResolvedValue(CRASHED);
     const p = probe(run);
