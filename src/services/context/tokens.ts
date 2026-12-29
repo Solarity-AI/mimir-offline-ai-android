@@ -79,16 +79,21 @@ export function createTokenCounter(tokenize?: Tokenize): TokenCounter {
     if (cached !== undefined) {
       return cached;
     }
-    let count = estimateTokens(text);
+    let count: number;
     if (tokenize) {
+      // A temporary fallback must not replace a successful concurrent count
+      // or prevent the next send from trying the model again.
       try {
         const result = await tokenize(text);
-        if (Array.isArray(result?.tokens)) {
-          count = result.tokens.length;
+        if (!Array.isArray(result?.tokens)) {
+          return estimateTokens(text);
         }
+        count = result.tokens.length;
       } catch {
-        // Keep the estimate.
+        return estimateTokens(text);
       }
+    } else {
+      count = estimateTokens(text);
     }
     if (cache.size >= MAX_CACHED_TEXTS) {
       cache.clear();

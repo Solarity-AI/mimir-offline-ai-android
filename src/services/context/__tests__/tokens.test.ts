@@ -68,3 +68,54 @@ describe('createTokenCounter', () => {
     expect(withCall).toBeGreaterThan(MESSAGE_OVERHEAD_TOKENS + 5);
   });
 });
+
+describe('tokenizer recovery', () => {
+  it('uses the model count on the next send after a temporary error', async () => {
+    const tokenize = jest
+      .fn(async () => ({tokens: [1, 2, 3, 4]}))
+      .mockRejectedValueOnce(new Error('tokenizer busy'));
+    const counter = createTokenCounter(tokenize);
+    const text = 'abcdef';
+    expect(await counter.countText(text)).toBe(estimateTokens(text));
+    expect(await counter.countText(text)).toBe(4);
+    expect(await counter.countText(text)).toBe(4);
+    expect(tokenize).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the successful count if an earlier read fails later', async () => {
+    let fail!: (error: Error) => void;
+    const slow = new Promise<{tokens: number[]}>((_, reject) => {
+      fail = reject;
+    });
+    const tokenize = jest
+      .fn(async () => ({tokens: [1, 2, 3]}))
+      .mockReturnValueOnce(slow);
+    const counter = createTokenCounter(tokenize);
+    const earlier = counter.countText('hello world');
+    expect(await counter.countText('hello world')).toBe(3);
+    fail(new Error('unavailable'));
+    await earlier;
+    expect(await counter.countText('hello world')).toBe(3);
+    expect(tokenize).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a malformed count and still charges for both images', async () => {
+    const tokenize = jest
+      .fn(async () => ({tokens: [1]}))
+      .mockResolvedValueOnce({} as {tokens: number[]});
+    const counter = createTokenCounter(tokenize);
+    const text = 'hello 🌞';
+    const read = () =>
+      counter.countMessage({
+        role: 'user',
+        content: [
+          {type: 'image_url', image_url: {url: 'file://a.jpg'}},
+          {type: 'text', text},
+          {type: 'image_url', image_url: {url: 'file://b.jpg'}},
+        ],
+      });
+    const fixed = MESSAGE_OVERHEAD_TOKENS + 2 * IMAGE_TOKEN_ESTIMATE;
+    expect(await read()).toBe(fixed + estimateTokens(text));
+    expect(await read()).toBe(fixed + 1);
+  });
+});
