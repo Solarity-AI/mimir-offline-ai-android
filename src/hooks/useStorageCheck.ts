@@ -33,33 +33,32 @@ export const useStorageCheck = (
     isOk: true,
     message: '',
   });
-  //const [freeDiskStorage, setFreeDiskStorage] = useState<number | null>(null);
+  // The store updates these fields on the same model object.
+  const skipCheck =
+    model.isDownloaded || model.isLocal || model.origin === ModelOrigin.LOCAL;
 
   // Effect to check storage and set up periodic checking if enabled
   useEffect(() => {
-    if (
-      model.isDownloaded ||
-      model.isLocal ||
-      model.origin === ModelOrigin.LOCAL
-    ) {
+    if (skipCheck) {
       setStorageStatus(prev =>
         prev.isOk && prev.message === '' ? prev : {isOk: true, message: ''},
       );
       return;
     }
 
-    const abortController = new AbortController();
+    let sequence = 0;
 
     const checkStorage = async () => {
+      const current = ++sequence;
       try {
         const isEnoughSpace = await hasEnoughSpace(model);
-        if (abortController.signal.aborted) {
+        if (current !== sequence) {
           return;
         }
 
         if (!isEnoughSpace) {
           const freeDisk = await DeviceInfo.getFreeDiskStorage('important');
-          if (abortController.signal.aborted) {
+          if (current !== sequence) {
             return;
           }
 
@@ -80,7 +79,7 @@ export const useStorageCheck = (
           });
         }
       } catch (error) {
-        if (!abortController.signal.aborted) {
+        if (current === sequence) {
           console.error('Storage check failed:', error);
           setStorageStatus({isOk: false, message: l10n.storage.checkFailed});
         }
@@ -94,12 +93,12 @@ export const useStorageCheck = (
     }
 
     return () => {
-      abortController.abort();
+      ++sequence;
       if (intervalId) {
         clearInterval(intervalId);
       }
     };
-  }, [model, enablePeriodicCheck, checkInterval, l10n]);
+  }, [model, skipCheck, enablePeriodicCheck, checkInterval, l10n]);
 
   return storageStatus;
 };
