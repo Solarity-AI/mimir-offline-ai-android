@@ -191,9 +191,12 @@ export const useDeepLinking = () => {
     if (Platform.OS === 'ios' && NativeModules.DeepLinkModule) {
       return;
     }
+    // The launch URL can resolve after a newer link or after cleanup. Checking
+    // the parked request instead would reopen a sheet the user dismissed.
+    let ignoreLaunchUrl = false;
     Linking.getInitialURL()
       .then(url => {
-        if (url && isHubLink(url)) {
+        if (!ignoreLaunchUrl && url && isHubLink(url)) {
           handleHubRunLink(url);
         }
       })
@@ -207,6 +210,7 @@ export const useDeepLinking = () => {
     try {
       sub = Linking.addEventListener('url', ({url}) => {
         if (url && isHubLink(url)) {
+          ignoreLaunchUrl = true;
           handleHubRunLink(url);
         }
       });
@@ -215,6 +219,7 @@ export const useDeepLinking = () => {
     }
 
     return () => {
+      ignoreLaunchUrl = true;
       sub?.remove();
     };
   }, [handleHubRunLink]);
