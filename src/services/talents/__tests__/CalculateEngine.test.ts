@@ -162,7 +162,7 @@ describe('CalculateEngine', () => {
     expect(result.summary).toMatch(/log\(E\) = 1/);
   });
 
-  // SEC-2: expr-eval defaults `allowMemberAccess: true`, which exposes
+  // SEC-2: the parser defaults `allowMemberAccess: true`, which exposes
   // `(0).constructor.constructor("…")()` as a sandbox escape on any RN
   // runtime where Hermes is disabled and Function() can be invoked. The
   // engine pins the parser to `{allowMemberAccess: false}` so member
@@ -176,6 +176,19 @@ describe('CalculateEngine', () => {
       expect(result.summary).toMatch(/failed to evaluate/);
     }
   });
+
+  // expr-eval 2.0.2 resolved these names through Object.prototype, so an
+  // expression could reach and call the Object constructor.
+  it.each(['constructor', '__proto__', 'map(constructor, [1])'])(
+    'rejects the prototype name in %s',
+    async expression => {
+      const result = await engine.execute({expression});
+      expect(result.type).toBe('error');
+      if (result.type === 'error') {
+        expect(result.errorMessage).toMatch(/prototype access/);
+      }
+    },
+  );
 
   it('rejects recursive function definitions, assignments, and string concatenation (DoS lockdown)', async () => {
     for (const expression of [
