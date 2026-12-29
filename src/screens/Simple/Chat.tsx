@@ -354,7 +354,25 @@ export const SimpleChat = observer(() => {
     };
   };
 
+  // Dropping an old lookup must not close the store. Other screens use it.
+  const documentLookup = useRef(0);
+  useEffect(() => {
+    const invalidate = () => {
+      documentLookup.current += 1;
+    };
+    const unsubscribe = navigation.addListener('blur', invalidate);
+    return () => {
+      unsubscribe();
+      invalidate();
+    };
+  }, [navigation, draftKey]);
+
   const askDocuments = async () => {
+    const request = ++documentLookup.current;
+    const sessionId = chatSessionStore.activeSessionId;
+    const isCurrent = () =>
+      documentLookup.current === request &&
+      chatSessionStore.activeSessionId === sessionId;
     try {
       // The list is only read when it is needed, not at each start of the app.
       if (
@@ -364,9 +382,10 @@ export const SimpleChat = observer(() => {
         await documentStore.open();
       }
     } catch {
-      Alert.alert(documentCopy.openFailed);
+      if (isCurrent()) Alert.alert(documentCopy.openFailed);
       return;
     }
+    if (!isCurrent()) return;
     if (documentStore.searchable.length > 0) {
       documentStore.setAsking('all');
     } else {
@@ -409,6 +428,8 @@ export const SimpleChat = observer(() => {
   };
 
   const newChat = () => {
+    // Two blank chats have the same draft key.
+    documentLookup.current += 1;
     setStarterGroup(group => (group + 1) % candidExamples.length);
     Keyboard.dismiss();
     chatSessionStore.clearDraft(NEW_CHAT_DRAFT_KEY);

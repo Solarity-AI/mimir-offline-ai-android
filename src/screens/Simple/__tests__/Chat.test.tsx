@@ -1,5 +1,5 @@
 import React from 'react';
-import {Text} from 'react-native';
+import {Alert, Text} from 'react-native';
 import {observable, runInAction} from 'mobx';
 import {createDrawerNavigator} from '@react-navigation/drawer';
 
@@ -372,6 +372,107 @@ describe('asking documents', () => {
       store.asked = [];
     });
   });
+
+  it.each([
+    ['new chat', true],
+    ['new chat', false],
+    ['models', true],
+    ['models', false],
+    ['stay', true],
+    ['stay', false],
+  ] as const)(
+    'finishes the first document lookup after choosing %s with ready files %s',
+    async (choice, ready) => {
+      let finish!: () => void;
+      const pending = new Promise<void>(resolve => {
+        finish = resolve;
+      });
+      runInAction(() => {
+        store.searchable = [];
+        store.isLoaded = false;
+        store.searchModelState = 'checking';
+      });
+      store.open.mockImplementationOnce(async () => {
+        await pending;
+        runInAction(() => {
+          store.isLoaded = true;
+          store.searchModelState = 'ready';
+          store.searchable = ready ? [bike] : [];
+        });
+      });
+      const view = renderChat();
+      fireEvent.press(view.getByTestId('documents-ask'));
+      expect(store.open).toHaveBeenCalledTimes(1);
+      if (choice === 'new chat') {
+        fireEvent.press(view.getByLabelText('New chat'));
+        expect(store.setAsking).toHaveBeenCalledWith(null);
+      } else if (choice === 'models') {
+        fireEvent.press(view.getByLabelText('Switch model, Local model'));
+        expect(await view.findByText('Choose a downloaded model')).toBeTruthy();
+      }
+      await act(async () => {
+        finish();
+        await pending;
+      });
+      const shouldAsk = choice === 'stay' && ready;
+      expect(
+        store.setAsking.mock.calls.some(([value]) => value === 'all'),
+      ).toBe(shouldAsk);
+      expect(!!view.queryByText('Imported files')).toBe(
+        choice === 'stay' && !ready,
+      );
+      expect(!!view.queryByText('Choose a downloaded model')).toBe(
+        choice === 'models',
+      );
+      expect(!!view.queryByTestId('asked-documents')).toBe(shouldAsk);
+    },
+  );
+
+  it.each(['current', 'replaced', 'another chat'])(
+    'shows a document lookup error only for the original request (%s)',
+    async choice => {
+      let fail!: (error: Error) => void;
+      const pending = new Promise<void>((_, reject) => {
+        fail = reject;
+      });
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const original = chatSessionStore.activeSessionId;
+      const initial = store.isLoaded;
+      try {
+        runInAction(() => {
+          store.isLoaded = false;
+        });
+        store.open.mockReturnValueOnce(pending);
+        const view = renderChat();
+        fireEvent.press(view.getByTestId('documents-ask'));
+        expect(store.open).toHaveBeenCalledTimes(1);
+        if (choice === 'replaced') {
+          await act(async () =>
+            fireEvent.press(view.getByTestId('documents-ask')),
+          );
+          expect(store.setAsking).toHaveBeenCalledWith('all');
+        }
+        if (choice === 'another chat') {
+          act(() => {
+            runInAction(() => {
+              chatSessionStore.activeSessionId = 'other';
+            });
+          });
+        }
+        await act(async () => {
+          fail(new Error('Unable to open documents'));
+          await pending.catch(() => undefined);
+        });
+        expect(alert).toHaveBeenCalledTimes(choice === 'current' ? 1 : 0);
+      } finally {
+        alert.mockRestore();
+        runInAction(() => {
+          store.isLoaded = initial;
+          chatSessionStore.activeSessionId = original;
+        });
+      }
+    },
+  );
 
   const sendOne = async () => {
     const view = renderChat();
