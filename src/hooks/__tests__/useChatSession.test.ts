@@ -1,3 +1,4 @@
+import React from 'react';
 import {LlamaContext} from 'llama.rn';
 import {AccessibilityInfo} from 'react-native';
 import {renderHook, act, waitFor} from '@testing-library/react-native';
@@ -26,6 +27,7 @@ import {
 } from '../../store';
 
 import {l10n} from '../../locales';
+import {L10nContext} from '../../utils';
 import {assistant} from '../../utils/chat';
 import {ModelOrigin, type MessageType} from '../../utils/types';
 import {
@@ -208,27 +210,46 @@ describe('useChatSession', () => {
     });
   });
 
-  it('should handle model not loaded scenario', async () => {
-    modelStore.context = undefined;
-    modelStore.engine = undefined;
-    const {result} = renderHook(() =>
-      useChatSession({current: null}, textMessage.author, assistant),
-    );
+  it.each(['en', 'es'] as const)(
+    'shows one %s notice and restores the draft when no model is loaded',
+    async locale => {
+      modelStore.context = undefined;
+      modelStore.engine = undefined;
+      const {result} = renderHook(
+        () => useChatSession({current: null}, textMessage.author, assistant),
+        {
+          wrapper: ({children}) =>
+            React.createElement(
+              L10nContext.Provider,
+              {value: l10n[locale]},
+              children,
+            ),
+        },
+      );
 
-    await act(async () => {
-      await result.current.handleSendPress(textMessage);
-    });
+      await act(async () => {
+        await result.current.handleSendPress(textMessage);
+      });
 
-    // TODO: fix this test:         "text": "Model not loaded. Please initialize the model.",
-    expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledWith({
-      author: assistant,
-      createdAt: expect.any(Number),
-      id: expect.any(String),
-      text: l10n.en.chat.modelNotLoaded,
-      type: 'text',
-      metadata: {system: true},
-    });
-  });
+      expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledWith({
+        author: assistant,
+        createdAt: expect.any(Number),
+        id: expect.any(String),
+        text: l10n[locale].chat.modelNotLoaded,
+        type: 'text',
+        metadata: {system: true},
+      });
+      expect(chatSessionStore.restoreUnsentText).toHaveBeenCalledTimes(1);
+      expect(chatSessionStore.restoreUnsentText).toHaveBeenCalledWith(
+        'session-1',
+        textMessage.text,
+      );
+      expect(applyChatTemplateSpy).not.toHaveBeenCalled();
+    },
+  );
 
   it('should handle general errors during completion', async () => {
     const errorMessage = 'Some general error';
