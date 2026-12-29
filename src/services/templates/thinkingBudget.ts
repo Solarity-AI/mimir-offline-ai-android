@@ -48,7 +48,11 @@ export function thinkingBudgetForContext(
   if (typeof nCtx !== 'number' || !Number.isFinite(nCtx) || nCtx <= 0) {
     return DEFAULT_THINKING_BUDGET_TOKENS;
   }
-  const room = Math.max(0, nCtx - Math.max(0, promptTokens));
+  const safePrompt =
+    typeof promptTokens === 'number' && Number.isFinite(promptTokens)
+      ? Math.max(0, promptTokens)
+      : 0;
+  const room = Math.max(0, nCtx - safePrompt);
   return Math.min(
     DEFAULT_THINKING_BUDGET_TOKENS,
     Math.max(MIN_THINKING_BUDGET_TOKENS, Math.floor(room / 2)),
@@ -77,10 +81,14 @@ export function withThinkingBudget<T extends ApiCompletionParams>(
     thinking_budget_message: message,
     ...rest
   } = params;
+  const fallback =
+    typeof defaultBudget === 'number' && Number.isFinite(defaultBudget)
+      ? Math.floor(defaultBudget)
+      : DEFAULT_THINKING_BUDGET_TOKENS;
   const budget =
     typeof requested === 'number' && Number.isFinite(requested)
       ? Math.floor(requested)
-      : Math.floor(defaultBudget);
+      : fallback;
   if (budget < 0) {
     return rest as T;
   }

@@ -46,6 +46,14 @@ describe('withThinkingBudget', () => {
       withThinkingBudget({thinking_budget_tokens: Number.NaN})
         .thinking_budget_tokens,
     ).toBe(DEFAULT_THINKING_BUDGET_TOKENS);
+    expect(
+      withThinkingBudget({} as ApiCompletionParams, Number.NaN)
+        .thinking_budget_tokens,
+    ).toBe(DEFAULT_THINKING_BUDGET_TOKENS);
+    expect(
+      withThinkingBudget({} as ApiCompletionParams, Number.POSITIVE_INFINITY)
+        .thinking_budget_tokens,
+    ).toBe(DEFAULT_THINKING_BUDGET_TOKENS);
   });
 
   it('does not change the params it was given', () => {
@@ -60,6 +68,12 @@ describe('thinkingBudgetForContext', () => {
     expect(thinkingBudgetForContext(undefined)).toBe(4096);
     expect(thinkingBudgetForContext(0)).toBe(4096);
     expect(thinkingBudgetForContext(Number.NaN)).toBe(4096);
+  });
+
+  it('treats non-finite prompt token counts as zero', () => {
+    expect(thinkingBudgetForContext(2048, Number.NaN)).toBe(1024);
+    expect(thinkingBudgetForContext(2048, Number.POSITIVE_INFINITY)).toBe(1024);
+    expect(thinkingBudgetForContext(2048, Number.NEGATIVE_INFINITY)).toBe(1024);
   });
 
   it('is half the room the prompt leaves', () => {
