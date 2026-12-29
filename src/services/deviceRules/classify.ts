@@ -2,8 +2,10 @@ import {
   Classifier,
   CpuHeuristicRule,
   DeviceFamilyRule,
+  DeviceRules,
   DeviceSignals,
   SocClass,
+  SocRuntimeDefaults,
   Tier,
 } from './types';
 
@@ -12,6 +14,23 @@ import {
 // and a hardcoded floor guarantees totality even if a malformed file lacks it.
 
 export type ClassifyPlatform = 'ios' | 'android';
+
+// A tier or a related chip name is insufficient evidence for load settings.
+export function runtimeDefaultsForSoc(
+  rules: DeviceRules,
+  socModel: DeviceSignals['socModel'],
+): SocRuntimeDefaults | undefined {
+  const {socDefaults} = rules;
+  if (
+    rules.platform !== 'android' ||
+    !socModel ||
+    !socDefaults ||
+    !Object.prototype.hasOwnProperty.call(socDefaults, socModel)
+  ) {
+    return undefined;
+  }
+  return socDefaults[socModel];
+}
 
 const parseIdMajor = (machine: string): number | null => {
   // e.g. "iPhone15,2" -> 15

@@ -11,6 +11,7 @@ import {
   RuleCandidate,
   RuleDraft,
   RuleMmproj,
+  SocRuntimeDefaults,
   Tier,
   TierMatrixEntry,
 } from './types';
@@ -78,6 +79,44 @@ const asStringMap = (v: unknown): Record<string, string> | undefined => {
     }
   }
   return out;
+};
+
+// Each entry describes a single tested combination. Never assemble a
+// partial rule from the valid fields of an otherwise invalid entry.
+const parseSocDefaults = (value: unknown): DeviceRules['socDefaults'] => {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const defaults: Record<string, SocRuntimeDefaults> = Object.create(null);
+  for (const [soc, raw] of Object.entries(value)) {
+    if (!soc.trim() || !isObject(raw)) {
+      continue;
+    }
+
+    const {
+      backend,
+      threads,
+      n_gpu_layers: nGpuLayers,
+      flash_attn: flashAttn,
+      kv_type: kvType,
+    } = raw;
+    if (
+      (backend !== 'cpu' && backend !== 'opencl' && backend !== 'hexagon') ||
+      typeof threads !== 'number' ||
+      !Number.isSafeInteger(threads) ||
+      threads < 1 ||
+      typeof nGpuLayers !== 'number' ||
+      !Number.isSafeInteger(nGpuLayers) ||
+      nGpuLayers < 0 ||
+      typeof flashAttn !== 'boolean' ||
+      (kvType !== 'f16' && kvType !== 'q8_0' && kvType !== 'q4_0')
+    ) {
+      continue;
+    }
+    defaults[soc] = {backend, threads, nGpuLayers, flashAttn, kvType};
+  }
+  return Object.keys(defaults).length ? defaults : undefined;
 };
 
 const parseRamBands = (v: unknown): RamBand[] => {
@@ -398,6 +437,8 @@ export function parseDeviceRules(
     rulesVersion,
     schemaVersion,
     classifier: parseClassifier(raw.classifier),
+    socDefaults:
+      platform === 'android' ? parseSocDefaults(raw.soc_defaults) : undefined,
     tiers: parseTiers(raw.tiers, toCoreVersion(appVersion)),
   };
 }
