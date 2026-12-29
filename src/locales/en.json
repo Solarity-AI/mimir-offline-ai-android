@@ -1055,6 +1055,7 @@
       "resetToServerDefaultAccessibilityLabel": "Reset {{name}} to the server default, {{value}}"
     },
     "chatGenerationSettingsSheet": {
+      "saveFailed": "Could not save chat settings. Try again.",
       "invalidValues": "Invalid Values",
       "invalidNumericValuesMessage": "Must be a valid number",
       "pleaseCorrect": "Please correct the following:",

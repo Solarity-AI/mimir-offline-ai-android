@@ -85,7 +85,8 @@ jest.mock('../../../store', () => ({
       top_k: 50,
       top_p: 0.95,
     },
-    updateSessionCompletionSettings: jest.fn(),
+    updateSessionCompletionSettings: jest.fn().mockResolvedValue(true),
+    applySessionSettingsToGlobal: jest.fn().mockResolvedValue(true),
     setNewChatCompletionSettings: jest.fn(),
   },
   defaultCompletionSettings: {
@@ -217,6 +218,89 @@ describe('ChatGenerationSettingsSheet', () => {
     expect(defaultProps.onClose).toHaveBeenCalled();
   });
 
+  it('applies the original chat as preset before closing the sheet', async () => {
+    const {getByText} = render(
+      <ChatGenerationSettingsSheet
+        {...defaultProps}
+        onClose={() => {
+          chatSessionStore.activeSessionId = 'next-chat';
+        }}
+      />,
+    );
+    try {
+      await act(async () => {
+        fireEvent.press(getByText('Save as Preset'));
+      });
+      expect(
+        chatSessionStore.updateSessionCompletionSettings,
+      ).toHaveBeenCalledWith(expect.any(Object), 'test-session');
+      expect(
+        chatSessionStore.applySessionSettingsToGlobal,
+      ).toHaveBeenCalledWith('test-session');
+    } finally {
+      chatSessionStore.activeSessionId = 'test-session';
+    }
+  });
+
+  it('keeps the form open if the preset cannot be saved', async () => {
+    (
+      chatSessionStore.applySessionSettingsToGlobal as jest.Mock
+    ).mockRejectedValueOnce(new Error('write failed'));
+    const {getByText} = render(
+      <ChatGenerationSettingsSheet {...defaultProps} />,
+    );
+
+    await act(async () => {
+      await fireEvent.press(getByText('Save as Preset'));
+    });
+
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Error',
+      'Could not save chat settings. Try again.',
+    );
+  });
+
+  it('keeps the previous preset when validation fails', async () => {
+    (validateCompletionSettings as jest.Mock).mockReturnValueOnce({
+      errors: {temperature: 'Out of range'},
+    });
+    const {getByText} = render(
+      <ChatGenerationSettingsSheet {...defaultProps} />,
+    );
+    await act(async () => {
+      fireEvent.press(getByText('Save as Preset'));
+    });
+
+    expect(
+      chatSessionStore.applySessionSettingsToGlobal,
+    ).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps the form open and leaves the preset alone if the session write fails', async () => {
+    (
+      chatSessionStore.updateSessionCompletionSettings as jest.Mock
+    ).mockResolvedValueOnce(false);
+    const {getByText} = render(
+      <ChatGenerationSettingsSheet {...defaultProps} />,
+    );
+
+    await act(async () => {
+      fireEvent.press(getByText('Save as Preset'));
+    });
+
+    expect(
+      chatSessionStore.applySessionSettingsToGlobal,
+    ).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Error',
+      'Could not save chat settings. Try again.',
+    );
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+  });
+
   it('handles save settings correctly for new chat', async () => {
     // Temporarily modify the mock to simulate no active session
     const originalSessions = chatSessionStore.sessions;
@@ -257,7 +341,7 @@ describe('ChatGenerationSettingsSheet', () => {
 
     expect(
       chatSessionStore.updateSessionCompletionSettings,
-    ).toHaveBeenCalledWith(defaultCompletionSettings);
+    ).toHaveBeenCalledWith(defaultCompletionSettings, 'test-session');
   });
 
   it('validates numeric values before saving', async () => {

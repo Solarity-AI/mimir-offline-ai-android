@@ -736,8 +736,10 @@ class ChatSessionStore {
   }
 
   async setNewChatCompletionSettings(settings: CompletionParams) {
-    this.newChatCompletionSettings = settings;
     await chatSessionRepository.saveGlobalCompletionSettings(settings);
+    runInAction(() => {
+      this.newChatCompletionSettings = settings;
+    });
   }
 
   async resetNewChatCompletionSettings() {
@@ -1251,46 +1253,48 @@ class ChatSessionStore {
     }
   }
 
-  async updateSessionCompletionSettings(settings: CompletionParams) {
-    if (this.activeSessionId) {
-      const session = this.sessions.find(s => s.id === this.activeSessionId);
-      if (session) {
-        try {
-          // Update in database
-          await chatSessionRepository.updateSessionCompletionSettings(
-            this.activeSessionId,
-            settings,
-          );
-          await chatSessionRepository.setSessionSettingsSource(
-            this.activeSessionId,
-            'custom',
-          );
+  // Callers that resolve settings asynchronously can capture the chat
+  // before that read. Both writes must stay on the same chat.
+  async updateSessionCompletionSettings(
+    settings: CompletionParams,
+    id = this.activeSessionId,
+  ) {
+    if (!id || !this.sessions.some(session => session.id === id)) {
+      return false;
+    }
 
-          // Update local state directly - no need to reload from database
-          runInAction(() => {
-            session.completionSettings = settings;
-            session.settingsSource = 'custom'; // Mark as using custom settings
-          });
-        } catch (error) {
-          console.error('Failed to update session completion settings:', error);
+    try {
+      await chatSessionRepository.updateSessionCompletionSettings(id, settings);
+      await chatSessionRepository.setSessionSettingsSource(id, 'custom');
+
+      runInAction(() => {
+        // A list refresh may have replaced the entry during the save.
+        const session = this.sessions.find(s => s.id === id);
+        if (session) {
+          session.completionSettings = settings;
+          session.settingsSource = 'custom';
         }
-      }
+      });
+      return true;
+    } catch (error) {
+      console.error('Failed to update session completion settings:', error);
+      return false;
     }
   }
 
   async updateSessionSettingsSource(source: 'pal' | 'custom') {
-    if (this.activeSessionId) {
-      const session = this.sessions.find(s => s.id === this.activeSessionId);
-      if (session) {
-        await chatSessionRepository.setSessionSettingsSource(
-          this.activeSessionId,
-          source,
-        );
-        runInAction(() => {
-          session.settingsSource = source;
-        });
-      }
+    const id = this.activeSessionId;
+    if (!id || !this.sessions.some(session => session.id === id)) {
+      return;
     }
+
+    await chatSessionRepository.setSessionSettingsSource(id, source);
+    runInAction(() => {
+      const session = this.sessions.find(s => s.id === id);
+      if (session) {
+        session.settingsSource = source;
+      }
+    });
   }
 
   setNewChatSettingsSource(source: 'pal' | 'custom') {
@@ -1313,15 +1317,14 @@ class ChatSessionStore {
   }
 
   // Apply current session settings to global settings
-  async applySessionSettingsToGlobal() {
-    if (this.activeSessionId) {
-      const session = this.sessions.find(s => s.id === this.activeSessionId);
-      if (session) {
-        await this.setNewChatCompletionSettings({
-          ...session.completionSettings,
-        });
-      }
+  async applySessionSettingsToGlobal(id = this.activeSessionId) {
+    const session = this.sessions.find(s => s.id === id);
+    if (!session) {
+      return false;
     }
+
+    await this.setNewChatCompletionSettings({...session.completionSettings});
+    return true;
   }
 
   // Reset current session settings to match global settings

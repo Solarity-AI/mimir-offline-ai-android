@@ -1209,6 +1209,165 @@ describe('chatSessionStore', () => {
       );
     });
 
+    const selectFirstChat = () => {
+      chatSessionStore.sessions = ['a', 'b'].map(id => ({
+        id,
+        title: id,
+        date: new Date().toISOString(),
+        messages: [],
+        messagesLoaded: true,
+        completionSettings: defaultCompletionSettings,
+        settingsSource: 'pal' as const,
+      }));
+      chatSessionStore.activeSessionId = 'a';
+    };
+
+    it('updates a refreshed chat when changing just its settings source', async () => {
+      selectFirstChat();
+      (
+        chatSessionRepository.setSessionSettingsSource as jest.Mock
+      ).mockResolvedValueOnce(undefined);
+      const saving = chatSessionStore.updateSessionSettingsSource('custom');
+      chatSessionStore.sessions = chatSessionStore.sessions.map(s => ({...s}));
+      await saving;
+      expect(chatSessionStore.sessions.map(s => s.settingsSource)).toEqual([
+        'custom',
+        'pal',
+      ]);
+    });
+
+    it.each(['switch', 'reset', 'refresh'])(
+      'finishes a pending settings save on its original chat after a %s',
+      async action => {
+        selectFirstChat();
+        let finish!: () => void;
+        const write = new Promise<void>(resolve => {
+          finish = resolve;
+        });
+        (
+          chatSessionRepository.updateSessionCompletionSettings as jest.Mock
+        ).mockReturnValueOnce(write);
+        (
+          chatSessionRepository.setSessionSettingsSource as jest.Mock
+        ).mockResolvedValueOnce(undefined);
+
+        const settings = {...defaultCompletionSettings, temperature: 0.42};
+        const saving =
+          chatSessionStore.updateSessionCompletionSettings(settings);
+        if (action === 'switch') {
+          await chatSessionStore.setActiveSession('b');
+        } else if (action === 'reset') {
+          chatSessionStore.resetActiveSession();
+        } else {
+          chatSessionStore.sessions = chatSessionStore.sessions.map(s => ({
+            ...s,
+          }));
+        }
+        finish();
+        await saving;
+
+        expect(
+          chatSessionRepository.updateSessionCompletionSettings,
+        ).toHaveBeenCalledWith('a', settings);
+        expect(
+          chatSessionRepository.setSessionSettingsSource,
+        ).toHaveBeenCalledWith('a', 'custom');
+        expect(chatSessionStore.sessions[0]).toMatchObject({
+          id: 'a',
+          completionSettings: settings,
+          settingsSource: 'custom',
+        });
+        expect(chatSessionStore.sessions[1]).toMatchObject({
+          id: 'b',
+          completionSettings: defaultCompletionSettings,
+          settingsSource: 'pal',
+        });
+      },
+    );
+
+    it('keeps an explicitly targeted settings save on the previous chat', async () => {
+      selectFirstChat();
+      await chatSessionStore.setActiveSession('b');
+      const settings = {...defaultCompletionSettings, enable_thinking: true};
+      await chatSessionStore.updateSessionCompletionSettings(settings, 'a');
+      expect(
+        chatSessionRepository.updateSessionCompletionSettings,
+      ).toHaveBeenCalledWith('a', settings);
+      expect(
+        chatSessionRepository.setSessionSettingsSource,
+      ).toHaveBeenCalledWith('a', 'custom');
+      expect(chatSessionStore.activeSessionId).toBe('b');
+      expect(chatSessionStore.sessions[1].settingsSource).toBe('pal');
+    });
+
+    it('ignores an explicit target that was deleted during a settings read', async () => {
+      selectFirstChat();
+      await chatSessionStore.updateSessionCompletionSettings(
+        defaultCompletionSettings,
+        'missing',
+      );
+      expect(
+        chatSessionRepository.updateSessionCompletionSettings,
+      ).not.toHaveBeenCalled();
+      expect(
+        chatSessionRepository.setSessionSettingsSource,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('copies the original chat to the preset after a switch', async () => {
+      selectFirstChat();
+      const previous = chatSessionStore.newChatCompletionSettings;
+      chatSessionStore.sessions[0].completionSettings = {
+        ...defaultCompletionSettings,
+        temperature: 0.42,
+      };
+      (
+        chatSessionRepository.saveGlobalCompletionSettings as jest.Mock
+      ).mockResolvedValueOnce(undefined);
+      try {
+        await chatSessionStore.setActiveSession('b');
+        await chatSessionStore.applySessionSettingsToGlobal('a');
+        expect(
+          chatSessionRepository.saveGlobalCompletionSettings,
+        ).toHaveBeenCalledWith(expect.objectContaining({temperature: 0.42}));
+      } finally {
+        chatSessionStore.newChatCompletionSettings = previous;
+      }
+    });
+
+    it('reports a failed settings save without marking the chat custom', async () => {
+      selectFirstChat();
+      (
+        chatSessionRepository.updateSessionCompletionSettings as jest.Mock
+      ).mockRejectedValueOnce(new Error('write failed'));
+      await expect(
+        chatSessionStore.updateSessionCompletionSettings(
+          defaultCompletionSettings,
+        ),
+      ).resolves.toBe(false);
+      expect(
+        chatSessionRepository.setSessionSettingsSource,
+      ).not.toHaveBeenCalled();
+      expect(chatSessionStore.sessions[0].settingsSource).toBe('pal');
+    });
+
+    it('preserves the preset in memory when the database rejects a new value', async () => {
+      const previous = {...defaultCompletionSettings, temperature: 0.2};
+      chatSessionStore.newChatCompletionSettings = previous;
+      (
+        chatSessionRepository.saveGlobalCompletionSettings as jest.Mock
+      ).mockRejectedValueOnce(new Error('write failed'));
+
+      await expect(
+        chatSessionStore.setNewChatCompletionSettings({
+          ...previous,
+          temperature: 0.9,
+        }),
+      ).rejects.toThrow('write failed');
+
+      expect(chatSessionStore.newChatCompletionSettings).toEqual(previous);
+    });
+
     it('sets new chat completion settings', async () => {
       const newSettings = {
         ...defaultCompletionSettings,
