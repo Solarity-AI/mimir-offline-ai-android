@@ -66,6 +66,9 @@ export class DocumentStore {
   asking: 'all' | readonly string[] | null = null;
   /** A stopped search can still run while the next one starts. */
   private searches = 0;
+  // A list read and a model file check can finish in different orders.
+  private listRead = 0;
+  private modelCheck = 0;
 
   constructor() {
     makeAutoObservable(this, {
@@ -79,6 +82,7 @@ export class DocumentStore {
         }),
       onComplete: () => {
         runInAction(() => {
+          this.modelCheck += 1;
           this.searchModelState = 'ready';
         });
         this.finishCutShort();
@@ -190,6 +194,7 @@ export class DocumentStore {
     if (this.searchModelState !== 'missing') {
       return;
     }
+    this.modelCheck += 1;
     this.searchModelState = 'downloading';
     this.downloadProgress = 0;
     this.downloadError = null;
@@ -220,6 +225,7 @@ export class DocumentStore {
       await RNFS.unlink(modelPath);
     }
     runInAction(() => {
+      this.modelCheck += 1;
       this.searchModelState = 'missing';
     });
   }
@@ -262,7 +268,12 @@ export class DocumentStore {
     try {
       for (const id of ids) {
         await documentIndexer.deleteDocument(id);
-        runInAction(() => this.errors.delete(id));
+        runInAction(() => {
+          this.errors.delete(id);
+          // A download or an older visit can finish before the final refresh.
+          // It must not restart indexing a document that is already gone.
+          this.documents = this.documents.filter(item => item.id !== id);
+        });
       }
     } finally {
       await this.readDocuments();
@@ -328,7 +339,17 @@ export class DocumentStore {
   }
 
   private async readDocuments(): Promise<void> {
+    const read = ++this.listRead;
+    const previous = this.documents;
     const documents = await documentRepository.getDocuments();
+    if (read !== this.listRead) {
+      return;
+    }
+    // A new import or deletion changed the list during the read. Get a
+    // fresh snapshot so changes on disk and in the visible list both survive.
+    if (previous !== this.documents) {
+      return this.readDocuments();
+    }
     runInAction(() => {
       this.documents = documents;
       this.isLoaded = true;
@@ -336,18 +357,22 @@ export class DocumentStore {
   }
 
   private async findSearchModel(): Promise<void> {
+    const check = ++this.modelCheck;
     const {id} = searchModelFile;
     if (!downloadManager.isDownloading(id)) {
       // Android goes on with a download while the app is closed.
       await downloadManager.syncWithActiveDownloads([searchModelFile]);
     }
     const isOnPhone = await RNFS.exists(getSearchModel().modelPath);
+    if (check !== this.modelCheck) {
+      return;
+    }
     runInAction(() => {
       if (downloadManager.isDownloading(id)) {
         this.searchModelState = 'downloading';
         // The next event can take long, for example without a network.
         this.downloadProgress = downloadManager.getDownloadProgress(id);
-      } else if (this.searchModelState !== 'ready') {
+      } else {
         this.searchModelState = isOnPhone ? 'ready' : 'missing';
       }
     });
@@ -355,6 +380,7 @@ export class DocumentStore {
 
   /** Without an error when the user stopped it. */
   private endDownload(error: unknown) {
+    this.modelCheck += 1;
     this.searchModelState = 'missing';
     this.downloadProgress = 0;
     this.downloadError =
