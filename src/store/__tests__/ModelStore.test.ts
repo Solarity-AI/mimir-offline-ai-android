@@ -538,12 +538,7 @@ describe('ModelStore', () => {
             origin: ModelOrigin.HF,
             hfModel: {...record, specs: {_id: 'a', id: record.id, gguf}},
           },
-          {
-            ...presetModelFixture,
-            id: 'no-record',
-            origin: ModelOrigin.HF,
-            hfModel: undefined,
-          },
+          {...presetModelFixture, id: 'no-record', hfModel: undefined},
         ];
         return Promise.resolve();
       });
