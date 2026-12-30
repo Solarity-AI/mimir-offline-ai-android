@@ -155,9 +155,12 @@ export const calculateChatMessages = (
         'day',
       );
 
+      // A date header between 2 messages ends the group. The gap is absolute
+      // because the clock of the phone can be set back between them.
       nextMessageInGroup =
         nextMessageSameAuthor &&
-        nextMessage!.createdAt! - message.createdAt! <= 60000;
+        !(nextMessageDifferentDay && showDateHeaders) &&
+        Math.abs(nextMessage!.createdAt! - message.createdAt!) <= 60000;
     }
 
     if (isFirst && messageHasCreatedAt && showDateHeaders) {
@@ -174,7 +177,7 @@ export const calculateChatMessages = (
       {
         ...message,
         nextMessageInGroup,
-        // TODO: Check this
+        // Extra space below the last message of a group
         offset: !nextMessageInGroup ? 12 : 0,
         showName:
           notMyMessage &&
