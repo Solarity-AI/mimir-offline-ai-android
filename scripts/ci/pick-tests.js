@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+// Picks the unit tests a change can reach. The "Unit tests" step of ci.yml runs
+// this on pull requests; nightly-tests.yml runs every test each night.
+//
+// A test is picked when
+//   1. Jest finds the changed file among its imports, also through other files
+//      (jest --findRelatedTests), or
+//   2. it reads files from the disk, which no import shows, and it names the
+//      changed file or lists folders. A script it starts counts as part of it.
+// Every test runs when a file changed that all of them depend on (SHARED), when
+// a file was deleted, and when the base commit cannot be read.
+//
+// Usage: node scripts/ci/pick-tests.js --base <ref> [--run | --text-only]
+//   --base       the commit before the change; HEAD is the commit after it
+//   (no option)  print the picked test files, 1 per line
+//   --run        run them with Jest
+//   --text-only  print "yes" when only text files changed, else "no"
+//
+// Exit 0: done. With --run: the exit code of Jest. 2: the picker failed, so the
+// check is red and not green without a test.
+
+const {spawnSync} = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const JEST = 'node_modules/jest/bin/jest.js';
+
+// Files every test depends on: packages and their patches, the settings of Jest,
+// Babel and TypeScript, the shared test helpers and mocks, the workflows and
+// this script.
+const SHARED = [
+  /^\.github\/(?:workflows|actions)\//,
+  /^(?:package\.json|yarn\.lock|\.nvmrc|\.npmrc|\.yarnrc)$/,
+  /^patches\//,
+  /^scripts\/postinstall\.sh$/,
+  /^(?:jest|babel)\.config\.js$/,
+  /^tsconfig\.json$/,
+  /^jest\/(?!__tests__\/)/,
+  /^__mocks__\//,
+  /^scripts\/ci\/pick-tests\.js$/,
+];
+
+const TEXT = /\.(?:md|txt)$|^LICENSE$/;
+
+// Code that reads files or starts programs with Node, or loads a module whose
+// path it builds.
+const READS_DISK =
+  /(?:require\(|from )['"](?:node:)?(?:fs|fs\/promises|child_process)['"]|require\(`/;
+// Code that finds its files by itself, so their names are not in its text: it
+// lists a folder, or puts a name together, as in `${name}.yml`.
+const LISTS_FOLDERS = /readdir|ls-files|git grep|\bglob|\$\{[\w.]+\}\.[a-z]/;
+
+// Of these, the code that can meet a text file: it lists every tracked file or
+// says the ending.
+const LISTS_TEXT = /ls-files|git grep|\.(?:md|txt)\b/;
+
+function git(root, ...args) {
+  const r = spawnSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status !== 0) {
+    throw new Error(`git ${args[0]}: ${(r.stderr || '').trim()}`);
+  }
+  return r.stdout;
+}
+
+// The changed files as [{status, file}], or null when the base cannot be read.
+// A renamed file is a deleted file plus an added one.
+function changedFiles(root, base) {
+  let out;
+  try {
+    git(root, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`);
+    out = git(
+      root,
+      'diff',
+      '--no-renames',
+      '--name-status',
+      '-z',
+      base,
+      'HEAD',
+    );
+  } catch {
+    return null;
+  }
+  const parts = out.split('\0');
+  const files = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    files.push({status: parts[i][0], file: parts[i + 1]});
+  }
+  return files;
+}
+
+// Why every test must run, or null.
+function reasonForAll(changed) {
+  if (!changed) {
+    return 'the base commit cannot be read';
+  }
+  if (changed.length === 0) {
+    return 'no changed file was found';
+  }
+  const deleted = changed.find(c => c.status === 'D');
+  if (deleted) {
+    return `${deleted.file} was deleted`;
+  }
+  const shared = changed.find(c => SHARED.some(rule => rule.test(c.file)));
+  return shared ? `every test depends on ${shared.file}` : null;
+}
+
+// The code and scripts that read files from the disk: [{file, text}].
+function diskReaders(root) {
+  return (
+    git(root, 'ls-files', '-z')
+      .split('\0')
+      .filter(f => /\.(?:[jt]sx?|sh)$/.test(f) && !f.startsWith('e2e/'))
+      // Its test needs no other rule: all it reads is in SHARED.
+      .filter(f => !/^scripts\/(?:ci|__tests__)\/pick-tests\./.test(f))
+      .filter(f => fs.existsSync(path.join(root, f)))
+      .map(file => ({
+        file,
+        text: fs.readFileSync(path.join(root, file), 'utf8'),
+      }))
+      .filter(({file, text}) => file.endsWith('.sh') || READS_DISK.test(text))
+  );
+}
+
+// The readers that can read 1 of the files: those that name it, those that list
+// folders, and those that name such a reader because they start it.
+function readersOf(files, readers) {
+  const onlyText = files.every(f => TEXT.test(f));
+  const found = new Set(
+    readers
+      .filter(r => LISTS_FOLDERS.test(r.text))
+      .filter(r => !onlyText || LISTS_TEXT.test(r.text))
+      .map(r => r.file),
+  );
+  const queue = [...files, ...found];
+  while (queue.length) {
+    const name = path.posix.basename(queue.pop());
+    for (const r of readers) {
+      if (!found.has(r.file) && r.text.includes(name)) {
+        found.add(r.file);
+        queue.push(r.file);
+      }
+    }
+  }
+  return [...found];
+}
+
+// The test files Jest finds, relative to the root.
+function listTests(root, args = []) {
+  const r = spawnSync(
+    process.execPath,
+    [JEST, '--listTests', '--json', '--coverage=false', ...args],
+    {cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024},
+  );
+  if (r.status !== 0) {
+    throw new Error(
+      `jest --listTests: ${r.error?.message || r.stderr || `exit ${r.status}`}`,
+    );
+  }
+  return JSON.parse(r.stdout)
+    .map(file => path.relative(root, file).replace(/\\/g, '/'))
+    .sort();
+}
+
+// {tests, total, all}: the picked test files, how many there are in total, and
+// why all of them are picked (null when they are not).
+function pick(root, base) {
+  const changed = changedFiles(root, base);
+  const every = listTests(root);
+  if (every.length === 0) {
+    throw new Error('Jest found no test file at all');
+  }
+  const all = reasonForAll(changed);
+  if (all) {
+    return {tests: every, total: every.length, all};
+  }
+  const files = changed.map(c => c.file);
+  const tests = listTests(root, [
+    '--findRelatedTests',
+    ...files,
+    ...readersOf(files, diskReaders(root)),
+  ]);
+  const missed = files.filter(f => every.includes(f) && !tests.includes(f));
+  if (missed.length) {
+    throw new Error(`Jest left out the changed test ${missed.join(', ')}`);
+  }
+  return {tests, total: every.length, all: null};
+}
+
+function runJest({tests, all}) {
+  // The coverage minimum in jest.config.js is for the full run; a part of the
+  // tests always misses it.
+  const args = all
+    ? ['--silent']
+    : ['--silent', '--coverage=false', '--runTestsByPath', ...tests];
+  const r = spawnSync(process.execPath, [JEST, ...args], {
+    cwd: ROOT,
+    stdio: 'inherit',
+  });
+  return typeof r.status === 'number' ? r.status : 1;
+}
+
+function parseArgs(argv) {
+  const opts = {mode: 'print'};
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--base') {
+      opts.base = argv[++i];
+    } else if (argv[i] === '--run' || argv[i] === '--text-only') {
+      opts.mode = argv[i].slice(2);
+    } else {
+      throw new Error(`unknown option ${argv[i]}`);
+    }
+  }
+  if (!opts.base) {
+    throw new Error('--base <ref> is required');
+  }
+  return opts;
+}
+
+function main(argv) {
+  try {
+    const {base, mode} = parseArgs(argv);
+    if (mode === 'text-only') {
+      const changed = changedFiles(ROOT, base);
+      const only =
+        !reasonForAll(changed) && changed.every(c => TEXT.test(c.file));
+      console.log(only ? 'yes' : 'no');
+      return 0;
+    }
+    const picked = pick(ROOT, base);
+    const summary = `Unit tests: ${picked.tests.length} of ${picked.total} test files${picked.all ? `, because ${picked.all}` : ''}`;
+    // Not in the list itself, which goes to stdout.
+    console.error(summary);
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+    }
+    if (mode === 'run') {
+      return picked.tests.length ? runJest(picked) : 0;
+    }
+    picked.tests.forEach(test => console.log(test));
+    return 0;
+  } catch (e) {
+    console.error(`pick-tests: ${e.message}`);
+    return 2;
+  }
+}
+
+if (require.main === module) {
+  process.exitCode = main(process.argv.slice(2));
+}
+
+module.exports = {pick, readersOf, reasonForAll};

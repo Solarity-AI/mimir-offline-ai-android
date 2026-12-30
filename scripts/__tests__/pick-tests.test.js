@@ -1,0 +1,277 @@
+/**
+ * The picker of the "Unit tests" step in ci.yml: a pull request runs the tests
+ * its change can reach, a change every test depends on runs all of them, and a
+ * picker that fails makes the check red. nightly-tests.yml runs all tests.
+ */
+const {spawnSync} = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const {JEST_ENVIRONMENT} = require('../ci/fix-proof');
+const {pick, readersOf, reasonForAll} = require('../ci/pick-tests');
+
+const ROOT = path.join(__dirname, '..', '..');
+const workflow = name =>
+  fs.readFileSync(path.join(ROOT, '.github', 'workflows', name), 'utf8');
+
+describe('pick-tests on a sample repository', () => {
+  // sum.js is used by total.js, and each has a test. guide.test.js reads
+  // docs/guide.md from the disk, alone.test.js reaches nothing.
+  const FILES = {
+    'package.json': '{"name": "sample"}\n',
+    'jest.config.js': 'module.exports = {transform: {}};\n',
+    '.gitignore': 'node_modules\n',
+    'docs/guide.md': '# Guide\n',
+    'docs/other.md': '# Other\n',
+    'jest/helper.js': 'module.exports = 1;\n',
+    'src/sum.js': 'module.exports = (a, b) => a + b;\n',
+    'src/total.js':
+      "const sum = require('./sum');\nmodule.exports = list => list.reduce(sum, 0);\n",
+    'tests/sum.test.js':
+      "const sum = require('../src/sum');\nit('adds', () => expect(sum(1, 2)).toBe(3));\n",
+    'tests/total.test.js':
+      "const total = require('../src/total');\nit('adds up', () => expect(total([1, 2])).toBe(3));\n",
+    'tests/guide.test.js':
+      "const fs = require('fs');\nit('has a title', () => expect(fs.readFileSync('docs/guide.md', 'utf8')).toMatch(/^# /));\n",
+    'tests/alone.test.js': "it('is alone', () => expect(1).toBe(1));\n",
+  };
+  const ALL = [
+    'tests/alone.test.js',
+    'tests/guide.test.js',
+    'tests/sum.test.js',
+    'tests/total.test.js',
+  ];
+
+  let dir;
+  let first;
+  let summary;
+  const git = (...args) => {
+    const r = spawnSync('git', args, {cwd: dir, encoding: 'utf8'});
+    if (r.status !== 0) {
+      throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    }
+    return r.stdout.trim();
+  };
+  // Commits the files on top of the first commit; null deletes a file.
+  const change = files => {
+    git('checkout', '-q', '-B', 'change', first);
+    for (const [file, text] of Object.entries(files)) {
+      const target = path.join(dir, file);
+      if (text === null) {
+        fs.rmSync(target);
+      } else {
+        fs.mkdirSync(path.dirname(target), {recursive: true});
+        fs.writeFileSync(target, text);
+      }
+    }
+    git('add', '-A');
+    git('commit', '-qm', 'change');
+  };
+  const picked = files => {
+    change(files);
+    return pick(dir, first).tests;
+  };
+  // Runs the command as the workflow does.
+  const command = (...args) => {
+    const r = spawnSync(
+      process.execPath,
+      ['scripts/ci/pick-tests.js', ...args],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {...process.env, GITHUB_STEP_SUMMARY: summary},
+      },
+    );
+    return {code: r.status, out: r.stdout.trim(), log: r.stderr};
+  };
+
+  beforeAll(() => {
+    dir = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'pick-tests-')),
+    );
+    summary = path.join(dir, '.git', 'summary.md');
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.name', 'test');
+    git('config', 'user.email', 'noreply@example.com');
+    git('config', 'commit.gpgsign', 'false');
+    git('config', 'core.hooksPath', path.join(dir, 'no-hooks'));
+    git('config', 'core.autocrlf', 'false');
+    for (const [file, text] of Object.entries(FILES)) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), {recursive: true});
+      fs.writeFileSync(path.join(dir, file), text);
+    }
+    fs.mkdirSync(path.join(dir, 'scripts', 'ci'), {recursive: true});
+    fs.copyFileSync(
+      path.join(ROOT, 'scripts', 'ci', 'pick-tests.js'),
+      path.join(dir, 'scripts', 'ci', 'pick-tests.js'),
+    );
+    git('add', '-A');
+    git('commit', '-qm', 'first');
+    first = git('rev-parse', 'HEAD');
+    fs.symlinkSync(
+      path.join(ROOT, 'node_modules'),
+      path.join(dir, 'node_modules'),
+      'junction',
+    );
+  });
+
+  afterAll(() => {
+    // The link first, so that nothing follows it into the real packages.
+    fs.unlinkSync(path.join(dir, 'node_modules'));
+    fs.rmSync(dir, {recursive: true, force: true});
+  });
+
+  it('runs the 1 test that a changed file reaches', () => {
+    expect(
+      picked({'src/total.js': `// new\n${FILES['src/total.js']}`}),
+    ).toEqual(['tests/total.test.js']);
+  });
+
+  it('runs a test that reaches the file only through another file', () => {
+    expect(picked({'src/sum.js': `// new\n${FILES['src/sum.js']}`})).toEqual([
+      'tests/sum.test.js',
+      'tests/total.test.js',
+    ]);
+  });
+
+  it('runs a changed test itself', () => {
+    expect(
+      picked({
+        'tests/alone.test.js': `// new\n${FILES['tests/alone.test.js']}`,
+      }),
+    ).toEqual(['tests/alone.test.js']);
+  });
+
+  it('runs only the tests that read a changed text file', () => {
+    expect(picked({'docs/guide.md': '# New\n'})).toEqual([
+      'tests/guide.test.js',
+    ]);
+    expect(command('--base', first, '--text-only').out).toBe('yes');
+    expect(picked({'docs/other.md': '# New\n'})).toEqual([]);
+    expect(command('--base', first, '--run').code).toBe(0);
+  });
+
+  it('runs every test for a shared file, a deleted file or a missing base', () => {
+    expect(picked({'jest/helper.js': 'module.exports = 2;\n'})).toEqual(ALL);
+    expect(picked({'docs/other.md': null})).toEqual(ALL);
+    expect(command('--base', first, '--text-only').out).toBe('no');
+    expect(pick(dir, 'f'.repeat(40)).tests).toEqual(ALL);
+    expect(command('--base', 'f'.repeat(40), '--text-only').out).toBe('no');
+  });
+
+  it('is red when a picked test fails, and green when it passes', () => {
+    change({'src/total.js': 'module.exports = () => 3;\n'});
+    const green = command('--base', first, '--run');
+    expect(green.code).toBe(0);
+    expect(green.log).toContain('Unit tests: 1 of 4 test files\n');
+    expect(fs.readFileSync(summary, 'utf8')).toContain('1 of 4 test files');
+    change({'src/total.js': 'module.exports = () => 4;\n'});
+    expect(command('--base', first, '--run').code).toBe(1);
+  });
+
+  it('is red when the picker itself fails', () => {
+    change({
+      'src/sum.js': 'module.exports = 1;\n',
+      'jest.config.js': 'throw 1;\n',
+    });
+    const broken = command('--base', first, '--run');
+    expect(broken.code).toBe(2);
+    expect(broken.log).toContain('pick-tests: jest --listTests');
+    expect(command('--run').code).toBe(2);
+    expect(command('--base', first, '--all').code).toBe(2);
+  });
+});
+
+describe('The rules of the picker', () => {
+  const modified = file => reasonForAll([{status: 'M', file}]);
+
+  it.each([
+    '.github/workflows/ci.yml',
+    '__mocks__/stores/uiStore.ts',
+    'babel.config.js',
+    'jest.config.js',
+    'jest/test-utils.tsx',
+    'package.json',
+    'patches/a.patch',
+    'scripts/ci/pick-tests.js',
+    'tsconfig.json',
+    'yarn.lock',
+  ])('runs every test when %s changed', file => {
+    expect(modified(file)).toBe(`every test depends on ${file}`);
+  });
+
+  it('counts every file Jest loads around a test as shared', () => {
+    const own = [...JEST_ENVIRONMENT].filter(f => !/node_modules/.test(f));
+    expect(own.length).toBeGreaterThan(30);
+    expect(own.filter(file => !modified(file))).toEqual([]);
+  });
+
+  it('runs every test when it finds no change', () => {
+    expect(reasonForAll([])).toBe('no changed file was found');
+    expect(modified('src/utils/excerpt.ts')).toBeNull();
+    expect(modified('jest/__tests__/a.test.ts')).toBeNull();
+  });
+
+  it('finds the tests that read a file through a script they start', () => {
+    const readers = [
+      {file: 'a.test.js', text: "run('check.sh')"},
+      {file: 'check.sh', text: 'grep -q name ios/Podfile'},
+      {file: 'b.test.js', text: "read('build.gradle')"},
+      {file: 'lists.test.js', text: 'fs.readdirSync(folder)'},
+      {file: 'builds-name.test.js', text: 'read(`${name}.yml`)'},
+    ];
+    expect(readersOf(['ios/Podfile'], readers).sort()).toEqual([
+      'a.test.js',
+      'builds-name.test.js',
+      'check.sh',
+      'lists.test.js',
+    ]);
+    expect(readersOf(['docs/a.md'], readers)).toEqual([]);
+  });
+});
+
+describe('The workflows of the unit tests', () => {
+  it('pick the tests on a pull request, against the commit it merges into', () => {
+    const ci = workflow('ci.yml');
+    // The checkout is the merge of the pull request into main, so its 1st
+    // parent is main. Without a 2nd commit there is no base, and all tests run.
+    const checkout = ci
+      .split('- name: Check out code\n')[1]
+      .split('- name:')[0];
+    expect(checkout).toMatch(/^ {10}fetch-depth: 2$/m);
+    const step = ci.split('- name: Unit tests\n')[1];
+    expect(step).toContain('node scripts/ci/pick-tests.js --base HEAD^1 --run');
+    expect(ci).not.toContain('continue-on-error');
+  });
+
+  it('run every test at night at a time of their own, on a runner of GitHub', () => {
+    const night = workflow('nightly-tests.yml');
+    const starts = fs
+      .readdirSync(path.join(ROOT, '.github', 'workflows'))
+      .flatMap(name => [...workflow(name).matchAll(/cron: '([^']+)'/g)])
+      .map(m => m[1]);
+    expect(new Set(starts).size).toBe(starts.length);
+    const [, minute, hour] = /cron: '(\d+) (\d+) \* \* \*'/.exec(night);
+    // 02:00 to 05:00 in Dallas, which is 5 hours behind UTC in summer and 6 in
+    // winter.
+    for (const offset of [5, 6]) {
+      const local = Number(hour) - offset + Number(minute) / 60;
+      expect(local).toBeGreaterThanOrEqual(2);
+      expect(local).toBeLessThan(5);
+    }
+    expect(night).toContain('run: yarn test --silent');
+    expect([...night.matchAll(/runs-on: (.*)/g)].map(m => m[1])).toEqual([
+      'ubuntu-latest',
+      'ubuntu-latest',
+    ]);
+  });
+
+  it('open 1 issue for a red night and add a comment on later ones', () => {
+    const alert = workflow('nightly-tests.yml').split('\n  alert:')[1];
+    expect(alert).toContain('if: failure()');
+    expect(alert).toContain('issues: write');
+    expect(alert.indexOf('gh issue comment')).toBeGreaterThan(-1);
+    expect(alert.indexOf('gh issue create')).toBeGreaterThan(-1);
+  });
+});

@@ -26,6 +26,9 @@ jobs:
       - name: Check out code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # The merge of the pull request into main, and main before it: the
+          # picker of the unit tests compares the two.
+          fetch-depth: 2
           # No job step needs to push, so no token stays in .git/config.
           persist-credentials: false
 
@@ -65,9 +68,16 @@ jobs:
         if: github.event.pull_request.draft == false
         working-directory: e2e
         run: |
+          text_only="$(node ../scripts/ci/pick-tests.js --base HEAD^1 --text-only)"
+          if [ "$text_only" = yes ]; then
+            echo "Only text files changed, and no test in e2e/ reads them."
+            exit 0
+          fi
           yarn test:run-e2e
           yarn test:analyze-tts-audio
 
+      # Only the tests this change can reach, or all of them when it changes
+      # something they all depend on. nightly-tests.yml runs all of them.
       - name: Unit tests
         if: github.event.pull_request.draft == false
-        run: yarn test --silent
+        run: node scripts/ci/pick-tests.js --base HEAD^1 --run
