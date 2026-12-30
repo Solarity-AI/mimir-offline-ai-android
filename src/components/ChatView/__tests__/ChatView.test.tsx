@@ -88,6 +88,44 @@ describe('chat', () => {
     expect(closeButton).toBeDefined();
   });
 
+  it('closes the image viewer without a late state update', () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    try {
+      const {getByTestId, getByText, queryByText} = render(
+        <ChatView
+          messages={[imageMessage]}
+          onSendPress={jest.fn()}
+          user={user}
+        />,
+        {
+          withSafeArea: true,
+          withNavigation: true,
+          withBottomSheetProvider: true,
+        },
+      );
+
+      fireEvent.press(getByTestId('message-image').parent!);
+      fireEvent.press(getByText('✕'));
+      expect(queryByText('✕')).toBeNull();
+
+      // Outside act() on purpose: the viewer resets its opacity in a timer
+      // after it closes, and React reports that update if it is still mounted.
+      jest.advanceTimersByTime(1);
+
+      const viewerErrors = consoleError.mock.calls.filter(args =>
+        args.some(arg => String(arg).includes('ImageViewing')),
+      );
+      expect(viewerErrors).toEqual([]);
+
+      fireEvent.press(getByTestId('message-image').parent!);
+      expect(getByText('✕')).toBeTruthy();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it('sends a text message', () => {
     expect.assertions(1);
     // Set up an active model for the test
