@@ -1898,6 +1898,9 @@
   },
   "savedChats": {
     "listFailed": "Your saved chats could not be read.",
+    "searching": "Searching messages…",
+    "searchFailed": "Some messages could not be searched.",
+    "count": "{{shown}} of {{total}}",
     "chatFailed": "This chat could not be read. Its messages are not shown.",
     "messageDamaged": "This message is damaged and could not be read in full."
   },

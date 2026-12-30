@@ -1,6 +1,9 @@
 import React from 'react';
 import {Alert, Text} from 'react-native';
-import {createDrawerNavigator} from '@react-navigation/drawer';
+import {
+  createDrawerNavigator,
+  type DrawerContentComponentProps,
+} from '@react-navigation/drawer';
 import DeviceInfo from 'react-native-device-info';
 
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
@@ -13,12 +16,17 @@ const Models = () => <Text>Local models</Text>;
 const Documents = () => <Text>Imported files</Text>;
 const Settings = () => <Text>App preferences</Text>;
 
+let navigation: DrawerContentComponentProps['navigation'];
+
 function renderDrawer() {
   return render(
     <Drawer.Navigator
       initialRouteName="Models"
       defaultStatus="open"
-      drawerContent={props => <SimpleHistory {...props} />}>
+      drawerContent={props => {
+        navigation = props.navigation;
+        return <SimpleHistory {...props} />;
+      }}>
       <Drawer.Screen name="Chat" component={Chat} />
       <Drawer.Screen name="Models" component={Models} />
       <Drawer.Screen name="Documents" component={Documents} />
@@ -70,7 +78,7 @@ it('omits an unavailable update time instead of showing an epoch date', () => {
   expect(view.queryByText(/^installed /)).toBeNull();
 });
 
-it('lists newest chats first and filters titles without losing the full history', () => {
+it('lists newest chats first and filters titles without losing the full history', async () => {
   const view = renderDrawer();
   expect(
     view
@@ -84,7 +92,7 @@ it('lists newest chats first and filters titles without losing the full history'
   fireEvent.changeText(view.getByLabelText('Search chats'), 'TİDE');
   expect(view.getByText('Coastal tides')).toBeTruthy();
   fireEvent.changeText(view.getByLabelText('Search chats'), 'missing');
-  expect(view.getByText('No chats found')).toBeTruthy();
+  expect(await view.findByText('No chats found')).toBeTruthy();
   fireEvent.changeText(view.getByLabelText('Search chats'), '');
   expect(view.getByText('Rain garden')).toBeTruthy();
 });
@@ -171,6 +179,110 @@ it('never shows a failed read as an empty history, and reads again on request', 
   } finally {
     store.sessionListError = false;
   }
+});
+
+describe('search inside messages', () => {
+  const find = jest.mocked(chatSessionStore.findInMessages);
+  const status = (view: ReturnType<typeof renderDrawer>) =>
+    view.getByTestId('history-search-status').props.children;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    find.mockReset().mockResolvedValue(new Map());
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    find.mockReset().mockResolvedValue(new Map());
+  });
+
+  const type = (view: ReturnType<typeof renderDrawer>, text: string) =>
+    fireEvent.changeText(view.getByLabelText('Search chats'), text);
+  const pause = () => act(() => jest.advanceTimersByTimeAsync(300));
+
+  it('lists a chat whose title does not match, with the matching words', async () => {
+    find.mockResolvedValue(new Map([['rain', 'Plant ferns in the shade']]));
+    const view = renderDrawer();
+    type(view, 'Ferns');
+    expect(status(view)).toBe('Searching messages…');
+    expect(view.queryByText('No chats found')).toBeNull();
+    await pause();
+    expect(find.mock.calls).toEqual([[['rain', 'tide'], 'ferns']]);
+    expect(view.getByText('Rain garden')).toBeTruthy();
+    expect(view.getByText('Plant ferns in the shade')).toBeTruthy();
+    expect(view.queryByText('Coastal tides')).toBeNull();
+    expect(status(view)).toBe('1 of 2');
+    type(view, '');
+    expect(view.queryByText('Plant ferns in the shade')).toBeNull();
+    expect(view.getByText('Coastal tides')).toBeTruthy();
+  });
+
+  it('reads once after a pause and drops the result of an older text', async () => {
+    let finishOld!: (found: Map<string, string>) => void;
+    find.mockReturnValueOnce(
+      new Promise(resolve => {
+        finishOld = resolve;
+      }),
+    );
+    const view = renderDrawer();
+    type(view, 'f');
+    type(view, 'fe');
+    await pause();
+    type(view, 'moon');
+    await pause();
+    await act(async () => finishOld(new Map([['rain', 'Old ferns']])));
+    expect(find.mock.calls.map(call => call[1])).toEqual(['fe', 'moon']);
+    expect(view.queryByText('Old ferns')).toBeNull();
+    expect(view.getByText('No chats found')).toBeTruthy();
+  });
+
+  it('reads many chats in parts and keeps the matches of each part', async () => {
+    chatSessionStore.sessions = Array.from({length: 45}, (_, i) => ({
+      ...originalSessions[0],
+      id: `chat-${i}`,
+      title: `Chat ${i}`,
+      date: new Date(2026, 0, 1, 0, 60 - i).toISOString(),
+    }));
+    find
+      .mockResolvedValueOnce(new Map([['chat-3', 'first part']]))
+      .mockResolvedValueOnce(new Map())
+      .mockResolvedValueOnce(new Map([['chat-44', 'last part']]));
+    const view = renderDrawer();
+    type(view, 'part');
+    await pause();
+    expect(find.mock.calls.map(call => call[0].length)).toEqual([20, 20, 5]);
+    expect(view.getByText('first part')).toBeTruthy();
+    expect(view.getByText('last part')).toBeTruthy();
+    expect(status(view)).toBe('2 of 45');
+  });
+
+  it('says that messages could not be searched, and searches again on request', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    find.mockRejectedValueOnce(new Error('disk'));
+    const view = renderDrawer();
+    type(view, 'ferns');
+    await pause();
+    expect(view.getByText('Some messages could not be searched.')).toBeTruthy();
+    expect(view.queryByText('No chats found')).toBeNull();
+    find.mockResolvedValue(new Map([['rain', 'Plant ferns']]));
+    fireEvent.press(view.getByText('Try again'));
+    await pause();
+    expect(view.queryByTestId('history-search-failed')).toBeNull();
+    expect(view.getByText('Plant ferns')).toBeTruthy();
+  });
+
+  it('searches again when the history opens again', async () => {
+    const view = renderDrawer();
+    type(view, 'ferns');
+    await pause();
+    fireEvent.press(view.getByTestId('drawer-item-documents'));
+    await pause();
+    expect(find).toHaveBeenCalledTimes(1);
+    find.mockResolvedValue(new Map([['rain', 'New ferns']]));
+    act(() => navigation.openDrawer());
+    await pause();
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(view.getByText('New ferns')).toBeTruthy();
+  });
 });
 
 describe('QA-102 pending conversation selection', () => {
