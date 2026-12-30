@@ -74,6 +74,103 @@ describe('HFStore', () => {
     });
   });
 
+  describe('overlapping searches', () => {
+    const delayedResponse = () => {
+      let finish!: (value: unknown) => void;
+      let fail!: (error: Error) => void;
+      (fetchModels as jest.Mock).mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+      );
+      return {finish, fail};
+    };
+
+    afterEach(() => {
+      hfStore.clearFilters();
+      hfStore.setHfBaseUrl('');
+    });
+
+    it.each(['search', 'page'])(
+      'ignores an older %s that resolves after a filter change',
+      async kind => {
+        hfStore.nextPageLink = 'old-cursor';
+        const first = delayedResponse();
+        const pending =
+          kind === 'page' ? hfStore.fetchMoreModels() : hfStore.fetchModels();
+
+        hfStore.setSearchFilters({sortBy: 'likes'});
+        (fetchModels as jest.Mock).mockResolvedValueOnce({
+          models: [mockHFModel2],
+          nextLink: 'fresh-cursor',
+        });
+        await hfStore.fetchModels();
+        first.finish({models: [mockHFModel1], nextLink: 'stale-cursor'});
+        await pending;
+
+        expect(hfStore.models.map(model => model.id)).toEqual([
+          mockHFModel2.id,
+        ]);
+        expect(hfStore.nextPageLink).toBe('fresh-cursor');
+        expect(hfStore.isLoading).toBe(false);
+      },
+    );
+
+    it.each(['search', 'page'])(
+      'ignores an older %s error while the new search is busy',
+      async kind => {
+        hfStore.nextPageLink = 'old-cursor';
+        const first = delayedResponse();
+        const pending =
+          kind === 'page' ? hfStore.fetchMoreModels() : hfStore.fetchModels();
+        const second = delayedResponse();
+        const current = hfStore.fetchModels();
+        first.fail(new Error('old search failed'));
+        await pending;
+        const busy = hfStore.isLoading;
+        const error = hfStore.error;
+        second.finish({models: [mockHFModel2], nextLink: null});
+        await current;
+
+        expect(busy).toBe(true);
+        expect(error).toBeNull();
+        expect(hfStore.error).toBeNull();
+        expect(hfStore.isLoading).toBe(false);
+        expect(hfStore.models[0].id).toBe(mockHFModel2.id);
+      },
+    );
+
+    it.each(['search', 'page'])(
+      'drops a pending %s when switching mirrors',
+      async kind => {
+        hfStore.nextPageLink = 'old-cursor';
+        const first = delayedResponse();
+        const pending =
+          kind === 'page' ? hfStore.fetchMoreModels() : hfStore.fetchModels();
+
+        hfStore.setHfBaseUrl('https://hf-mirror.example');
+        const busy = hfStore.isLoading;
+        first.finish({models: [mockHFModel1], nextLink: 'old-page'});
+        await pending;
+
+        expect(busy).toBe(false);
+        expect(hfStore.models).toEqual([]);
+        expect(hfStore.nextPageLink).toBeNull();
+      },
+    );
+
+    it('keeps the pending search for an unchanged base URL', async () => {
+      const first = delayedResponse();
+      const pending = hfStore.fetchModels();
+      hfStore.setHfBaseUrl('https://huggingface.co/');
+      expect(hfStore.isLoading).toBe(true);
+      first.finish({models: [mockHFModel1], nextLink: 'page'});
+      await pending;
+      expect(hfStore.models[0].id).toBe(mockHFModel1.id);
+    });
+  });
+
   describe('fetchMoreModels', () => {
     it('should not fetch if nextPageLink is null', async () => {
       hfStore.nextPageLink = null;
@@ -98,6 +195,34 @@ describe('HFStore', () => {
       expect(hfStore.models).toHaveLength(2);
       expect(hfStore.models[1].id).toBe(mockHFModel2.id);
       expect(hfStore.nextPageLink).toBeNull();
+    });
+
+    it('allows a retry after a page error and still blocks a repeated successful page', async () => {
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(10000);
+      try {
+        hfStore.models = [mockHFModel1];
+        hfStore.nextPageLink = 'page-two';
+        (fetchModels as jest.Mock)
+          .mockRejectedValueOnce(new Error('disconnected'))
+          .mockResolvedValueOnce({
+            models: [mockHFModel2],
+            nextLink: 'page-two',
+          });
+
+        await hfStore.fetchMoreModels();
+        expect(hfStore.error).not.toBeNull();
+        await hfStore.fetchMoreModels();
+        expect(fetchModels).toHaveBeenCalledTimes(1);
+        clock.mockReturnValue(16000);
+        await hfStore.fetchMoreModels();
+        expect(hfStore.error).toBeNull();
+        expect(hfStore.models).toHaveLength(2);
+        clock.mockReturnValue(22000);
+        await hfStore.fetchMoreModels();
+        expect(fetchModels).toHaveBeenCalledTimes(2);
+      } finally {
+        clock.mockRestore();
+      }
     });
 
     it('should prevent rapid successive calls with debouncing', async () => {
