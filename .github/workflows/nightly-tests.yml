@@ -1,0 +1,79 @@
+name: Nightly tests
+
+# Every unit test on the newest main, once a night. A pull request runs only the
+# tests its change can reach (scripts/ci/pick-tests.js), so this run finds what
+# the picker cannot see. It also checks the coverage minimum of jest.config.js.
+# 08:37 UTC is 02:37 in Dallas in winter and 03:37 in summer; no other nightly
+# run starts then.
+on:
+  schedule:
+    - cron: '37 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-tests
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Every unit test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # No job step needs to push, so no token stays in .git/config.
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        env:
+          # The unit tests mock llama.rn and never link native binaries.
+          RNLLAMA_SKIP_POSTINSTALL: '1'
+        run: yarn install --frozen-lockfile --prefer-offline
+
+      - name: Unit tests
+        run: yarn test --silent
+
+      # e2e/ is its own package. A pull request that changes only text skips these.
+      - name: Unit tests (e2e scripts)
+        if: success() || failure()
+        working-directory: e2e
+        run: |
+          yarn install --frozen-lockfile --prefer-offline
+          yarn test:run-e2e
+          yarn test:analyze-tts-audio
+
+  alert:
+    name: Alert on a red night
+    needs: tests
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      # 1 open issue at a time: a later red night adds a comment to it.
+      - name: Open 1 issue or add a comment to it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Nightly tests failed on main
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body="The nightly run of every unit test failed on $(TZ=America/Chicago date +%F) at commit ${GITHUB_SHA:0:7}. A pull request runs only the tests its change can reach, so the cause can be in any change since the last green night. Run: $RUN_URL"
+          issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --limit 100 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"
+          fi
