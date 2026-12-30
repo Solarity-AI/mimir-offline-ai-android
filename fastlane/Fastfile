@@ -15,21 +15,7 @@ lane :bump_version do |options|
   new_version = JSON.parse(File.read(package_json_path))['version']
   sh("echo #{new_version} > #{version_file_path}")
 
-  # For Android: Read current version code and increment it
-  gradle_file = File.join(root_dir, "android/app/build.gradle")
-  current_version_code = android_get_version_code(gradle_file: gradle_file).to_i
-  new_version_code = current_version_code + 1
-
-  # Update Android version
-  android_set_version_code(
-    gradle_file: gradle_file,
-    version_code: new_version_code
-  )
-  
-  android_set_version_name(
-    gradle_file: gradle_file,
-    version_name: new_version
-  )
+  # Android reads its version from package.json (android/app/version.gradle)
 
   # For iOS: Bump version and build number
   ios_dir = File.join(root_dir, 'ios')
@@ -45,6 +31,5 @@ lane :bump_version do |options|
 
   UI.message("Bumped versions:")
   UI.message("- Version name: #{new_version}")
-  UI.message("- Android version code: #{new_version_code}")
   UI.message("- iOS build number: #{get_build_number_from_xcodeproj(xcodeproj: File.join(ios_dir, 'PocketPal.xcodeproj'))}")
 end
