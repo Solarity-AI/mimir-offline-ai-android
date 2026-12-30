@@ -297,6 +297,11 @@ const readTiedEmbeddingBytes = async (
   }
 };
 
+/** A memory plan with the memory the phone reported free when it was made. */
+type PlannedLoad = MemoryVerdict & {freeBytes?: number};
+
+type MemoryShortfall = {neededBytes: number; freeBytes: number};
+
 class ModelStore {
   models: Model[] = [];
   version: number | undefined = undefined; // Persisted version
@@ -2978,6 +2983,7 @@ class ModelStore {
     projectionModel?: Model,
     draftModel?: Model,
     memoryChanges: MemoryChange[] = [],
+    shortfall?: MemoryShortfall,
   ): Promise<boolean> => {
     let hasMemoryIssue = false;
     try {
@@ -3004,6 +3010,8 @@ class ModelStore {
       console.error('Memory check failed:', error);
     }
 
+    hasMemoryIssue = hasMemoryIssue || shortfall !== undefined;
+
     const isCapable = isMultimodalInit ? await isHighEndDevice() : true;
     const hasCapabilityIssue = isMultimodalInit && !isCapable;
 
@@ -3027,6 +3035,13 @@ class ModelStore {
     } else {
       title = uiStore.l10n.memory.alerts.multimodalWarningTitle;
       message = uiStore.l10n.memory.alerts.multimodalWarningMessage;
+    }
+    if (shortfall) {
+      const numbers = t(uiStore.l10n.memory.alerts.freeMemoryNow, {
+        needed: formatBytes(shortfall.neededBytes, 1),
+        available: formatBytes(shortfall.freeBytes, 1),
+      });
+      message = `${numbers}\n\n${message}`;
     }
 
     // Show alert and wait for user decision - this happens OUTSIDE the mutex
@@ -3080,7 +3095,7 @@ class ModelStore {
     projectionModel?: Model,
     draftConfig?: DraftConfig,
     reclaimableBytes: number = 0,
-  ): Promise<MemoryVerdict | undefined> => {
+  ): Promise<PlannedLoad | undefined> => {
     try {
       const live = await readLiveMemoryState();
       if (Platform.OS === 'android' && live?.availableBytes == null) {
@@ -3110,7 +3125,7 @@ class ModelStore {
               live.availableBytes + Math.max(0, reclaimableBytes),
             )
           : undefined;
-      return planLoad({
+      const verdict = planLoad({
         weightsBytes: target.size,
         metadata: target.ggufMetadata,
         nCtx: settings.n_ctx,
@@ -3135,6 +3150,7 @@ class ModelStore {
         lowMemory: live.lowMemory && reclaimableBytes <= 0,
         budgetBytes: workingSetBudget,
       });
+      return {...verdict, freeBytes: live.availableBytes};
     } catch (error) {
       console.error('Memory plan failed:', error);
       return Platform.OS === 'android' ? this.unverifiedMemory() : undefined;
@@ -3166,6 +3182,21 @@ class ModelStore {
     return Math.max(0, loaded - mapped);
   };
 
+  /**
+   * The memory a planned load needs and the memory free right now, when the
+   * model's files alone are larger than what is free. The planner still admits
+   * such a load when closing background apps makes room for it.
+   */
+  private freeMemoryShortfall = (
+    plan: PlannedLoad | undefined,
+    fileBytes: number,
+    reclaimableBytes: number,
+  ): MemoryShortfall | undefined =>
+    plan?.freeBytes !== undefined &&
+    fileBytes > plan.freeBytes + Math.max(0, reclaimableBytes)
+      ? {neededBytes: plan.peakBytes, freeBytes: plan.freeBytes}
+      : undefined;
+
   private unverifiedMemory = (): Extract<MemoryVerdict, {kind: 'reject'}> => ({
     kind: 'reject',
     peakBytes: 0,
@@ -3180,13 +3211,16 @@ class ModelStore {
   ) => {
     Alert.alert(
       uiStore.l10n.memory.alerts.memoryWarningTitle,
-      verdict.budgetBytes === 0 ||
-        verdict.reason.startsWith('Memory is critically low')
+      verdict.budgetBytes === 0
         ? verdict.reason
-        : t(uiStore.l10n.memory.alerts.loadRejectedMessage, {
-            needed: formatBytes(verdict.peakBytes, 1),
-            available: formatBytes(verdict.budgetBytes, 1),
-          }),
+        : verdict.reason.startsWith('Memory is critically low')
+          ? t(uiStore.l10n.memory.alerts.criticallyLowMessage, {
+              available: formatBytes(verdict.budgetBytes, 1),
+            })
+          : t(uiStore.l10n.memory.alerts.loadRejectedMessage, {
+              needed: formatBytes(verdict.peakBytes, 1),
+              available: formatBytes(verdict.budgetBytes, 1),
+            }),
       [{text: uiStore.l10n.common.ok}],
     );
   };
@@ -3348,12 +3382,18 @@ class ModelStore {
       }
 
       // Check memory and get user confirmation if needed (no mutex - UI interaction)
+      const draftModel = pairedDraftModel(draftConfig);
       const shouldProceed = await this.checkMemoryAndConfirm(
         model,
         isMultimodalInit,
         projectionModel,
-        pairedDraftModel(draftConfig),
+        draftModel,
         memoryChanges,
+        this.freeMemoryShortfall(
+          plan,
+          model.size + (projectionModel?.size ?? 0) + (draftModel?.size ?? 0),
+          reclaimableBytes,
+        ),
       );
 
       if (!shouldProceed) {
