@@ -143,6 +143,51 @@ it('confirms before deleting the selected conversation', async () => {
   expect(chatSessionStore.deleteSession).toHaveBeenCalledWith('rain');
 });
 
+describe('pinned chats', () => {
+  const pinTides = () => {
+    chatSessionStore.sessions = chatSessionStore.sessions.map(session => ({
+      ...session,
+      pinned: session.id === 'tide',
+    }));
+  };
+
+  it('lists a pinned chat above newer ones and marks it', () => {
+    pinTides();
+    const view = renderDrawer();
+    expect(
+      view
+        .getAllByLabelText(/^Manage /)
+        .map(node => node.props.accessibilityLabel),
+    ).toEqual(['Manage Coastal tides', 'Manage Rain garden']);
+    expect(view.getByTestId('history-pinned-tide')).toBeTruthy();
+    expect(view.queryByTestId('history-pinned-rain')).toBeNull();
+    expect(view.getByLabelText('Coastal tides, Pinned')).toBeTruthy();
+    expect(view.getByLabelText('Rain garden')).toBeTruthy();
+  });
+
+  it.each([
+    ['Pin', 'Rain garden', 'rain'],
+    ['Unpin', 'Coastal tides', 'tide'],
+  ])('offers %s for %s', async (action, title, id) => {
+    pinTides();
+    const toggle = jest.mocked(chatSessionStore.togglePinSession);
+    toggle.mockClear();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = renderDrawer();
+    fireEvent.press(view.getByLabelText(`Manage ${title}`));
+    const [, , choices, options] = alert.mock.calls[0];
+    // Android drops every button after the 3rd.
+    expect(choices?.map(choice => choice.text)).toEqual([
+      action,
+      'Rename',
+      'Delete',
+    ]);
+    expect(options?.cancelable).toBe(true);
+    await act(async () => choices?.[0].onPress?.());
+    expect(toggle.mock.calls).toEqual([[id]]);
+  });
+});
+
 it('renames the selected conversation without opening it', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const view = renderDrawer();

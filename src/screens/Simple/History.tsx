@@ -45,7 +45,8 @@ function titleOf(session: SessionMetaData) {
 export const SimpleHistory = observer(
   ({navigation}: DrawerContentComponentProps) => {
     const c = useSimpleColors();
-    const {savedChats: copy} = useContext(L10nContext);
+    const {savedChats: copy, components} = useContext(L10nContext);
+    const pinCopy = components.sidebarContent;
     const insets = useSafeAreaInsets();
     const {width} = useWindowDimensions();
     const [query, setQuery] = useState('');
@@ -60,7 +61,11 @@ export const SimpleHistory = observer(
           foldText(titleOf(session)).includes(term) ||
           search.excerpts.has(session.id),
       )
-      .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+      .sort(
+        (a, b) =>
+          Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
+          Date.parse(b.date) - Date.parse(a.date),
+      );
 
     const navigate = (route: string) => {
       opening.current = null;
@@ -106,11 +111,20 @@ export const SimpleHistory = observer(
             },
           ],
         );
-      Alert.alert(name, undefined, [
-        {text: 'Cancel', style: 'cancel'},
-        {text: 'Rename', onPress: () => setRenaming(session)},
-        {text: 'Delete', style: 'destructive', onPress: confirmDelete},
-      ]);
+      // Android shows 3 buttons at most, so Back or a tap outside cancels.
+      Alert.alert(
+        name,
+        undefined,
+        [
+          {
+            text: session.pinned ? pinCopy.unpin : pinCopy.pin,
+            onPress: () => chatSessionStore.togglePinSession(session.id),
+          },
+          {text: 'Rename', onPress: () => setRenaming(session)},
+          {text: 'Delete', style: 'destructive', onPress: confirmDelete},
+        ],
+        {cancelable: true},
+      );
     };
 
     return (
@@ -214,12 +228,19 @@ export const SimpleHistory = observer(
             const selected = chatSessionStore.activeSessionId === item.id;
             const title = titleOf(item);
             const excerpt = search.excerpts.get(item.id);
+            const label = [
+              title,
+              item.pinned && pinCopy.dateGroups.pinned,
+              excerpt,
+            ]
+              .filter(Boolean)
+              .join(', ');
             return (
               <View
                 style={[styles.row, selected && {backgroundColor: c.raised}]}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={excerpt ? `${title}, ${excerpt}` : title}
+                  accessibilityLabel={label}
                   accessibilityState={{selected}}
                   onPress={() => open(item)}
                   onLongPress={() => manage(item)}
@@ -237,6 +258,14 @@ export const SimpleHistory = observer(
                     </Text>
                   )}
                 </Pressable>
+                {item.pinned && (
+                  <Icon
+                    testID={`history-pinned-${item.id}`}
+                    name="pin"
+                    color={c.accent}
+                    size={18}
+                  />
+                )}
                 <IconAction
                   name="dots-horizontal"
                   label={`Manage ${title}`}
