@@ -22,6 +22,8 @@ import {modelStore} from '../../store';
 import {L10nContext} from '../../utils';
 import {ANSWER_REPORT_URL, formatAnswerReport} from '../../utils/answerReport';
 import {userId, visibleStepContent} from '../../utils/chat';
+import type {PersistedTurnTimings} from '../../utils/completionTypes';
+import {finiteNumber} from '../../utils/finite';
 import {MessageType} from '../../utils/types';
 import {useSimpleColors} from './theme';
 
@@ -206,14 +208,40 @@ const Sources = ({
   );
 };
 
+const answerIn = (replies: {content: string}[]) =>
+  replies
+    .map(reply => reply.content)
+    .filter(content => content && content !== EMPTY_REPLY)
+    .join('\n\n');
+
+/** How fast the phone wrote the answer, as the engine measured it. */
+const AnswerSpeed = ({
+  replies,
+  metadata,
+}: {
+  replies: {content: string}[];
+  metadata: MessageType.Any['metadata'];
+}) => {
+  const c = useSimpleColors();
+  const l10n = useContext(L10nContext);
+  const timings: PersistedTurnTimings | undefined = metadata?.timings;
+  const speed = finiteNumber(timings?.predicted_per_second);
+  // 1 token takes no measurable time, so its speed would be a made-up number.
+  if (!speed || speed < 0 || timings?.predicted_n === 1 || !answerIn(replies)) {
+    return null;
+  }
+  return (
+    <Text testID="answer-speed" style={[styles.label, {color: c.muted}]}>
+      {t(l10n.components.bubble.tokensPerSec, {value: speed.toFixed(1)})}
+    </Text>
+  );
+};
+
 const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
   const c = useSimpleColors();
   const l10n = useContext(L10nContext);
   const copy = l10n.components.answerReport;
-  const answer = replies
-    .map(reply => reply.content)
-    .filter(content => content && content !== EMPTY_REPLY)
-    .join('\n\n');
+  const answer = answerIn(replies);
   if (!answer) {
     return null;
   }
@@ -307,6 +335,9 @@ const MessageRow = observer(
               onOpen={onOpenSource}
             />
           )}
+          {!generating && (
+            <AnswerSpeed replies={replies} metadata={message.metadata} />
+          )}
           {!generating && <ReportAnswer replies={replies} />}
         </View>
       );
@@ -326,6 +357,9 @@ const MessageRow = observer(
             <Reply {...reply} />
             {damaged && !reply.content && <Damaged />}
             {recovery}
+            {!generating && (
+              <AnswerSpeed replies={[reply]} metadata={message.metadata} />
+            )}
             {!generating && <ReportAnswer replies={[reply]} />}
           </View>
         );
