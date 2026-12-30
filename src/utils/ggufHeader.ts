@@ -356,6 +356,7 @@ class LocalChunkedReader implements SequentialByteReader {
   private bytes = new Uint8Array(0);
   private view = new DataView(new ArrayBuffer(0));
   private eof = false;
+  private shortRead = false;
 
   constructor(
     private readonly path: string,
@@ -366,9 +367,21 @@ class LocalChunkedReader implements SequentialByteReader {
     if (end > HTTP_TOTAL_MAX) {
       throw new Error(`gguf header read past ${HTTP_TOTAL_MAX} byte budget`);
     }
+    // A read can return fewer bytes than asked before the file ends, so only an
+    // empty read is the end. Android fails there instead (its read returns -1),
+    // which after a short read counts as the end too.
     while (this.bytes.byteLength < end && !this.eof) {
       const from = this.bytes.byteLength;
-      const base64 = await RNFS.read(this.path, this.chunkSize, from, 'base64');
+      let base64: string;
+      try {
+        base64 = await RNFS.read(this.path, this.chunkSize, from, 'base64');
+      } catch (error) {
+        if (!this.shortRead) {
+          throw error;
+        }
+        this.eof = true;
+        break;
+      }
       const cleaned = base64.replace(/\s/g, '');
       const chunk =
         cleaned.length > 0 ? toByteArray(cleaned) : new Uint8Array(0);
@@ -381,9 +394,7 @@ class LocalChunkedReader implements SequentialByteReader {
       grown.set(chunk, this.bytes.byteLength);
       this.bytes = grown;
       this.view = new DataView(grown.buffer);
-      if (chunk.byteLength < this.chunkSize) {
-        this.eof = true;
-      }
+      this.shortRead = chunk.byteLength < this.chunkSize;
     }
     if (this.bytes.byteLength < end) {
       throw new Error('gguf header truncated');
