@@ -26,6 +26,7 @@ yarn_1 --silent jest --coverage=false --silent \
   src/utils/__tests__/memoryEstimator.test.ts src/utils/__tests__/memoryPlanner.test.ts \
   src/services/templates \
   src/services/context \
+  src/services/rag \
   scripts/s25 \
   src/screens/Simple
 
