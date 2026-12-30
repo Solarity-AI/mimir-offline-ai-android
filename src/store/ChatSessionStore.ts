@@ -1,5 +1,6 @@
 import {makeAutoObservable, runInAction} from 'mobx';
 import {differenceInCalendarDays, isToday, isYesterday} from 'date-fns';
+import {AppState} from 'react-native';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -36,6 +37,8 @@ export const NEW_SESSION_TITLE = 'New Session';
 
 // Coalesce per-token writes into batched UI flushes (~33 Hz).
 const STREAMING_THROTTLE_MS = 30;
+// Nobody watches a background answer; it is only written to disk.
+const BACKGROUND_SAVE_MS = 1000;
 
 export interface SessionMetaData {
   id: string;
@@ -859,6 +862,15 @@ class ChatSessionStore {
    * the eventual `applyStreamingUpdate` dispatch differs.
    */
   private scheduleStreamingUpdate(): void {
+    // JS timers do not fire in the background, where Android can end the app
+    // at any moment. The arriving token has to save the answer itself.
+    if (AppState.currentState === 'background') {
+      if (Date.now() - this.lastStreamingUpdateTime >= BACKGROUND_SAVE_MS) {
+        this.flushStreamingUpdate();
+      }
+      return;
+    }
+
     if (this.streamingThrottleTimer) {
       return;
     }

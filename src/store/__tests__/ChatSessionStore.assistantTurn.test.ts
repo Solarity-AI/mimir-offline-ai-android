@@ -1,5 +1,7 @@
 jest.unmock('../ChatSessionStore');
 
+import {AppState} from 'react-native';
+
 import {chatSessionStore, defaultCompletionSettings} from '../ChatSessionStore';
 import {chatSessionRepository} from '../../repositories/ChatSessionRepository';
 import {AgentStep, AgentToolOutcome, MessageType} from '../../utils/types';
@@ -495,6 +497,89 @@ describe('ChatSessionStore — AssistantTurn extensions', () => {
       expect((chatSessionStore as any).pendingStreamingUpdate.kind).toBe(
         'text',
       );
+    });
+
+    describe('while the app is in the background', () => {
+      // Android pauses JS timers there, so no test here advances them.
+      const realState = AppState.currentState;
+      const setAppState = (state: typeof realState) => {
+        (AppState as any).currentState = state;
+      };
+      // Moves the clock without firing a timer.
+      const pass = (ms: number) => jest.setSystemTime(Date.now() + ms);
+      const stream = (content: string) =>
+        chatSessionStore.updateActiveStepStreaming('turn-1', 'session1', {
+          content,
+        });
+      const savedAnswers = () =>
+        (chatSessionRepository.updateMessage as jest.Mock).mock.calls.map(
+          ([, update]) => update.steps[0].content,
+        );
+
+      beforeEach(() => {
+        chatSessionStore.sessions = [
+          {
+            id: 'session1',
+            title: '',
+            date: '',
+            messages: [makeAssistantTurn([{content: '', partial: true}])],
+            completionSettings: defaultCompletionSettings,
+            settingsSource: 'pal',
+          },
+        ];
+        chatSessionStore.activeSessionId = 'session1';
+        (chatSessionRepository.updateMessage as jest.Mock).mockClear();
+      });
+
+      afterEach(() => {
+        setAppState(realState);
+      });
+
+      it('saves the answer although no timer fires', () => {
+        setAppState('background');
+        stream('one');
+        expect(savedAnswers()).toEqual(['one']);
+      });
+
+      it('saves again after a second, not for each token', () => {
+        setAppState('background');
+        stream('one');
+        pass(999);
+        stream('one two');
+        expect(chatSessionRepository.updateMessage).toHaveBeenCalledTimes(1);
+        pass(1);
+        stream('one two three');
+        expect(chatSessionRepository.updateMessage).toHaveBeenCalledTimes(2);
+        expect(savedAnswers()[1]).toBe('one two three');
+      });
+
+      it('saves although a timer was armed before the user left', () => {
+        stream('one');
+        expect(chatSessionRepository.updateMessage).not.toHaveBeenCalled();
+        setAppState('background');
+        stream('one two');
+        expect(savedAnswers()).toEqual(['one two']);
+      });
+
+      it('shows the newest text with the first token after the return', () => {
+        setAppState('background');
+        stream('one');
+        pass(10);
+        stream('one two');
+        setAppState('active');
+        stream('one two three');
+        jest.advanceTimersByTime(30);
+        expect(savedAnswers().pop()).toBe('one two three');
+      });
+
+      it('keeps the last tokens when the step ends in the background', async () => {
+        setAppState('background');
+        stream('one');
+        pass(10);
+        stream('one two');
+        await chatSessionStore.finalizeActiveStep('turn-1', 'session1');
+        expect(savedAnswers().pop()).toBe('one two');
+      });
     });
   });
 
