@@ -262,12 +262,19 @@ describe('PalStore', () => {
     });
   });
 
-  describe.each([
-    ['Lookie', 'initializeLookiePal'],
-    ['Pip', 'initializePipPal'],
-  ])('%s seed persistence', (name, initializer) => {
-    const seed = () => (palStore as any)[initializer]();
+  // "Nova" stands for the next built-in: it has only a key and its data.
+  const seedNova = () =>
+    (palStore as any).seedPalOnce(
+      'PalStore.builtin.Nova.seeded',
+      {...mockPal, id: undefined, name: 'Nova'},
+      (p: Pal) => p.name === 'Nova',
+    );
 
+  describe.each([
+    ['Lookie', () => (palStore as any).initializeLookiePal()],
+    ['Pip', () => (palStore as any).initializePipPal()],
+    ['Nova', seedNova],
+  ])('%s seed persistence', (name, seed) => {
     beforeEach(() => {
       (palRepository.createPal as jest.Mock).mockImplementation(
         async (data: Partial<Pal>) => ({...mockPal, ...data}),
@@ -326,6 +333,12 @@ describe('PalStore', () => {
 
       expect(palRepository.createPal).toHaveBeenCalledTimes(2);
       expect(palStore.pals[0].name).toBe(name);
+    });
+
+    it('is seeded although the other built-ins already were', async () => {
+      await AsyncStorage.setItem('PalStore.builtin.Other.seeded', 'true');
+      await seed();
+      expect(palStore.pals.map(p => p.name)).toEqual([name]);
     });
   });
 
