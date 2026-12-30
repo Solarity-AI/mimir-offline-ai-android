@@ -8,11 +8,10 @@ import {modelStore, palStore} from '../../store';
 import {Pal} from '../../types/pal';
 import 'react-native-get-random-values';
 import {user as defaultUser} from '../../utils/chat';
-
-import {hasVideoCapability} from '../../utils/pal-capabilities';
+import type {VideoPal} from '../../utils/pal-capabilities';
 
 interface VideoPalScreenProps {
-  activePal: Pal;
+  activePal: VideoPal;
 }
 
 export const VideoPalScreen = observer(({activePal}: VideoPalScreenProps) => {
@@ -31,29 +30,18 @@ export const VideoPalScreen = observer(({activePal}: VideoPalScreenProps) => {
   // State for pal sheet
   const [isPalSheetVisible, setIsPalSheetVisible] = useState(false);
 
-  // Use active pal if it has video capability, otherwise fallback to first video pal
-  // TODO: need to figure out why the fallback is needed, if the active pal is not video why wer are here in the first place.
-  const activeVideoPal =
-    activePal && hasVideoCapability(activePal)
-      ? activePal
-      : palStore.pals.find(p => hasVideoCapability(p));
-
   // Initialize captureInterval from the active VideoPal
   useEffect(() => {
-    if (activeVideoPal?.parameters?.captureInterval) {
-      setCaptureInterval(activeVideoPal.parameters.captureInterval);
+    if (activePal.parameters?.captureInterval) {
+      setCaptureInterval(activePal.parameters.captureInterval);
     }
-  }, [activeVideoPal]);
+  }, [activePal]);
 
   // Initialize the model with the projection model if needed
   useEffect(() => {
-    if (
-      activeVideoPal &&
-      !modelStore.activeModel &&
-      activeVideoPal.defaultModel
-    ) {
+    if (!modelStore.activeModel && activePal.defaultModel) {
       const palDefaultModel = modelStore.availableModels.find(
-        m => m.id === activeVideoPal.defaultModel?.id,
+        m => m.id === activePal.defaultModel?.id,
       );
 
       if (palDefaultModel) {
@@ -104,7 +92,7 @@ export const VideoPalScreen = observer(({activePal}: VideoPalScreenProps) => {
         }
       }
     }
-  }, [activeVideoPal]);
+  }, [activePal]);
 
   // Handle starting the camera
   const handleStartCamera = useCallback(async () => {
@@ -171,16 +159,14 @@ export const VideoPalScreen = observer(({activePal}: VideoPalScreenProps) => {
       setCaptureInterval(interval);
 
       // Update the VideoPal's captureInterval setting
-      if (activeVideoPal) {
-        palStore.updatePal(activeVideoPal.id, {
-          parameters: {
-            ...activeVideoPal.parameters,
-            captureInterval: interval,
-          },
-        });
-      }
+      palStore.updatePal(activePal.id, {
+        parameters: {
+          ...activePal.parameters,
+          captureInterval: interval,
+        },
+      });
     },
-    [activeVideoPal],
+    [activePal],
   );
 
   // Handle image capture from the video stream
@@ -207,7 +193,7 @@ export const VideoPalScreen = observer(({activePal}: VideoPalScreenProps) => {
       setResponseText('');
 
       // Get the system prompt from the active VideoPal
-      const systemPrompt = activeVideoPal?.systemPrompt || '';
+      const systemPrompt = activePal.systemPrompt || '';
 
       try {
         // Start the completion with the base64 image using the user-editable prompt
@@ -237,7 +223,7 @@ export const VideoPalScreen = observer(({activePal}: VideoPalScreenProps) => {
       promptText,
       captureInterval,
       lastAnalysisTime,
-      activeVideoPal,
+      activePal,
       isStoppingCamera,
     ],
   );
@@ -282,13 +268,11 @@ export const VideoPalScreen = observer(({activePal}: VideoPalScreenProps) => {
           />
         )}
       </View>
-      {activePal && (
-        <PalSheet
-          isVisible={isPalSheetVisible}
-          onClose={handleClosePalSheet}
-          pal={activePal}
-        />
-      )}
+      <PalSheet
+        isVisible={isPalSheetVisible}
+        onClose={handleClosePalSheet}
+        pal={activePal}
+      />
     </UserContext.Provider>
   );
 });
