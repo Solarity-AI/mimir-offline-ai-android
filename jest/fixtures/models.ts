@@ -245,7 +245,7 @@ export const mockHFModel1: HuggingFaceModel = {
   model_id: 'owner/hf-model-name-1',
   url: 'https://huggingface.co/owner/hf-model-name-1',
   siblings: mockHFModelFiles1,
-  specs: mockGGUFSpecs1,
+  gguf: mockGGUFSpecs1.gguf,
 };
 
 export const mockHFModel2: HuggingFaceModel = {
@@ -259,7 +259,7 @@ export const mockHFModel2: HuggingFaceModel = {
   tags: ['mistral', 'gguf', 'chat'],
   url: 'https://huggingface.co/owner/hf-model-name-2',
   siblings: mockHFModelFiles2,
-  specs: mockGGUFSpecs2,
+  gguf: mockGGUFSpecs2.gguf,
 };
 
 export const hfModel1 = createModel({

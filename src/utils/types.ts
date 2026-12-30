@@ -732,7 +732,8 @@ export interface HuggingFaceModel {
   model_id: string;
   siblings: ModelFile[];
   url?: string;
-  specs?: GGUFSpecs;
+  /** GGUF details, in the place where the hub API reports them. */
+  gguf?: GGUFSpecs['gguf'];
   cardData?: {model_name?: string; tags?: string[]; description?: string};
   uncensoredModelCard?: boolean;
 }

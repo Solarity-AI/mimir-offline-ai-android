@@ -64,6 +64,7 @@ import {
   projectorIdOf,
   type ActiveDownload,
 } from '../utils/recommendedModels';
+import {migrateHubRecord} from '../utils/hf';
 import {isModelFilePath} from '../utils/pathGuard';
 import {excludeModelsFromBackup} from '../utils/backupExclusion';
 import {isDraftOnlyModel, isDraftVerdictPending} from '../utils/mtp';
@@ -509,6 +510,7 @@ class ModelStore {
       storage: AsyncStorage,
     }).then(async () => {
       this.migrateSavedContextInitParams();
+      this.migrateSavedHubRecords();
       await this.initializeThreadCount();
       try {
         await this.initializeStore();
@@ -590,6 +592,17 @@ class ModelStore {
     }
     runInAction(() => {
       this.contextInitParams = migrateContextInitParams(this.contextInitParams);
+    });
+  }
+
+  /** Moves saved hub records to the hub's own structure (#687). */
+  migrateSavedHubRecords() {
+    runInAction(() => {
+      for (const model of this.models) {
+        if (model.hfModel) {
+          model.hfModel = migrateHubRecord(model.hfModel);
+        }
+      }
     });
   }
 
@@ -1262,7 +1275,7 @@ class ModelStore {
       id: candidate.hfRepo,
       author: candidate.hfRepo.split('/')[0],
       url: `https://huggingface.co/${candidate.hfRepo}`,
-      specs: {gguf: {total: candidate.params ?? 0}},
+      gguf: {total: candidate.params ?? 0},
       siblings,
     } as unknown as HuggingFaceModel;
     return {hfModel, modelFile};
@@ -1280,7 +1293,7 @@ class ModelStore {
       id: draft.hfRepo,
       author: draft.hfRepo.split('/')[0],
       url: `https://huggingface.co/${draft.hfRepo}`,
-      specs: {gguf: {total: 0}},
+      gguf: {total: 0},
       siblings: undefined,
     } as unknown as HuggingFaceModel;
     return {...hfAsModel(hfModel, modelFile), modelType: ModelType.DRAFT};
@@ -4469,7 +4482,7 @@ class ModelStore {
       id: entry.repo,
       author: entry.author,
       url: `https://huggingface.co/${entry.repo}`,
-      specs: {gguf: {total: entry.params}},
+      gguf: {total: entry.params},
       siblings: [] as ModelFile[],
     } as HuggingFaceModel;
     return this.addHFModel(hfModel, modelFile);

@@ -526,6 +526,30 @@ describe('ModelStore', () => {
         }
       }));
 
+    it('keeps the GGUF details of hub records saved in the old structure', async () => {
+      const {makePersistable} = require('mobx-persist-store');
+      const {gguf, ...record} = mockHFModel1;
+      makePersistable.mockImplementationOnce((target: any) => {
+        // Storage hands back what the previous version saved.
+        target.models = [
+          {
+            ...presetModelFixture,
+            id: 'saved-hub-model',
+            origin: ModelOrigin.HF,
+            hfModel: {...record, specs: {_id: 'a', id: record.id, gguf}},
+          },
+          {...presetModelFixture, id: 'no-record', hfModel: undefined},
+        ];
+        return Promise.resolve();
+      });
+      const StoreClass = (modelStore as any).constructor;
+      const store = new StoreClass();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const saved = store.models.find((m: any) => m.id === 'saved-hub-model');
+      expect(saved.hfModel).toEqual({...record, gguf});
+      expect(saved.hfModel).not.toHaveProperty('specs');
+    });
+
     it('migrates the settings it restores from storage on start-up', () =>
       withAndroid(async () => {
         const {makePersistable} = require('mobx-persist-store');
@@ -4165,7 +4189,7 @@ describe('ModelStore', () => {
       ]);
       return {
         ...processed,
-        specs: {gguf: model.gguf},
+        gguf: model.gguf,
         siblings: processed.siblings.map(file => {
           const details = tree.find(d => d.path === file.rfilename);
           return details

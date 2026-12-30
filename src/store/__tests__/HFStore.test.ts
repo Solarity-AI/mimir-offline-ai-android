@@ -241,7 +241,7 @@ describe('HFStore', () => {
 
       await hfStore.fetchAndSetGGUFSpecs(mockHFModel1.id);
 
-      expect(hfStore.models[0].specs).toEqual(mockGGUFSpecs2);
+      expect(hfStore.models[0].gguf).toEqual(mockGGUFSpecs2.gguf);
     });
 
     it('should handle non-existent model', async () => {

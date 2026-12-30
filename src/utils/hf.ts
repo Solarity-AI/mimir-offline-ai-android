@@ -5,7 +5,12 @@
  */
 
 import {urls} from '../config';
-import type {HuggingFaceModel, ModelFile, ModelFileDetails} from './types';
+import type {
+  GGUFSpecs,
+  HuggingFaceModel,
+  ModelFile,
+  ModelFileDetails,
+} from './types';
 
 // Regex pattern for detecting sharded GGUF files (case-insensitive)
 const RE_GGUF_SHARD_FILE =
@@ -308,4 +313,20 @@ export function isShardedGGUFFile(filename: string): boolean {
 export function isValidGGUFFile(filename: string): boolean {
   const lowerFilename = filename.toLowerCase();
   return lowerFilename.endsWith('.gguf') && !isShardedGGUFFile(filename);
+}
+
+/**
+ * Brings a hub record that an older version saved to the hub's own structure:
+ * GGUF details used to sit in `specs.gguf`, the hub API reports them in `gguf`.
+ * A record without `specs` is returned as it is.
+ */
+export function migrateHubRecord(
+  record: HuggingFaceModel & {specs?: Partial<GGUFSpecs>},
+): HuggingFaceModel {
+  if (!('specs' in record)) {
+    return record;
+  }
+  const {specs, ...rest} = record;
+  const gguf = rest.gguf ?? specs?.gguf;
+  return gguf ? {...rest, gguf} : rest;
 }

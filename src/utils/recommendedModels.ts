@@ -377,14 +377,10 @@ export function toRecommendedDownloadPair(
     createdAt: '',
     model_id: entry.hfRepo,
     url: urls.modelWebPage(entry.hfRepo),
-    specs: {
-      _id: entry.hfRepo,
-      id: entry.hfRepo,
-      gguf: {
-        total: entry.params,
-        architecture: 'gguf',
-        context_length: 4096,
-      },
+    gguf: {
+      total: entry.params,
+      architecture: 'gguf',
+      context_length: 4096,
     },
     siblings: entry.projector
       ? [modelFile, toProjectorFile(entry.projector, freeStorageBytes)]
