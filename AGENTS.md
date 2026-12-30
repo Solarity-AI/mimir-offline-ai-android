@@ -59,6 +59,8 @@ The fork plan adds these modules; new code for them goes in their own folders:
 
 - No personal information anywhere: no emails, machine names, hostnames, local absolute paths, tokens or internal links in code, docs, commits, issues or CI logs.
 
+- Commit with a noreply address, such as GitHub's `<id>+<login>@users.noreply.github.com`. The commit hook and the `Fix proof` check refuse any other author or committer email.
+
 - No AI credit lines in commits or pull requests.
 
 - Keep upstream's MIT `LICENSE` unchanged and keep the upstream credit in `README.md` and `NOTICE.md`.
