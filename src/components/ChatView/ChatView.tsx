@@ -27,6 +27,7 @@ import ImageView from './ImageView';
 import {BannerRow} from './BannerRow';
 import {RouterLoadStatus, boundRouterLoad} from '../RouterLoadStatus';
 import {createStyles} from './styles';
+import {useStableItems} from './useStableItems';
 
 import {IncreaseContextSheet} from '../IncreaseContextSheet';
 import {hasFittingUpgrade} from '../IncreaseContextSheet/fitStatus';
@@ -489,13 +490,15 @@ export const ChatView = observer(
 
     // ============ MESSAGE PROCESSING & CALCULATIONS ============
     // Calculate chat messages with date headers and user names
-    const {chatMessages, gallery} = calculateChatMessages(messages, user, {
+    const calculated = calculateChatMessages(messages, user, {
       customDateHeaderText,
       dateFormat,
       showUserNames,
       timeFormat,
       showDateHeaders,
     });
+    const chatMessages = useStableItems(calculated.chatMessages);
+    const gallery = useStableItems(calculated.gallery);
 
     // ============ MESSAGE INPUT HANDLERS ============
     const restoreUndone = React.useCallback(
