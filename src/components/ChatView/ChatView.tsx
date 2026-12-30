@@ -640,9 +640,6 @@ export const ChatView = observer(
       [gallery],
     );
 
-    // TODO: Tapping on a close button results in the next warning:
-    // `An update to ImageViewing inside a test was not wrapped in act(...).`
-    /* istanbul ignore next */
     const handleRequestClose = () => {
       setIsImageViewVisible(false);
       StatusBar.popStackEntry(stackEntry);
@@ -1198,13 +1195,16 @@ export const ChatView = observer(
             )}
           </Reanimated.View>
 
-          {/* Image viewer */}
-          <ImageView
-            imageIndex={imageViewIndex}
-            images={gallery}
-            onRequestClose={handleRequestClose}
-            visible={isImageViewVisible}
-          />
+          {/* Image viewer. Unmounted on close: the library updates its state
+              in a timer after a close, which would reach the hidden viewer. */}
+          {isImageViewVisible && (
+            <ImageView
+              imageIndex={imageViewIndex}
+              images={gallery}
+              onRequestClose={handleRequestClose}
+              visible
+            />
+          )}
 
           {/* Context menu */}
           <Menu
