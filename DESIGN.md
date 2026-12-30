@@ -23,7 +23,7 @@ action and keep the input above the keyboard.
 | Empty chat | 1 welcome line, 3 examples | Tap an example to send |
 | Conversation | Model name, messages, New chat, Report this answer; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
 | Interrupted answer | The text so far and a line that says it was cut | Try again |
-| Drawer | Search in titles and messages, and newest chats first, then Models, Documents and Settings | Switch, rename or delete |
+| Drawer | Search in titles and messages, pinned chats first and then the newest, then Models, Documents and Settings | Switch, pin, rename or delete |
 | Models | Search, a filter by kind when a model takes more than text, and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
 | Documents | Search model with its size, then the documents, newest first; search, filters and sorting from 6 documents | Download the search model, then add documents |
 | Document text | 1 page of text: page 1, or the part that an answer used, marked | Read, turn the page or go back to where it was opened |
