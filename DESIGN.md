@@ -21,7 +21,7 @@ action and keep the input above the keyboard.
 | --- | --- | --- |
 | Chat without a model | The small, medium and large starter models that fit, each with size, memory and fit | Choose 1, Download and start, then progress |
 | Empty chat | 1 welcome line, 3 examples | Tap an example to send |
-| Conversation | Model name, messages, New chat, Report this answer; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
+| Conversation | Model name, messages, New chat, Report this answer; the speed of each answer in small, muted text; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
 | Interrupted answer | The text so far and a line that says it was cut | Try again |
 | Drawer | Search in titles and messages, pinned chats first and then the newest, then Models, Documents and Settings | Switch, pin, rename or delete |
 | Models | Search, a filter by kind when a model takes more than text, and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
@@ -34,7 +34,8 @@ action and keep the input above the keyboard.
 The conversation takes priority. Keep a single column with generous margins,
 solid surfaces and 1 cyan accent. No pink, magenta, tabs, floating decorations,
 feature tours or nested settings. Leave technical details inside the problem
-report and the opened details of a model. Reasoning starts closed under
+report and the opened details of a model; the speed below an answer is the only
+exception. Reasoning starts closed under
 Thinking. Keep the final answer readable even when reasoning is long. Never expose a blank finished message.
 
 ## Implementation
