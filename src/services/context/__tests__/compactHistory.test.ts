@@ -262,6 +262,39 @@ describe('compactHistory', () => {
     expect(result.droppedNow).toBeGreaterThan(0);
   });
 
+  it('restores a previously dropped turn when the user pins it later', async () => {
+    const memory: CompactionMemory = new Map();
+    const summarize = jest.fn(async () => 'S.');
+    const initial = history(12);
+    const first = await run(initial, {summarize, memory});
+    expect(first.action).toBe('summarized');
+    expect(first.entries.some(entry => entry.id === 'u0')).toBe(false);
+
+    const withPin = initial.map(entry =>
+      entry.id === 'u0' ? {...entry, pinned: true} : entry,
+    );
+    const second = await run(withPin, {summarize, memory});
+    expect(second.entries.some(entry => entry.id === 'u0')).toBe(true);
+    expect(second.entries.some(entry => entry.id === 'a0')).toBe(true);
+  });
+
+  it('forgets its compaction when an earlier dropped row is deleted', async () => {
+    const memory: CompactionMemory = new Map();
+    const summarize = jest.fn(async () => 'S.');
+    const initial = history(12);
+    const first = await run(initial, {summarize, memory});
+    expect(first.action).toBe('summarized');
+    expect(memory.get('s1')?.droppedIds.length).toBeGreaterThan(2);
+
+    // Delete the oldest dropped turn while keeping the newest dropped row.
+    const withoutOldest = initial.filter(
+      entry => entry.id !== 'u0' && entry.id !== 'a0',
+    );
+    const second = await run(withoutOldest, {summarize, memory});
+    expect(second.action).not.toBe('reused');
+    expect(summarize).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the summary request inside the window for a huge history', async () => {
     const requests: SummaryRequest[] = [];
     const result = await run(history(200), {
