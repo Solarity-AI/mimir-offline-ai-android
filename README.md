@@ -50,6 +50,8 @@ Download the APK from [Releases](https://github.com/Solarity-AI/mimir-offline-ai
 
 Take the release marked **Latest**: every release from `main` is a real release. A release marked **Pre-release** is a test build made only on request. To update, install the new APK over the old one; a recorded check that chats and models stay is still to come. The maintainers' test devices install each new release automatically within 5 minutes of publication, so keep the asset names `mimir-<tag>-arm64.apk` and `.sha256` and at most 1 release a day (#291).
 
+To go back, open the notes of the newest release: generated notes link the APK of the release before it. Android does not install an older version over a newer one, so uninstall Mimir first. That deletes your chats and settings on the phone.
+
 Open Mimir and choose a model. Check the download size and free storage before starting. Mimir reserves an extra 5% of the remaining download plus 500 MiB. Tap a suggested message or type your own once the model is ready. Use **Models** to download or switch models.
 
 See the [model verification results](docs/verified-models.md) for the exact files tested. A phone result requires 3 answers of at least 5,000 visible characters each without a process interruption. An emulator check estimates fit on a smaller device. If a file says **Not verified with Mimir**, it may fail to load or stop early.
