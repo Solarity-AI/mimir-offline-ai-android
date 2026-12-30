@@ -42,6 +42,7 @@ jest.spyOn(chatSessionRepository, 'saveGlobalCompletionSettings');
 jest.spyOn(chatSessionRepository, 'setSessionActivePal');
 jest.spyOn(chatSessionRepository, 'setSessionSettingsSource');
 jest.spyOn(chatSessionRepository, 'setSessionPinned');
+jest.spyOn(chatSessionRepository, 'setSessionSystemPrompt');
 
 describe('chatSessionStore', () => {
   const mockMessage = {
@@ -996,6 +997,96 @@ describe('chatSessionStore', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('instructions for a chat', () => {
+    const chat = (id: string, systemPrompt?: string) => ({
+      id,
+      title: id,
+      date: new Date().toISOString(),
+      messages: [mockMessage],
+      messagesLoaded: true,
+      completionSettings: defaultCompletionSettings,
+      settingsSource: 'pal' as const,
+      systemPrompt,
+    });
+    const created = () =>
+      jest.mocked(chatSessionRepository.createSession).mock.calls[0][5];
+
+    beforeEach(() => {
+      chatSessionStore.resetActiveSession();
+      jest
+        .mocked(chatSessionRepository.createSession)
+        .mockResolvedValue({id: 'new', date: new Date().toISOString()} as any);
+      jest.mocked(chatSessionRepository.getSessionById).mockResolvedValue({
+        messages: [],
+        completionSettings: {getSettings: () => defaultCompletionSettings},
+      } as any);
+    });
+
+    it('saves them with the first message, and leaves the next new chat empty', async () => {
+      await chatSessionStore.setSystemPrompt(' Answer briefly ');
+      expect(
+        chatSessionRepository.setSessionSystemPrompt,
+      ).not.toHaveBeenCalled();
+      await chatSessionStore.createNewSession('Trip', [mockMessage]);
+
+      expect(created()).toEqual({systemPrompt: 'Answer briefly'});
+      expect(chatSessionStore.activeSessionId).toBe('new');
+      expect(chatSessionStore.systemPrompt).toBe('Answer briefly');
+      chatSessionStore.resetActiveSession();
+      expect(chatSessionStore.systemPrompt).toBe('');
+    });
+
+    it('changes only the open chat, and can remove them again', async () => {
+      chatSessionStore.sessions = [chat('a'), chat('b', 'Be formal')];
+      await chatSessionStore.setActiveSession('a');
+      await chatSessionStore.setSystemPrompt('Use rhymes');
+      expect(chatSessionRepository.setSessionSystemPrompt).toHaveBeenCalledWith(
+        'a',
+        'Use rhymes',
+      );
+      expect(chatSessionStore.systemPrompt).toBe('Use rhymes');
+
+      await chatSessionStore.setActiveSession('b');
+      expect(chatSessionStore.systemPrompt).toBe('Be formal');
+      await chatSessionStore.setSystemPrompt('');
+      expect(chatSessionStore.systemPrompt).toBe('');
+    });
+
+    it('keeps the old text and rejects when it cannot be saved', async () => {
+      chatSessionStore.sessions = [chat('a', 'Be formal')];
+      await chatSessionStore.setActiveSession('a');
+      jest
+        .mocked(chatSessionRepository.setSessionSystemPrompt)
+        .mockRejectedValueOnce(new Error('disk full'));
+      await expect(
+        chatSessionStore.setSystemPrompt('Use rhymes'),
+      ).rejects.toThrow('disk full');
+      expect(chatSessionStore.systemPrompt).toBe('Be formal');
+    });
+
+    it('drops text typed for a new chat when another chat is opened', async () => {
+      chatSessionStore.sessions = [chat('a')];
+      await chatSessionStore.setSystemPrompt('Use rhymes');
+      await chatSessionStore.setActiveSession('a');
+      chatSessionStore.resetActiveSession();
+      expect(chatSessionStore.systemPrompt).toBe('');
+    });
+
+    it('reads them from the saved chats', async () => {
+      jest
+        .mocked(chatSessionRepository.getAllSessions)
+        .mockResolvedValueOnce([chat('a', 'Be formal')] as any);
+      await chatSessionStore.loadSessionList();
+      expect(chatSessionStore.sessions[0].systemPrompt).toBe('Be formal');
+    });
+
+    it('copies them with a duplicated chat', async () => {
+      chatSessionStore.sessions = [chat('a', 'Be formal')];
+      await chatSessionStore.duplicateSession('a');
+      expect(created()).toEqual({systemPrompt: 'Be formal'});
     });
   });
 

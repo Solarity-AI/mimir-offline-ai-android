@@ -1243,6 +1243,8 @@ export const useChatSession = (
     const systemMessages = resolveSystemMessages({
       pal,
       model: modelStore.activeModel,
+      // Only the simple chat has a field for it.
+      chatPrompt: localChatOnly ? activeSession?.systemPrompt : undefined,
     });
 
     const savedLimit =

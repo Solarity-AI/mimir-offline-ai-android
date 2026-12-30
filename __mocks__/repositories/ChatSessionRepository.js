@@ -113,6 +113,10 @@ class ChatSessionRepository {
     return; // Mock: do nothing
   }
 
+  async setSessionSystemPrompt(sessionId, systemPrompt) {
+    return; // Mock: do nothing
+  }
+
   async setSessionPinned(sessionId, pinned) {
     this._pinned = this._pinned || {};
     this._pinned[sessionId] = pinned;
