@@ -110,16 +110,20 @@ export async function compactHistory(
   const {counter, memory, sessionId, nCtx} = input;
   const all = input.entries.filter(entry => entry.messages.length > 0);
 
-  // Reuse an earlier compaction while its newest dropped row is still there
-  // and the window is the same (a larger context brings old turns back).
+  // Reuse an earlier compaction while every dropped row is still present and
+  // unpinned, and the window is the same (a larger context brings old turns
+  // back, and pinning or deleting a dropped row invalidates the summary).
   let remembered = memory.get(sessionId);
   if (remembered) {
-    const newestDropped =
-      remembered.droppedIds[remembered.droppedIds.length - 1];
-    if (
+    const byId = new Map(all.map(entry => [entry.id, entry]));
+    const stale =
       remembered.nCtx !== nCtx ||
-      !all.some(entry => entry.id === newestDropped)
-    ) {
+      remembered.droppedIds.length === 0 ||
+      remembered.droppedIds.some(id => {
+        const entry = byId.get(id);
+        return !entry || entry.pinned === true;
+      });
+    if (stale) {
       memory.delete(sessionId);
       remembered = undefined;
     }
