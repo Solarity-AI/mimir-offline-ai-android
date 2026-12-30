@@ -489,7 +489,7 @@ export function hfAsModel(
     repo: repo,
     name: extractHFModelTitle(modelFile.displayName ?? modelFile.rfilename),
     size: getModelFileTotalSize(modelFile) ?? modelFile.size ?? 0,
-    params: hfModel.specs?.gguf?.total ?? 0,
+    params: hfModel.gguf?.total ?? 0,
     isDownloaded: false,
     downloadUrl: modelFile.url ?? '',
     hfUrl: hfModel.url ?? '',

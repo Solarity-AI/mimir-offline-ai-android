@@ -209,7 +209,7 @@ class HFStore {
       const model = this.models.find(m => m.id === modelId);
       if (model) {
         runInAction(() => {
-          model.specs = specs;
+          model.gguf = specs.gguf;
         });
       }
     } catch (error) {

@@ -150,6 +150,22 @@ describe('fetchGGUFSpecs', () => {
   });
 });
 
+describe('fetchModelInfo', () => {
+  it('returns the GGUF details in the structure of the hub', async () => {
+    const gguf = {total: 7e9, architecture: 'llama', context_length: 4096};
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {_id: 'a', id: 'org/repo', config: {}, gguf},
+      headers: {},
+    });
+
+    expect(await fetchModelInfo({repoId: 'org/repo'})).toEqual({
+      _id: 'a',
+      id: 'org/repo',
+      gguf,
+    });
+  });
+});
+
 describe('Hugging Face base URL and token', () => {
   const MIRROR = 'https://hf-mirror.example';
   const okFetch = () =>

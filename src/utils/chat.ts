@@ -466,9 +466,9 @@ export function getHFDefaultSettings(hfModel: HuggingFaceModel): {
   const _defaultChatTemplate = {
     addBosToken: false, // It is expected that chat templates will take care of this
     addEosToken: false, // It is expected that chat templates will take care of this
-    bosToken: hfModel.specs?.gguf?.bos_token ?? '',
-    eosToken: hfModel.specs?.gguf?.eos_token ?? '',
-    //chatTemplate: hfModel.specs?.gguf?.chat_template ?? '',
+    bosToken: hfModel.gguf?.bos_token ?? '',
+    eosToken: hfModel.gguf?.eos_token ?? '',
+    //chatTemplate: hfModel.gguf?.chat_template ?? '',
     chatTemplate: '', // At the moment chatTemplate needs to be nunjucks, not jinja2. So by using empty string we force the use of gguf's chat template.
     addGenerationPrompt: true,
     systemPrompt: '',
