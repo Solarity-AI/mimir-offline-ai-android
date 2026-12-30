@@ -261,6 +261,8 @@ describe('The workflows of the unit tests', () => {
       expect(local).toBeLessThan(5);
     }
     expect(night).toContain('run: yarn test --silent');
+    expect(night).toContain('yarn test:run-e2e');
+    expect(night).toContain('yarn test:analyze-tts-audio');
     expect([...night.matchAll(/runs-on: (.*)/g)].map(m => m[1])).toEqual([
       'ubuntu-latest',
       'ubuntu-latest',

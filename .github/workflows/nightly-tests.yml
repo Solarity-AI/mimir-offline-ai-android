@@ -44,6 +44,15 @@ jobs:
       - name: Unit tests
         run: yarn test --silent
 
+      # e2e/ is its own package. A pull request that changes only text skips these.
+      - name: Unit tests (e2e scripts)
+        if: success() || failure()
+        working-directory: e2e
+        run: |
+          yarn install --frozen-lockfile --prefer-offline
+          yarn test:run-e2e
+          yarn test:analyze-tts-audio
+
   alert:
     name: Alert on a red night
     needs: tests
