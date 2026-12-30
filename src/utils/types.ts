@@ -102,8 +102,8 @@ export namespace MessageType {
 
   export interface DerivedMessageProps extends Base {
     nextMessageInGroup: boolean;
-    // TODO: Check name?
-    offset: number;
+    /** Extra pixels below the last message of a group; 0 inside a group. */
+    groupSpacing: number;
     showName: boolean;
     showStatus: boolean;
   }

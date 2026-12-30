@@ -178,7 +178,7 @@ export const calculateChatMessages = (
         ...message,
         nextMessageInGroup,
         // Extra space below the last message of a group
-        offset: !nextMessageInGroup ? 12 : 0,
+        groupSpacing: !nextMessageInGroup ? 12 : 0,
         showName:
           notMyMessage &&
           showUserNames &&
@@ -226,7 +226,8 @@ export const excludeDerivedMessageProps = (
   message: MessageType.DerivedMessage,
 ) => {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const {nextMessageInGroup, offset, showName, showStatus, ...rest} = message;
+  const {nextMessageInGroup, groupSpacing, showName, showStatus, ...rest} =
+    message;
   return {...rest} as MessageType.Any;
 };
 

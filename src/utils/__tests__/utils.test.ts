@@ -1,6 +1,7 @@
 import {
   calculateChatMessages,
   deepMerge,
+  excludeDerivedMessageProps,
   extractHFModelTitle,
   extractHFModelType,
   extractModelPrecision,
@@ -9,6 +10,8 @@ import {
   safeParseJSON,
   unwrap,
 } from '..';
+import messageStyles from '../../components/Message/styles';
+import {lightTheme} from '../theme';
 import {MessageType} from '../types';
 
 describe('formatBytes', () => {
@@ -399,14 +402,18 @@ describe('calculateChatMessages', () => {
     ['more than a minute later', 60_001, false, 12],
     ['after the clock moved back a second', -1_000, true, 0],
     ['after the clock moved back an hour', -3_600_000, false, 12],
-  ])('spaces a message sent %s', (_, gap, nextMessageInGroup, offset) => {
+  ])('spaces a message sent %s', (_, gap, nextMessageInGroup, groupSpacing) => {
     const [older, newer] = rows({createdAt: noon}, {createdAt: noon + gap});
 
-    expect(older).toMatchObject({id: 'older', nextMessageInGroup, offset});
+    expect(older).toMatchObject({
+      id: 'older',
+      nextMessageInGroup,
+      groupSpacing,
+    });
     expect(newer).toMatchObject({
       id: 'newer',
       nextMessageInGroup: false,
-      offset: 12,
+      groupSpacing: 12,
     });
   });
 
@@ -416,7 +423,7 @@ describe('calculateChatMessages', () => {
       {createdAt: noon + 1_000, author: {id: 'assistant'}},
     );
 
-    expect(older).toMatchObject({nextMessageInGroup: false, offset: 12});
+    expect(older).toMatchObject({nextMessageInGroup: false, groupSpacing: 12});
   });
 
   it('ends a group at a date header', () => {
@@ -430,7 +437,7 @@ describe('calculateChatMessages', () => {
     expect(older).toMatchObject({
       id: 'older',
       nextMessageInGroup: false,
-      offset: 12,
+      groupSpacing: 12,
     });
   });
 
@@ -440,6 +447,37 @@ describe('calculateChatMessages', () => {
       {createdAt: midnight + 10_000},
     );
 
-    expect(older).toMatchObject({nextMessageInGroup: true, offset: 0});
+    expect(older).toMatchObject({nextMessageInGroup: true, groupSpacing: 0});
+  });
+
+  it.each([
+    ['inside a group', 10_000, 4],
+    ['at the end of a group', 120_000, 16],
+  ])('gives the row %s its bottom margin', (_, gap, marginBottom) => {
+    const [older] = rows({createdAt: noon}, {createdAt: noon + gap});
+
+    const {container} = messageStyles({
+      currentUserIsAuthor: true,
+      message: older,
+      messageWidth: 440,
+      roundBorder: true,
+      theme: lightTheme,
+    });
+
+    expect(container.marginBottom).toBe(marginBottom);
+  });
+
+  it('removes every prop it added to a message again', () => {
+    const [older] = rows({createdAt: noon}, {createdAt: noon});
+
+    expect(
+      excludeDerivedMessageProps(older as MessageType.DerivedMessage),
+    ).toEqual({
+      author: me,
+      createdAt: noon,
+      id: 'older',
+      text: 'hi',
+      type: 'text',
+    });
   });
 });
