@@ -310,6 +310,8 @@
       "combinedWarningTitle": "Performance Warning",
       "combinedWarningMessage": "This model may exceed available memory and this device may not have sufficient resources for multimodal models. Loading may cause instability. Continue anyway?",
       "loadRejectedMessage": "This model needs about {{needed}} of memory, but only {{available}} is available right now — close other apps or choose a smaller model.",
+      "criticallyLowMessage": "Memory is critically low right now: only {{available}} is free. Close other apps or choose a smaller model.",
+      "freeMemoryNow": "This model needs about {{needed}} of memory, and {{available}} is free right now.",
       "cancel": "Cancel",
       "continue": "Continue"
     }
