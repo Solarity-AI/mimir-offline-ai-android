@@ -9,10 +9,14 @@ import {
   GlobalSetting,
 } from '../database';
 
+import {messageFromColumns} from '../database/models/Message';
+
 import {SessionMetaData} from '../store/ChatSessionStore';
 
 import {MessageType} from '../utils/types';
 import {CompletionParams} from '../utils/completionTypes';
+import {derivedText} from '../utils/chat';
+import {excerptAround} from '../utils/excerpt';
 import {
   defaultCompletionParams,
   migrateCompletionSettings,
@@ -308,6 +312,45 @@ class ChatSessionRepository {
       session: session as unknown as ChatSession,
       completionSettings: completionSettings as unknown as CompletionSetting,
     };
+  }
+
+  /**
+   * The newest matching message of each chat, as an excerpt by chat id. A chat
+   * without a match is left out. `term` comes from `searchTerm`.
+   *
+   * SQL can't compare here: it knows no "İ" or "é", and an answer is JSON. The
+   * raw rows keep a search through every chat out of the record cache.
+   */
+  async findInMessages(
+    sessionIds: string[],
+    term: string,
+  ): Promise<Map<string, string>> {
+    const rows = await database.collections
+      .get('messages')
+      .query(
+        Q.where('session_id', Q.oneOf(sessionIds)),
+        Q.sortBy('position', Q.desc),
+      )
+      .unsafeFetchRaw();
+    const found = new Map<string, string>();
+    for (const row of rows) {
+      if (found.has(row.session_id)) {
+        continue;
+      }
+      const message = messageFromColumns({
+        id: row.id,
+        author: row.author,
+        text: row.text ?? undefined,
+        type: row.type,
+        createdAt: row.created_at,
+        metadata: row.metadata,
+      });
+      const excerpt = excerptAround(derivedText(message), term);
+      if (excerpt !== undefined) {
+        found.set(row.session_id, excerpt);
+      }
+    }
+    return found;
   }
 
   // Create a new session

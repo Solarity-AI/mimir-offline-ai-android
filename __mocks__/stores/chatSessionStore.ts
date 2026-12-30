@@ -95,6 +95,7 @@ export const mockChatSessionStore = {
   deselectAllSessions: jest.fn(),
   bulkDeleteSessions: jest.fn().mockResolvedValue(undefined),
   bulkExportSessions: jest.fn().mockResolvedValue(undefined),
+  findInMessages: jest.fn().mockResolvedValue(new Map()),
   togglePinSession: jest.fn().mockResolvedValue(undefined),
   dateGroupNames: {
     pinned: 'Pinned',

@@ -1681,6 +1681,14 @@ class ChatSessionStore {
     }
   }
 
+  /** Excerpts of the messages that hold `term`, by chat id. */
+  findInMessages(
+    sessionIds: string[],
+    term: string,
+  ): Promise<Map<string, string>> {
+    return chatSessionRepository.findInMessages(sessionIds, term);
+  }
+
   async togglePinSession(sessionId: string): Promise<void> {
     const session = this.sessions.find(s => s.id === sessionId);
     if (!session) {

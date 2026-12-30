@@ -55,6 +55,62 @@ function readMetadata(json: string): Record<string, any> {
   return {damaged: true};
 }
 
+type MessageColumns = Pick<
+  Message,
+  'id' | 'author' | 'text' | 'type' | 'createdAt' | 'metadata'
+>;
+
+/** For rows that were read without a record, as in a search. */
+export function messageFromColumns(row: MessageColumns): MessageType.Any {
+  const rawMetadata = readMetadata(row.metadata);
+
+  const author: User = {
+    id: row.author,
+    ...(rawMetadata.authorData || {}),
+  };
+
+  if (row.type === 'text') {
+    return {
+      id: row.id,
+      type: 'text',
+      text: row.text || '',
+      author,
+      createdAt: row.createdAt,
+      metadata: rawMetadata,
+      // Extract imageUris from metadata if present
+      imageUris: rawMetadata.imageUris,
+    } as MessageType.Text;
+  }
+
+  if (row.type === 'assistant_turn') {
+    // Lift metadata.steps to the top-level `steps` field for the
+    // in-memory type. The persisted metadata keeps `steps` (the DB is
+    // the source of truth for crash recovery), but the in-memory
+    // metadata strips it so consumers reading `message.metadata.steps`
+    // get `undefined` — they must use `message.steps`. The
+    // persistence layer (ChatSessionRepository) is the sole writer of
+    // `metadata.steps` on the way back to disk.
+    const {steps: liftedSteps, ...metadataWithoutSteps} = rawMetadata;
+    const steps: AgentStep[] = Array.isArray(liftedSteps) ? liftedSteps : [];
+    return {
+      id: row.id,
+      type: 'assistant_turn',
+      author,
+      createdAt: row.createdAt,
+      steps,
+      metadata: metadataWithoutSteps,
+    } as MessageType.AssistantTurn;
+  }
+
+  return {
+    id: row.id,
+    type: row.type as any,
+    author,
+    createdAt: row.createdAt,
+    metadata: rawMetadata,
+  } as any;
+}
+
 export default class Message extends Model {
   static table = 'messages';
 
@@ -71,52 +127,6 @@ export default class Message extends Model {
   @field('position') position!: number;
 
   toMessageObject(): MessageType.Any {
-    const rawMetadata = readMetadata(this.metadata);
-
-    const author: User = {
-      id: this.author,
-      ...(rawMetadata.authorData || {}),
-    };
-
-    if (this.type === 'text') {
-      return {
-        id: this.id,
-        type: 'text',
-        text: this.text || '',
-        author,
-        createdAt: this.createdAt,
-        metadata: rawMetadata,
-        // Extract imageUris from metadata if present
-        imageUris: rawMetadata.imageUris,
-      } as MessageType.Text;
-    }
-
-    if (this.type === 'assistant_turn') {
-      // Lift metadata.steps to the top-level `steps` field for the
-      // in-memory type. The persisted metadata keeps `steps` (the DB is
-      // the source of truth for crash recovery), but the in-memory
-      // metadata strips it so consumers reading `message.metadata.steps`
-      // get `undefined` — they must use `message.steps`. The
-      // persistence layer (ChatSessionRepository) is the sole writer of
-      // `metadata.steps` on the way back to disk.
-      const {steps: liftedSteps, ...metadataWithoutSteps} = rawMetadata;
-      const steps: AgentStep[] = Array.isArray(liftedSteps) ? liftedSteps : [];
-      return {
-        id: this.id,
-        type: 'assistant_turn',
-        author,
-        createdAt: this.createdAt,
-        steps,
-        metadata: metadataWithoutSteps,
-      } as MessageType.AssistantTurn;
-    }
-
-    return {
-      id: this.id,
-      type: this.type as any,
-      author,
-      createdAt: this.createdAt,
-      metadata: rawMetadata,
-    } as any;
+    return messageFromColumns(this);
   }
 }

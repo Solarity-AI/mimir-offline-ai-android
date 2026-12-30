@@ -11,7 +11,10 @@ import {
   View,
 } from 'react-native';
 import {observer} from 'mobx-react';
-import type {DrawerContentComponentProps} from '@react-navigation/drawer';
+import {
+  useDrawerStatus,
+  type DrawerContentComponentProps,
+} from '@react-navigation/drawer';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import DeviceInfo from 'react-native-device-info';
@@ -24,10 +27,13 @@ import {
   type SessionMetaData,
 } from '../../store';
 import {L10nContext} from '../../utils';
+import {t} from '../../locales';
+import {searchTerm} from '../../utils/excerpt';
 import {foldText} from '../../utils/foldText';
 import {ROUTES} from '../../utils/navigationConstants';
 
 import {IconAction, MimirMark, ReadFailure} from './Controls';
+import {useMessageSearch} from './historySearch';
 import {useSimpleColors} from './theme';
 
 function titleOf(session: SessionMetaData) {
@@ -46,9 +52,14 @@ export const SimpleHistory = observer(
     const updatedAt = DeviceInfo.getLastUpdateTimeSync();
     const [renaming, setRenaming] = useState<SessionMetaData | null>(null);
     const opening = useRef<{id: string} | null>(null);
-    const normalized = foldText(query.trim());
+    const term = searchTerm(query);
+    const search = useMessageSearch(term, useDrawerStatus() === 'open');
     const sessions = chatSessionStore.sessions
-      .filter(session => foldText(titleOf(session)).includes(normalized))
+      .filter(
+        session =>
+          foldText(titleOf(session)).includes(term) ||
+          search.excerpts.has(session.id),
+      )
       .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 
     const navigate = (route: string) => {
@@ -153,6 +164,26 @@ export const SimpleHistory = observer(
             style={[styles.searchInput, {color: c.text}]}
           />
         </View>
+        {term !== '' && (
+          <Text
+            testID="history-search-status"
+            accessibilityLiveRegion="polite"
+            style={[styles.status, {color: c.muted}]}>
+            {search.state === 'searching'
+              ? copy.searching
+              : t(copy.count, {
+                  shown: sessions.length,
+                  total: chatSessionStore.sessions.length,
+                })}
+          </Text>
+        )}
+        {search.state === 'failed' && (
+          <ReadFailure
+            testID="history-search-failed"
+            text={copy.searchFailed}
+            onRetry={search.retry}
+          />
+        )}
         {chatSessionStore.sessionListError && (
           <ReadFailure
             testID="history-failed"
@@ -167,12 +198,13 @@ export const SimpleHistory = observer(
           style={width >= 1440 ? styles.wideList : styles.list}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.listContent}
-          extraData={chatSessionStore.activeSessionId}
+          extraData={[chatSessionStore.activeSessionId, search.excerpts]}
           ListEmptyComponent={
             // "No chats" is only true when the saved chats were read.
-            chatSessionStore.sessionListError ? undefined : (
+            chatSessionStore.sessionListError ||
+            search.state !== 'done' ? undefined : (
               <Text style={[styles.empty, {color: c.muted}]}>
-                {normalized
+                {term
                   ? 'No chats found'
                   : 'Your conversations will appear here.'}
               </Text>
@@ -181,12 +213,13 @@ export const SimpleHistory = observer(
           renderItem={({item}) => {
             const selected = chatSessionStore.activeSessionId === item.id;
             const title = titleOf(item);
+            const excerpt = search.excerpts.get(item.id);
             return (
               <View
                 style={[styles.row, selected && {backgroundColor: c.raised}]}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={title}
+                  accessibilityLabel={excerpt ? `${title}, ${excerpt}` : title}
                   accessibilityState={{selected}}
                   onPress={() => open(item)}
                   onLongPress={() => manage(item)}
@@ -196,6 +229,13 @@ export const SimpleHistory = observer(
                     style={[styles.rowTitle, {color: c.text}]}>
                     {title}
                   </Text>
+                  {excerpt && (
+                    <Text
+                      numberOfLines={2}
+                      style={[styles.excerpt, {color: c.muted}]}>
+                      {excerpt}
+                    </Text>
+                  )}
                 </Pressable>
                 <IconAction
                   name="dots-horizontal"
@@ -288,6 +328,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
+  status: {paddingHorizontal: 4, paddingTop: 8, fontSize: 14, lineHeight: 20},
+  excerpt: {fontSize: 14, lineHeight: 20},
   rowTitle: {fontSize: 16, lineHeight: 22},
   links: {paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth},
   link: {
