@@ -9,6 +9,11 @@ export interface ChatLoadHistory {
   availableMemoryCeiling?: number;
 }
 
+const validTotalBytes = (bytes: number): number | null =>
+  typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0
+    ? bytes
+    : null;
+
 /** The memory figure this platform budgets against, or null if unreadable. */
 export async function readDeviceMemory(
   chat: ChatLoadHistory,
@@ -16,7 +21,10 @@ export async function readDeviceMemory(
   if (Platform.OS === 'ios') {
     let totalBytes = Infinity;
     try {
-      totalBytes = await DeviceInfo.getTotalMemory();
+      const read = validTotalBytes(await DeviceInfo.getTotalMemory());
+      if (read !== null) {
+        totalBytes = read;
+      }
     } catch (err) {
       console.warn('[asr] total memory read failed:', err);
     }
@@ -27,7 +35,8 @@ export async function readDeviceMemory(
     };
   }
   try {
-    return {os: 'android', totalBytes: await DeviceInfo.getTotalMemory()};
+    const totalBytes = validTotalBytes(await DeviceInfo.getTotalMemory());
+    return totalBytes !== null ? {os: 'android', totalBytes} : null;
   } catch (err) {
     console.warn('[asr] memory read failed:', err);
     return null;

@@ -52,4 +52,28 @@ describe('readDeviceMemory', () => {
     );
     await expect(readDeviceMemory({})).resolves.toBeNull();
   });
+
+  it.each([-1, 0, Number.NaN, Number.POSITIVE_INFINITY])(
+    'on Android returns null when getTotalMemory resolves %p',
+    async badBytes => {
+      Platform.OS = 'android';
+      (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValueOnce(badBytes);
+      await expect(readDeviceMemory({})).resolves.toBeNull();
+    },
+  );
+
+  it.each([-1, 0, Number.NaN])(
+    'on iOS falls back to Infinity when getTotalMemory resolves %p',
+    async badBytes => {
+      Platform.OS = 'ios';
+      (DeviceInfo.getTotalMemory as jest.Mock).mockResolvedValueOnce(badBytes);
+      await expect(
+        readDeviceMemory({availableMemoryCeiling: 4.2e9}),
+      ).resolves.toEqual({
+        os: 'ios',
+        ceilingBytes: 4.2e9,
+        totalBytes: Infinity,
+      });
+    },
+  );
 });
