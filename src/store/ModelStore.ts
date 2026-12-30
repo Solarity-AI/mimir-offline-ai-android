@@ -1392,15 +1392,28 @@ class ModelStore {
   // Two-sided so the list stays equal to the current rule set:
   //  - prune non-downloaded rule-provenance stubs no longer in the fresh set
   //    (a newer rulesVersion dropped them, or the device re-tiered). Downloaded
-  //    models of any origin and user-added HF/LOCAL models are never pruned.
+  //    models of any origin and user-added HF/LOCAL models are never pruned,
+  //    nor is a projector or draft that a kept model still names: without its
+  //    record the companion could not be downloaded any more.
   //  - append the fresh presets not already represented by a kept model.
   reconcilePresets = (presets: Model[]) => {
     if (presets.length === 0) {
       return;
     }
     const freshIds = new Set(presets.map(p => p.id));
+    const isCurrent = (m: Model) =>
+      !m.isRulePreset || m.isDownloaded || freshIds.has(m.id);
+    const companionIds = new Set(
+      this.models
+        .filter(isCurrent)
+        .flatMap(m => [
+          m.defaultProjectionModel,
+          ...(m.compatibleProjectionModels ?? []),
+          m.defaultDraftModel,
+        ]),
+    );
     const kept = this.models.filter(
-      m => !(m.isRulePreset && !m.isDownloaded && !freshIds.has(m.id)),
+      m => isCurrent(m) || companionIds.has(m.id),
     );
     const existing = new Set(kept.map(m => m.id));
     const toAdd = presets.filter(p => !existing.has(p.id));
@@ -2449,15 +2462,27 @@ class ModelStore {
 
   checkSpaceAndDownload = async (modelId: string) => {
     const model = this.models.find(m => m.id === modelId);
-    // Skip if model is undefined, already downloaded, local or doesn't have a download URL
-    // TODO: we need a better way to handle this. Why this could ever happen?
+    if (!model) {
+      // A pal or a vision model can name a model that has left the list.
+      console.warn(
+        '[ModelStore] Download skipped, model is not in the list:',
+        modelId,
+      );
+      return;
+    }
+    // Nothing to fetch: the file is on the phone or was never downloadable.
     if (
-      !model ||
       model.isDownloaded ||
       model.isLocal ||
-      model.origin === ModelOrigin.LOCAL ||
-      !model.downloadUrl
+      model.origin === ModelOrigin.LOCAL
     ) {
+      return;
+    }
+    if (!model.downloadUrl) {
+      console.warn(
+        '[ModelStore] Download skipped, model has no download URL:',
+        modelId,
+      );
       return;
     }
 
