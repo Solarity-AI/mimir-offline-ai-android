@@ -1,5 +1,9 @@
 /**
- * Parser for the `pocketpal://hub/run` deep link.
+ * Parser for the `mimir://hub/run` deep link.
+ *
+ * Android registers only `mimir://hub`, so Mimir never competes with an
+ * installed PocketPal for a link. The iOS project still registers upstream's
+ * `pocketpal://` scheme, so the parser accepts that one too.
  *
  * This is the single parse/validate site for the hub/run route. Both delivery
  * paths (iOS native emitter, Android prod Linking) call it on a raw URL string.
@@ -10,6 +14,8 @@
  * the full repo and the user picks a file; the parsed value is kept only for
  * future attribution use.
  */
+
+const HUB_SCHEMES = ['mimir:', 'pocketpal:'];
 
 export interface HubRunRequest {
   repoId: string; // "author/model"
@@ -31,7 +37,7 @@ const isValidRepoId = (value: string): boolean => {
 };
 
 /**
- * True only for the exact `pocketpal://hub/run` route (host=hub, path=run),
+ * True only for the exact `mimir://hub/run` route (host=hub, path=run),
  * regardless of query payload. Gates the delivery paths so non-hub URLs and
  * unknown hub paths are ignored silently; a malformed `hub/run` payload still
  * reaches the handler (and alerts). Never throws.
@@ -40,7 +46,7 @@ export const isHubLink = (url: string): boolean => {
   try {
     const parsed = new URL(url);
     return (
-      parsed.protocol === 'pocketpal:' &&
+      HUB_SCHEMES.includes(parsed.protocol) &&
       parsed.hostname === 'hub' &&
       parsed.pathname.replace(/^\/+/, '') === 'run'
     );
@@ -50,7 +56,7 @@ export const isHubLink = (url: string): boolean => {
 };
 
 /**
- * Parses and validates a `pocketpal://hub/run?repo_id=…&filename=…&source=…`
+ * Parses and validates a `mimir://hub/run?repo_id=…&filename=…&source=…`
  * URL. Returns a HubRunRequest on success, or null on any failure (unknown
  * host/path, missing or malformed `repo_id`). A missing or non-`.gguf`
  * `filename` is a normal success — it is trimmed and stored if present, else
@@ -64,7 +70,7 @@ export const parseHubRunURL = (url: string): HubRunRequest | null => {
     return null;
   }
 
-  if (parsed.protocol !== 'pocketpal:' || parsed.hostname !== 'hub') {
+  if (!HUB_SCHEMES.includes(parsed.protocol) || parsed.hostname !== 'hub') {
     return null;
   }
 
