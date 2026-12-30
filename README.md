@@ -34,7 +34,7 @@ To use Mimir on your phone, [install the release](#install).
 | Automatic context policy for long chats | MVP, in progress |
 | Galaxy S25 gate and benchmark harness | MVP, in progress |
 | Local OpenAI-compatible API: auth, LAN controls, queue limits | v1, planned |
-| Document chat (PDF, DOCX) with page citations | v1, planned |
+| Document chat (PDF, DOCX) with page citations | MVP, in progress |
 
 ## Credit
 
