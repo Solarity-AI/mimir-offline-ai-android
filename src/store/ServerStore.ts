@@ -14,6 +14,7 @@ import {
 } from '../utils/types';
 import {ReasoningCapability} from '../utils/reasoningCapability';
 import {toServerType} from '../utils/serverTypes';
+import {shallowEqual} from '../utils/shallowEqual';
 import {deriveListCapsMap} from '../api/servers';
 import {profileFor} from '../api/servers';
 
@@ -34,22 +35,6 @@ const CAPS_FIELDS = [
 
 const isUnusableCaps = (caps: RemoteModelCaps) =>
   CAPS_FIELDS.every(f => caps[f] === undefined);
-
-const shallowEqual = (
-  a: Record<string, unknown> | undefined,
-  b: Record<string, unknown> | undefined,
-): boolean => {
-  if (a === b) {
-    return true;
-  }
-  if (!a || !b) {
-    return false;
-  }
-  const keys = Object.keys(a);
-  return (
-    keys.length === Object.keys(b).length && keys.every(k => a[k] === b[k])
-  );
-};
 
 /**
  * Shared by every path that invalidates per-model state, so a new map cannot
