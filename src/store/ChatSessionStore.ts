@@ -48,6 +48,7 @@ export interface SessionMetaData {
   completionSettings: CompletionParams;
   activePalId?: string;
   pinned?: boolean;
+  systemPrompt?: string; // The user's own instructions for this chat
   settingsSource: 'pal' | 'custom'; // Explicit choice: use pal settings or custom settings
   messagesLoaded?: boolean; // Track if messages are loaded for lazy loading
   /** The saved messages could not be read. The chat is not empty. */
@@ -126,6 +127,8 @@ class ChatSessionStore {
   isStopping: boolean = false;
   newChatCompletionSettings: CompletionParams = defaultCompletionSettings;
   newChatPalId: string | undefined = undefined;
+  /** Instructions typed before the first message of a chat. */
+  newChatSystemPrompt: string = '';
   newChatSettingsSource: 'pal' | 'custom' = 'pal';
   // User's manual thinking toggle in the no-session chat path. When set,
   // the resolver applies it as the last layer (after pal) so the toggle
@@ -409,6 +412,7 @@ class ChatSessionStore {
           activePalId: session.activePalId,
           settingsSource: (session.settingsSource as 'pal' | 'custom') || 'pal',
           pinned: session.pinned || false,
+          ...(session.systemPrompt && {systemPrompt: session.systemPrompt}),
           messagesLoaded: false, // Mark as not loaded for lazy loading
         });
       }
@@ -490,6 +494,7 @@ class ChatSessionStore {
         `${source.title} - Copy`,
         source.messages,
         source.completionSettings,
+        source.systemPrompt ?? '',
       );
     }
   }
@@ -497,6 +502,7 @@ class ChatSessionStore {
   resetActiveSession() {
     runInAction(() => {
       this.newChatPalId = this.activePalId;
+      this.newChatSystemPrompt = '';
       this.newChatSettingsSource = 'pal'; // Reset to default for new chat
       this.newChatThinkingOverride = undefined;
       this.newChatReasoningEffort = undefined;
@@ -562,6 +568,7 @@ class ChatSessionStore {
       this.selectChat(sessionId);
       // Don't modify global settings when changing sessions
       this.newChatPalId = undefined;
+      this.newChatSystemPrompt = '';
       this.newChatSettingsSource = 'pal'; // Reset for consistency
       this.newChatThinkingOverride = undefined;
       this.newChatReasoningEffort = undefined;
@@ -754,6 +761,7 @@ class ChatSessionStore {
     title: string,
     initialMessages: MessageType.Any[] = [],
     completionSettings: CompletionParams = defaultCompletionSettings,
+    systemPrompt: string = this.newChatSystemPrompt,
   ): Promise<void> {
     try {
       // If the user has staged a thinking override for the new-chat path,
@@ -774,6 +782,7 @@ class ChatSessionStore {
         completionSettings,
         this.newChatPalId,
         birthSource,
+        ...(systemPrompt ? [{systemPrompt}] : []),
       );
 
       // Get the full session data. The chat is saved by now, so when it cannot
@@ -811,6 +820,7 @@ class ChatSessionStore {
         completionSettings: settings,
         settingsSource: birthSource, // 'custom' if a thinking override was staged, else stored source
         pinned: false,
+        ...(systemPrompt && {systemPrompt}),
         messagesLoaded: !messagesError,
         messagesError,
       };
@@ -825,6 +835,7 @@ class ChatSessionStore {
         this.sessions.push(metaData);
         this.selectChat(newSession.id);
         this.newChatPalId = undefined;
+        this.newChatSystemPrompt = '';
         this.newChatThinkingOverride = undefined;
         this.newChatReasoningEffort = undefined;
       });
@@ -1527,6 +1538,31 @@ class ChatSessionStore {
       return session?.activePalId;
     }
     return this.newChatPalId;
+  }
+
+  /** The user's own instructions for the open chat, or for the next new one. */
+  get systemPrompt(): string {
+    return this.activeSessionId
+      ? (this.sessions.find(s => s.id === this.activeSessionId)?.systemPrompt ??
+          '')
+      : this.newChatSystemPrompt;
+  }
+
+  /** Rejects when it cannot be saved, so the text is not lost unnoticed. */
+  async setSystemPrompt(text: string): Promise<void> {
+    const systemPrompt = text.trim();
+    const id = this.activeSessionId;
+    if (!id) {
+      this.newChatSystemPrompt = systemPrompt;
+      return;
+    }
+    await chatSessionRepository.setSessionSystemPrompt(id, systemPrompt);
+    runInAction(() => {
+      const session = this.sessions.find(s => s.id === id);
+      if (session) {
+        session.systemPrompt = systemPrompt || undefined;
+      }
+    });
   }
 
   // Selection mode computed properties

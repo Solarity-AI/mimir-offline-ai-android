@@ -17,6 +17,7 @@ export default class ChatSession extends Model {
   @text('active_pal_id') activePalId?: string;
   @text('settings_source') settingsSource?: string;
   @field('pinned') pinned!: boolean;
+  @field('system_prompt') systemPrompt?: string | null;
   @field('created_at') createdAt!: number;
   @field('updated_at') updatedAt!: number;
 }

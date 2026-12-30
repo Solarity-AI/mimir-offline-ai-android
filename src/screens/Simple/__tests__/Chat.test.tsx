@@ -99,6 +99,17 @@ it('does not send chat to a saved remote model', () => {
   expect(mockSend).not.toHaveBeenCalled();
 });
 
+it('offers instructions for the chat only while a model can answer', () => {
+  const view = renderChat();
+  expect(view.getByTestId('chat-instructions')).toBeTruthy();
+  act(() => {
+    runInAction(() => {
+      modelStore.engine = undefined;
+    });
+  });
+  expect(view.queryByTestId('chat-instructions')).toBeNull();
+});
+
 it('sends any of the 3 examples directly to the offline model', async () => {
   const view = renderChat();
   for (const prompt of [

@@ -80,6 +80,8 @@ export const mockChatSessionStore = {
   duplicateSession: jest.fn().mockResolvedValue(undefined),
   setNewChatCompletionSettings: jest.fn().mockResolvedValue(undefined),
   resetNewChatCompletionSettings: jest.fn().mockResolvedValue(undefined),
+  systemPrompt: '',
+  setSystemPrompt: jest.fn().mockResolvedValue(undefined),
   setActivePal: jest.fn().mockResolvedValue(undefined),
   resolveCompletionSettings: jest
     .fn()

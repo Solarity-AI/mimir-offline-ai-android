@@ -186,5 +186,15 @@ export default schemaMigrations({
         }),
       ],
     },
+    // Migration to version 10: Add system_prompt column to chat_sessions
+    {
+      toVersion: 10,
+      steps: [
+        addColumns({
+          table: 'chat_sessions',
+          columns: [{name: 'system_prompt', type: 'string', isOptional: true}],
+        }),
+      ],
+    },
   ],
 });

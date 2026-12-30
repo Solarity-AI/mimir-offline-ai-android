@@ -136,6 +136,26 @@ it('uses the embedded template and ignores hidden settings, tools and voice in a
   expect(ttsStore.onAssistantMessageComplete).not.toHaveBeenCalled();
 });
 
+it('sends the instructions of the chat as the only system message', async () => {
+  const [model] = modelStore.models;
+  modelStore.models = [
+    {
+      ...model,
+      chatTemplate: {...model.chatTemplate, systemPrompt: 'Preset prompt'},
+    },
+  ] as any;
+  chatSessionStore.sessions[0].systemPrompt = 'Answer like a pirate';
+  (context.completion as jest.Mock).mockResolvedValue({
+    text: 'Hi',
+    content: 'Hi',
+  });
+  await send();
+  const {messages} = (context.completion as jest.Mock).mock.calls[0][0];
+  expect(messages.filter((m: any) => m.role === 'system')).toEqual([
+    {role: 'system', content: 'Answer like a pirate'},
+  ]);
+});
+
 // Loads the listed file of the catalog file with this id.
 const loadCatalogModel = (id: string) => {
   const {sha256} = models.find(m => m.id === id)!;

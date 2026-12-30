@@ -33,6 +33,20 @@ function makeRecord(pinned: boolean) {
   return record;
 }
 
+describe('ChatSessionRepository.setSessionSystemPrompt', () => {
+  it('stores the text, and null for an empty one', async () => {
+    mockWrite.mockImplementation(async (callback: () => Promise<void>) =>
+      callback(),
+    );
+    const record: any = makeRecord(false);
+    mockFind.mockResolvedValue(record);
+    await chatSessionRepository.setSessionSystemPrompt('s1', 'Be formal');
+    expect(record.systemPrompt).toBe('Be formal');
+    await chatSessionRepository.setSessionSystemPrompt('s1', '');
+    expect(record.systemPrompt).toBeNull();
+  });
+});
+
 describe('ChatSessionRepository.setSessionPinned', () => {
   beforeEach(() => {
     jest.clearAllMocks();

@@ -36,6 +36,7 @@ import {ROUTES} from '../../utils/navigationConstants';
 import {ModelOrigin} from '../../utils/types';
 import {openMicSettings} from '../../utils/asrMicPermission';
 
+import {ChatInstructions} from './ChatInstructions';
 import {MimirMark, IconAction, ReadFailure} from './Controls';
 import {Conversation} from './Conversation';
 import {StartModel} from './Models';
@@ -485,6 +486,9 @@ export const SimpleChat = observer(() => {
             </Text>
             <Icon name="chevron-down" size={16} color={c.muted} />
           </Pressable>
+          {canSend && !unreadable && (
+            <ChatInstructions key={draftKey} disabled={busy} />
+          )}
           <IconAction
             name="square-edit-outline"
             label="New chat"

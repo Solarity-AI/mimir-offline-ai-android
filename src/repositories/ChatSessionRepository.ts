@@ -364,6 +364,7 @@ class ChatSessionRepository {
       id?: string;
       date?: string;
       preserveMessageIds?: boolean;
+      systemPrompt?: string;
     },
   ): Promise<ChatSession> {
     let newSession: any;
@@ -383,6 +384,9 @@ class ChatSessionRepository {
           }
           if (settingsSource) {
             record.settingsSource = settingsSource;
+          }
+          if (options?.systemPrompt) {
+            record.systemPrompt = options.systemPrompt;
           }
         });
 
@@ -787,6 +791,23 @@ class ChatSessionRepository {
     await database.write(async () => {
       await session.update((record: any) => {
         record.pinned = pinned;
+      });
+    });
+  }
+
+  // Set the user's instructions for a session; an empty text removes them.
+  // Rejects for a missing record, like setSessionPinned.
+  async setSessionSystemPrompt(
+    sessionId: string,
+    systemPrompt: string,
+  ): Promise<void> {
+    const session = await database.collections
+      .get('chat_sessions')
+      .find(sessionId);
+
+    await database.write(async () => {
+      await session.update((record: any) => {
+        record.systemPrompt = systemPrompt || null;
       });
     });
   }
