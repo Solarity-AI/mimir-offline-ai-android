@@ -63,7 +63,12 @@ describe('parseProofRequest', () => {
       prompt: DEFAULT_PROOF_PROMPT,
     });
     expect(parseProofRequest({model: 'LFM3', runs: 0})?.runs).toBe(0);
+    expect(parseProofRequest({model: 'LFM3', runs: '0'})?.runs).toBe(0);
     expect(parseProofRequest({model: 'LFM3', runs: 50})?.runs).toBe(10);
+    expect(parseProofRequest({model: 'LFM3', runs: ''})?.runs).toBe(3);
+    expect(parseProofRequest({model: 'LFM3', runs: '   '})?.runs).toBe(3);
+    expect(parseProofRequest({model: 'LFM3', runs: false})?.runs).toBe(3);
+    expect(parseProofRequest({model: 'LFM3', runs: true})?.runs).toBe(3);
   });
 
   it('reads a comma list as models to load in order (a switch test)', () => {
@@ -77,11 +82,18 @@ describe('parseProofRequest threads (#124)', () => {
   it('reads an optional thread count of 1 to 16 and ignores anything else', () => {
     expect(parseProofRequest({model: 'LFM3'})?.threads).toBeUndefined();
     expect(parseProofRequest({model: 'LFM3', threads: 4})?.threads).toBe(4);
+    expect(parseProofRequest({model: 'LFM3', threads: '4'})?.threads).toBe(4);
     expect(parseProofRequest({model: 'LFM3', threads: 64})?.threads).toBe(16);
     expect(parseProofRequest({model: 'LFM3', threads: 0})?.threads).toBe(
       undefined,
     );
     expect(parseProofRequest({model: 'LFM3', threads: 'x'})?.threads).toBe(
+      undefined,
+    );
+    expect(parseProofRequest({model: 'LFM3', threads: ''})?.threads).toBe(
+      undefined,
+    );
+    expect(parseProofRequest({model: 'LFM3', threads: true})?.threads).toBe(
       undefined,
     );
   });
