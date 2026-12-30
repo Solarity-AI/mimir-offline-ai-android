@@ -74,6 +74,18 @@ function newestRelease(list) {
 }
 
 /**
+ * The release to go back to from `tag`: the newest one before it that phones
+ * were offered and that has an APK (#590). Undefined when there is none.
+ */
+function previousApk(list, tag) {
+  const code = t => versionCode(parseTag(t));
+  const earlier = list.filter(
+    r => !r.prerelease && r.apk && code(r.tag) < code(tag),
+  );
+  return earlier.length ? newestRelease(earlier) : undefined;
+}
+
+/**
  * Decide whether tonight's run releases.
  * @param {object} s
  * @param {Date} s.now                 when the run started
@@ -126,8 +138,11 @@ function plainTitle(title) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-/** Release notes grouped as New, Fixed and Changed from merged pull requests. */
-function buildNotes(tag, prs) {
+/**
+ * Release notes grouped as New, Fixed and Changed from merged pull requests,
+ * with a link to the `previous` release's APK when there is one.
+ */
+function buildNotes(tag, prs, previous) {
   const groups = {New: [], Fixed: [], Changed: []};
   for (const pr of prs) {
     const hit = GROUPS.find(([, re]) => re.test(pr.title));
@@ -145,6 +160,18 @@ function buildNotes(tag, prs) {
     'Install this update over your current version to keep your chats and downloads.',
     '',
   );
+  if (previous) {
+    // Android refuses a lower versionCode over a higher one, so the way back
+    // is an uninstall, and that removes the chats.
+    lines.push(
+      '## Go back to the previous version',
+      '',
+      `If this version does not work for you, download [Mimir ${previous.tag}](${previous.apk}).`,
+      '',
+      'Android does not install an older version over a newer one. Uninstall Mimir first. **This deletes your chats and settings on the phone.**',
+      '',
+    );
+  }
   return lines.join('\n');
 }
 
@@ -159,7 +186,7 @@ function releases() {
     `repos/${repo()}/releases?per_page=30`,
     '--jq',
     // published_at, not created_at: that one is the commit's date.
-    '[.[] | select(.draft | not) | {tag: .tag_name, published: .published_at}]',
+    '[.[] | select(.draft | not) | {tag: .tag_name, published: .published_at, prerelease, apk: ([.assets[] | select(.name | endswith(".apk")) | .browser_download_url] | first)}]',
   ]);
   return JSON.parse(out).filter(r => parseTag(r.tag));
 }
@@ -202,10 +229,10 @@ function main(argv) {
     console.log(`last=${lastTag}`);
     console.log(`reason=${result.reason}`);
   } else if (cmd === 'notes') {
-    const [fromTag, toSha, outFile] = rest;
+    const [fromTag, toSha, outFile, tag] = rest;
     fs.writeFileSync(
       outFile,
-      buildNotes(rest[3] || 'release', mergedPrs(fromTag, toSha)),
+      buildNotes(tag, mergedPrs(fromTag, toSha), previousApk(releases(), tag)),
     );
   } else if (cmd === 'version') {
     const v = versionFor(rest[0]);
@@ -225,6 +252,7 @@ module.exports = {
   nextTag,
   versionFor,
   newestRelease,
+  previousApk,
   decide,
   plainTitle,
   buildNotes,
