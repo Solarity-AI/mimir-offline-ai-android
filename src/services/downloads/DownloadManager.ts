@@ -19,6 +19,7 @@ import {
 import {ensureNotificationPermission} from '../../utils/androidPermission';
 import {excludeModelsFromBackup} from '../../utils/backupExclusion';
 import {NetworkError, SystemStopError} from '../../utils/errors';
+import {expectedModelSha256} from '../../utils/modelHash';
 import {hfRequestUrl, hfTokenFor, isOfficialHfUrl} from '../../config/urls';
 import {uiStore} from '../../store';
 import {t} from '../../locales';
@@ -97,19 +98,7 @@ const androidDownloadError = (engineError: string): Error => {
 
 const GGUF_MAGIC_BASE64 = 'R0dVRg==';
 
-const SHA256_HEX = /^[0-9a-f]{64}$/;
-
-/**
- * The model file's SHA-256 when Hugging Face listed it: `lfs.oid` is the LFS
- * SHA-256 (the top-level `oid` is a git SHA-1, never used). Undefined when unknown.
- */
-export const expectedModelSha256 = (model: Model): string | undefined => {
-  const oid = model.hfModelFile?.lfs?.oid
-    ?.trim()
-    .toLowerCase()
-    .replace(/^sha256:/, '');
-  return oid && SHA256_HEX.test(oid) ? oid : undefined;
-};
+export {expectedModelSha256};
 
 const isHtmlResponse = (headers: Record<string, string> | undefined) => {
   const contentType = Object.entries(headers ?? {}).find(
