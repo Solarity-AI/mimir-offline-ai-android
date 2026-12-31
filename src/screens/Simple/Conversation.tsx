@@ -422,6 +422,7 @@ export function Conversation({
   onEdit,
   compactHeight = false,
   onOpenSource,
+  footer,
 }: {
   messages: MessageType.Any[];
   generating: boolean;
@@ -432,6 +433,8 @@ export function Conversation({
   onEdit?: () => void;
   /** Size the list to its messages, so a short chat ends at the composer. */
   compactHeight?: boolean;
+  /** Shown below the last message. */
+  footer?: React.ReactElement;
   /** Opens the place in a document that an answer names. */
   onOpenSource?: OpenSource;
 }) {
@@ -492,6 +495,7 @@ export function Conversation({
       onScrollBeginDrag={stopFollowing}
       scrollsChildToFocus={false}
       data={ordered}
+      ListFooterComponent={footer}
       keyboardDismissMode="none"
       scrollsToTop={false}
       keyExtractor={message => message.id}

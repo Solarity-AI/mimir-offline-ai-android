@@ -807,6 +807,21 @@ describe('editing the last question', () => {
     alert.mockRestore();
   });
 
+  it('shows below the header how full the chat is, once it is measured', () => {
+    const view = renderChat();
+    expect(view.queryByTestId('context-bar')).toBeNull();
+    act(() => {
+      runInAction(() => {
+        const [answer, ...older] = chat.get();
+        chat.set([
+          {...answer, metadata: {completionResult: {used: 512}}},
+          ...older,
+        ]);
+      });
+    });
+    expect(view.getByTestId('context-bar')).toBeTruthy();
+  });
+
   it('does not send the edit to another chat opened meanwhile', async () => {
     let finish!: () => void;
     remove.mockImplementationOnce(
@@ -855,5 +870,108 @@ describe('editing the last question', () => {
   ])('offers no edit for a question that is %s', (_, extra) => {
     runInAction(() => chat.set([{...question, ...extra}]));
     expect(renderChat().queryByTestId('edit-question')).toBeNull();
+  });
+
+  describe('answering it with another model', () => {
+    const other = {...modelsList[1], name: 'Other model', isDownloaded: true};
+    const select = jest.mocked(modelStore.selectModel);
+    const pick = async (view: ReturnType<typeof renderChat>) => {
+      await press(view, 'answer-with');
+      await press(view, `answer-with-${other.id}`);
+    };
+
+    beforeEach(() => {
+      runInAction(() => {
+        modelStore.models = [testModel, other];
+      });
+      select.mockReset().mockImplementation(async model => {
+        runInAction(() => {
+          modelStore.activeModelId = model.id;
+        });
+      });
+    });
+    afterEach(() => {
+      select.mockReset().mockResolvedValue(undefined);
+    });
+
+    it('loads the chosen model, then replaces the last answer', async () => {
+      const view = renderChat();
+      await press(view, 'answer-with');
+      expect(view.queryByTestId(`answer-with-${testModel.id}`)).toBeNull();
+      expect(view.getByText(l10n.en.answerWith.hint)).toBeTruthy();
+      mockSend.mockImplementationOnce(async () => {
+        expect(modelStore.activeModelId).toBe(other.id);
+        expect(chat.get().map(m => m.id)).toEqual(['reply-1', 'first']);
+      });
+      await press(view, `answer-with-${other.id}`);
+
+      expect(select).toHaveBeenCalledWith(
+        expect.objectContaining({id: other.id}),
+      );
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      expect(mockSend).toHaveBeenCalledWith(
+        {type: 'text', text: 'Which city?'},
+        {localChatOnly: true},
+      );
+      expect(input(view)).toBe('Not sent yet');
+    });
+
+    it('keeps the old answer when the model does not load', async () => {
+      select.mockRejectedValueOnce(new Error('too large'));
+      const view = renderChat();
+      await pick(view);
+      expect(select).toHaveBeenCalledTimes(1);
+      expect(remove).not.toHaveBeenCalled();
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(view.getByText('Paris.')).toBeTruthy();
+      expect(view.getByTestId('answer-with')).toBeTruthy();
+    });
+
+    it.each([
+      [
+        'the user stops it',
+        (view: ReturnType<typeof renderChat>) => press(view, 'stop-button'),
+      ],
+      [
+        'another chat is opened',
+        async () =>
+          act(async () => {
+            runInAction(() => {
+              chatSessionStore.activeSessionId = 'session-2';
+            });
+          }),
+      ],
+    ])('keeps the old answer when %s during the load', async (_, interrupt) => {
+      let finish!: () => void;
+      select.mockImplementationOnce(
+        model =>
+          new Promise<void>(resolve => {
+            finish = () => {
+              runInAction(() => {
+                modelStore.activeModelId = model.id;
+              });
+              resolve();
+            };
+          }),
+      );
+      const view = renderChat();
+      await pick(view);
+      expect(view.getByText('Paris.')).toBeTruthy();
+      await interrupt(view);
+      await act(async () => finish());
+      expect(modelStore.activeModelId).toBe(other.id);
+      expect(remove).not.toHaveBeenCalled();
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('is offered only below an answer and with a 2nd model', () => {
+      runInAction(() => chat.set(saved.slice(1)));
+      expect(renderChat().queryByTestId('answer-with')).toBeNull();
+      runInAction(() => {
+        chat.set(saved);
+        modelStore.models = [testModel];
+      });
+      expect(renderChat().queryByTestId('answer-with')).toBeNull();
+    });
   });
 });

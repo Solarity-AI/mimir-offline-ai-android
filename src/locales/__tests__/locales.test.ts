@@ -50,6 +50,8 @@ const EXPECTED_SECTIONS = [
   'chatThinking',
   'promptPresets',
   'editQuestion',
+  'answerWith',
+  'contextBar',
 ];
 
 const ALL_LANGUAGES: AvailableLanguage[] = [

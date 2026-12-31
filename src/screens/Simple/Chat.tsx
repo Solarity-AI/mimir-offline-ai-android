@@ -33,16 +33,18 @@ import {t} from '../../locales';
 import {L10nContext} from '../../utils';
 import {user, assistant} from '../../utils/chat';
 import {ROUTES} from '../../utils/navigationConstants';
-import {MessageType, ModelOrigin} from '../../utils/types';
+import {MessageType, ModelOrigin, type Model} from '../../utils/types';
 import {openMicSettings} from '../../utils/asrMicPermission';
 
+import {AnswerWith} from './AnswerWith';
 import {ChatInstructions} from './ChatInstructions';
 import {ChatThinking} from './ChatThinking';
 import {MimirMark, IconAction, ReadFailure} from './Controls';
+import {ContextBar} from './ContextBar';
 import {Conversation} from './Conversation';
 import {StartModel} from './Models';
 import {documentErrorText} from './documentList';
-import {isUncensoredModel, labelFor} from './library';
+import {activate, isUncensoredModel, labelFor} from './library';
 import {applyPreset, promptPresets} from './promptPresets';
 import {useSimpleColors} from './theme';
 
@@ -361,6 +363,7 @@ export const SimpleChat = observer(() => {
     savedChats: savedCopy,
     promptPresets: presetCopy,
     editQuestion: editCopy,
+    answerWith: answerCopy,
   } = useContext(L10nContext);
   const current = useRef<{
     createdAt: number;
@@ -373,6 +376,8 @@ export const SimpleChat = observer(() => {
     assistant,
   );
   const [sending, setSending] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const switchStopped = useRef(false);
   const [starterGroup, setStarterGroup] = useState(() =>
     Math.floor(Math.random() * candidExamples.length),
   );
@@ -391,7 +396,10 @@ export const SimpleChat = observer(() => {
     modelStore.loadingModel.origin !== ModelOrigin.REMOTE;
   const canSend = ready || loadingLocal;
   const busy =
-    sending || chatSessionStore.isGenerating || chatSessionStore.isStopping;
+    sending ||
+    switching ||
+    chatSessionStore.isGenerating ||
+    chatSessionStore.isStopping;
   const messages = chatSessionStore.currentSessionMessages.slice();
   const unreadable = chatSessionStore.currentSessionUnreadable;
   const draftKey = chatSessionStore.activeSessionId ?? NEW_CHAT_DRAFT_KEY;
@@ -412,6 +420,9 @@ export const SimpleChat = observer(() => {
       : undefined;
   const editing =
     edit && edit.chat === draftKey && edit.id === editable?.id ? edit : null;
+  const latest = messages[0];
+  const answered =
+    latest && latest.author.id !== user.id && !latest.metadata?.system;
 
   /** Searches the documents that the question was asked about. */
   const promptFor = (text: string): SendOptions['preparePrompt'] => {
@@ -525,14 +536,52 @@ export const SimpleChat = observer(() => {
     if (!editing || !ready || busy || sendingRef.current) {
       return;
     }
+    await replaceQuestion(editing.id, text, editCopy);
+  };
+
+  /** Loads another model, then lets it answer the last question again. */
+  const answerWith = async (model: Model) => {
+    if (!editable || !ready || busy || sendingRef.current) {
+      return;
+    }
+    const from = chatSessionStore.activeSessionId;
+    sendingRef.current = true;
+    switchStopped.current = false;
+    setSwitching(true);
+    const loaded = await activate(model);
+    sendingRef.current = false;
+    setSwitching(false);
+    // The old answer goes only when the new model can replace it.
+    if (
+      loaded &&
+      !switchStopped.current &&
+      chatSessionStore.activeSessionId === from
+    ) {
+      await replaceQuestion(editable.id, editable.text, answerCopy);
+    }
+  };
+
+  const stop = () => {
+    if (switching) {
+      switchStopped.current = true;
+    } else {
+      handleStopPress();
+    }
+  };
+
+  const replaceQuestion = async (
+    id: string,
+    text: string,
+    failure: {failedTitle: string; failed: string},
+  ) => {
     const from = chatSessionStore.activeSessionId;
     sendingRef.current = true;
     setSending(true);
     try {
-      await chatSessionStore.removeMessagesFromId(editing.id, true);
+      await chatSessionStore.removeMessagesFromId(id, true);
     } catch {
       setSending(false);
-      Alert.alert(editCopy.failedTitle, editCopy.failed);
+      Alert.alert(failure.failedTitle, failure.failed);
       return;
     } finally {
       sendingRef.current = false;
@@ -640,6 +689,7 @@ export const SimpleChat = observer(() => {
           />
         </View>
       </View>
+      {canSend && !unreadable && <ContextBar messages={messages} />}
       <View
         style={[
           styles.column,
@@ -658,12 +708,17 @@ export const SimpleChat = observer(() => {
           <Conversation
             key={draftKey}
             messages={messages}
-            generating={busy}
+            generating={busy && !switching}
             compactHeight={wide && canSend}
             openAtNewest={Boolean(chatSessionStore.activeSessionId)}
             onRetry={canSend && !busy && !editing ? send : undefined}
             editableId={editable?.id}
             onEdit={canSend && !busy && !editing ? startEdit : undefined}
+            footer={
+              answered && editable && ready && !busy && !editing ? (
+                <AnswerWith onPick={answerWith} />
+              ) : undefined
+            }
             onOpenSource={({docId, page, charStart, charEnd}) =>
               navigation.navigate(ROUTES.DOCUMENT, {
                 id: docId,
@@ -704,7 +759,7 @@ export const SimpleChat = observer(() => {
                     }
                   : undefined
               }
-              stop={handleStopPress}
+              stop={stop}
               draftKey={draftKey}
               inputRef={inputRef}
               askDocuments={askDocuments}
