@@ -49,15 +49,17 @@ import {
   SettingsScreen,
   BenchmarkScreen,
   AboutScreen,
-
-  // Dev tools screen. Only available in debug mode.
-  DevToolsScreen,
 } from './src/screens';
 import PalsScreen from './src/screens/PalsScreen';
 import {OnboardingStack} from './src/screens/OnboardingScreens';
 
-// Check if app is in debug mode
-const isDebugMode = __DEV__;
+// Debug builds only. Keep `__DEV__` and the require in 1 expression: Metro then
+// leaves the screen out of a release bundle, which an import would not do.
+const DevToolsScreen = __DEV__
+  ? (
+      require('./src/screens/DevToolsScreen') as typeof import('./src/screens/DevToolsScreen')
+    ).DevToolsScreen
+  : null;
 
 const Drawer = createDrawerNavigator();
 
@@ -194,7 +196,7 @@ const App = observer(() => {
                             />
 
                             {/* Only show Dev Tools screen in debug mode */}
-                            {isDebugMode && (
+                            {DevToolsScreen && (
                               <Drawer.Screen
                                 name={ROUTES.DEV_TOOLS}
                                 component={gestureHandlerRootHOC(
