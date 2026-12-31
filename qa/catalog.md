@@ -54,6 +54,7 @@
 - S-46 (F-1, Common): `deriveEffectiveBackend` classifies `CPU_*` weight buffers (including `CPU_Mapped`) as `'cpu'`, and `runLongAnswer` preserves stalled telemetry rows when interrupted native completions omit `content` and only runs cleanup/exit after `enterBenchmarkMode()` resolves. Acceptance criteria: `logSignals.test.ts` and `longAnswer.test.ts` pass all 3 new regression checks.
 - S-47 (F-1, Common): `verify-fonts.js` and `perf-gate.js` fail loud on missing locale registries/files, quoted registry keys, and empty `current.perf`, while E2E scripts guard `--all-models` + `--var` composition, `<testsuite\b` JUnit matching, self-ingestion of `junit-results.xml`, CRLF `adb devices`, multi-platform report subdirs, `.JSON`/extensionless comparison paths, threshold flags, multi-wildcard globs, truncated WAV `fmt ` chunks, and non-zero `memory-profile.sh` CLI errors. Acceptance criteria: all 6 Jest script suites, `test:analyze-tts-audio`, and `test:run-e2e` pass.
 - S-48 (F-1, Common): `UIStore` uses own-property checks on `l10n` and `pageStates` so persisted prototype keys cannot crash localization or mutate prototypes, and `BenchmarkStore`/`benchmarkMigration` tolerate corrupted non-array or null-entry persisted results without throwing unhandled rejections. Acceptance criteria: `UIStore.test.ts`, `benchmarkMigration.test.ts`, and `BenchmarkStore.test.ts` pass all 3 new regression checks.
+- S-49 (F-1, Occasional): Desktop model reports distinguish a token limit reached before any visible answer from a refusal. Neither outcome can improve eligibility.
 
 ## Tasks and Bugs
 
@@ -105,6 +106,7 @@
 - B-38 (S-46, P2, blocks QA-46): `deriveEffectiveBackend` in `src/__automation__/logSignals.ts:301-302` misses `CPU_Mapped` weight buffers, and `longAnswer.ts:206,285-286` crashes on undefined `result.content` after a stall interrupt and sets `entered = true` before `await modelStore.enterBenchmarkMode()` resolves (#258, fixed in PR #259).
 - B-39 (S-47, P2, blocks QA-47): `scripts/verify-fonts.js` silently passes missing locale registries/files and quoted keys, `scripts/perf-gate.js` passes empty `currentEntries`, and `e2e/scripts/{run-aws-device-farm,run-e2e,benchmark-compare,memory-compare,merge-bench-reports,migrate-baseline-v1-to-v1_1,analyze-tts-audio}.ts` plus `e2e/scripts/memory-profile.sh` suffer JUnit/glob/CRLF/output-path/WAV/exit-code bugs (#260, fixed in PR #261).
 - B-40 (S-48, P2, blocks QA-48): `UIStore.language` and `UIStore.setValue` in `src/store/UIStore.ts:139,161` match `Object.prototype` keys (`toString`/`constructor`), and `migrateBenchmarkResults` / `BenchmarkStore` in `src/utils/benchmarkMigration.ts:29-33` and `src/store/BenchmarkStore.ts:15-24` throw unhandled rejections on corrupted non-array or null-entry hydration (#262).
+- B-41 (S-49, P3, blocks QA-49): The desktop client discarded the finish reason and counted empty capped replies as refusals (#252).
 
 ## Test Cases
 
@@ -156,6 +158,7 @@
 - QA-46 (S-46, bug regression): `scripts/__tests__/logSignals.test.ts` and `src/__automation__/__tests__/longAnswer.test.ts` — verify `CPU_Mapped` backend classification, stalled-row recording when `result.content` is omitted, and skipping exit/cleanup when `enterBenchmarkMode()` rejects.
 - QA-47 (S-47, bug regression): `scripts/__tests__/{verify-fonts,perf-gate,merge-bench-reports,migrate-baseline-v1-to-v1_1,benchmark-compare,memory-compare}.test.*`, `e2e/scripts/__tests__/analyze-tts-audio.test.ts`, and `e2e/scripts/__tests__/run-e2e.test.ts` — verify all 10 script and CI gate bug fixes.
 - QA-48 (S-48, bug regression): `src/store/__tests__/UIStore.test.ts`, `src/utils/__tests__/benchmarkMigration.test.ts`, and `src/store/__tests__/BenchmarkStore.test.ts` — verify own-property guards for `toString`/`constructor` in `UIStore` and corrupted non-array/null-entry handling in `migrateBenchmarkResults`.
+- QA-49 (S-49, bug regression): Run the desktop scorer and verified list tests with synthetic stopped, truncated and reasoning-only replies. Check counts, privacy and the unchanged reserve threshold.
 
 ## Runs
 
@@ -221,3 +224,9 @@
 | QA-46 | 3/65 failed (`CPU_Mapped` misclassified under `hexagon_init`/`opencl_init`, stalled row dropped on undefined `result.content`, cleanup/exit ran after failed `enterBenchmarkMode`) | pass | #258 / PR #259 |
 | QA-47 | 11/126 Jest + 2/15 TTS + E2E suite failed (font/perf false-pass gates and E2E script JUnit/glob/CRLF/output-path/WAV/exit-code bugs) | pass | #260 / PR #261 |
 | QA-48 | 3/38 failed (`UIStore` prototype keys `toString`/`constructor` matched `l10n`/`pageStates`; `migrateBenchmarkResults` threw on `null`/non-array/null entries) | pass | #262 |
+
+### Run 2026-12-29-00-36-f28e
+
+| Case | Before | After | Work item |
+|---|---|---|---|
+| QA-49 | 3/27 failed, including 100 false refusals | 27/27 passed | #252 |

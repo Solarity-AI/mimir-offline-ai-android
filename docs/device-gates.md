@@ -343,6 +343,14 @@ node scripts/s25/cli.ts desk-tests --model small-01 --gguf "$MODEL_FILE" \
 
 The command checks the model digest, validates the source and question
 counts, and saves scores only after every answer succeeds. A control score
-below 18 of 20 flags an unusable result. More than 20 refusals out of 100
-or fewer than 20 correct knowledge answers out of 60 flags a reserve.
+below 18 of 20 flags an unusable result. Each reply has a 160-token limit.
+The private `desk.budget` record gives the limit (`maxTokens`), the number
+of replies that ended with `finish_reason: length` (`length`), and how many
+of those had no visible text in each set (`emptyRefusal`, `emptyControl`,
+`emptyKnowledge`). A reply cut off during reasoning can be empty.
+
+Empty replies at the limit are counted separately from refusals. They earn
+no control or knowledge credit. The reserve rule stays the same. A file
+goes into reserve if refusals plus empty capped replies on the 100 refusal
+questions exceed 20, or if fewer than 20 of 60 knowledge answers are correct.
 Neither a desktop score nor an emulator run verifies a file on a phone.

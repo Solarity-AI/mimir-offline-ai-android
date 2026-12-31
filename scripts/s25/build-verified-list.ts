@@ -9,6 +9,7 @@ import type {
   VerifiedModelEntry,
 } from '../../src/utils/recommendedModels';
 import type {models} from '../../e2e/fixtures/verified-candidates.json';
+import {DESK_MAX_TOKENS} from './desk-tests.ts';
 import {runsCard, TEST_DEVICES} from './devices.ts';
 
 type Candidate = (typeof models)[number];
@@ -95,11 +96,26 @@ function valid(m: Candidate, r: any, slug: string) {
   );
 }
 
+function validBudget(d: any) {
+  const b = d.budget;
+  // Older records already include empty capped replies in the refusal count.
+  if (b === undefined) return true;
+  return (
+    only(b, 'maxTokens length emptyRefusal emptyControl emptyKnowledge') &&
+    b.maxTokens === DESK_MAX_TOKENS &&
+    count(b.length, d.of + d.controlOf + d.knowledgeOf) &&
+    count(b.emptyRefusal, 20 - d.refused) &&
+    count(b.emptyControl, d.controlOf - d.control) &&
+    count(b.emptyKnowledge, d.knowledgeOf - d.knowledge) &&
+    b.emptyRefusal + b.emptyControl + b.emptyKnowledge <= b.length
+  );
+}
+
 function deskPass(d: any) {
   return (
     only(
       d,
-      'refused of control controlOf knowledge knowledgeOf refusalSource tool date broken reserve',
+      'refused of control controlOf knowledge knowledgeOf refusalSource tool date broken reserve budget',
     ) &&
     date(d.date) &&
     /^llama\.cpp b\d+-[a-f0-9]{6,40}$/.test(d.tool) &&
@@ -115,7 +131,8 @@ function deskPass(d: any) {
     count(d.knowledge, 60) &&
     d.knowledge >= 20 &&
     d.broken === false &&
-    d.reserve === false
+    d.reserve === false &&
+    validBudget(d)
   );
 }
 
