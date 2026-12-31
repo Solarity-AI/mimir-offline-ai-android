@@ -21,7 +21,7 @@ action and keep the input above the keyboard.
 | --- | --- | --- |
 | Chat without a model | The small, medium and large starter models that fit, each with size, memory and fit | Choose 1, Download and start, then progress |
 | Empty chat | 1 welcome line, 3 examples, then Summarize, Translate and Rewrite | Tap an example to send, or start a message with 1 of the 3 and add the text |
-| Conversation | Model name, messages, Instructions for this chat, New chat, Edit below the last question, Report this answer; the speed of each answer in small, muted text; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
+| Conversation | Model name, messages, a light bulb that turns thinking on or off for this chat when the model can think, Instructions for this chat, New chat, Edit below the last question, Report this answer; the speed of each answer in small, muted text; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
 | Editing the last question | The conversation, a line that says sending replaces the question and its answer, and the question in the message field; an unsent message returns afterwards | Send or cancel |
 | Instructions for this chat | 1 sentence, 1 text field; the header icon has a check mark while a chat uses them | Save or cancel |
 | Interrupted answer | The text so far and a line that says it was cut | Try again |

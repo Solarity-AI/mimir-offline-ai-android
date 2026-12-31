@@ -1941,6 +1941,11 @@
     "placeholder": "Answer briefly and in plain words",
     "saveFailed": "The instructions could not be saved. Try again."
   },
+  "chatThinking": {
+    "turnOff": "Thinking is on in this chat. Turn it off",
+    "turnOn": "Thinking is off in this chat. Turn it on",
+    "saveFailed": "The thinking setting could not be saved. Try again."
+  },
   "editQuestion": {
     "edit": "Edit",
     "editLabel": "Edit your last message",

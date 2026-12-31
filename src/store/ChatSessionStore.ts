@@ -1633,6 +1633,39 @@ class ChatSessionStore {
     });
   }
 
+  /** Whether the open chat, or the next new one, asks the model to think. */
+  get thinkingEnabled(): boolean {
+    return Boolean(
+      this.settingsFor(this.activeSessionId ?? undefined, this.activePalId)
+        .enable_thinking,
+    );
+  }
+
+  /** Rejects when it cannot be saved, so the switch never shows a lost choice. */
+  async setThinkingEnabled(enabled: boolean): Promise<void> {
+    const id = this.activeSessionId;
+    if (!id) {
+      this.newChatThinkingOverride = enabled;
+      this.newChatReasoningEffort = undefined;
+      return;
+    }
+    const settings: CompletionParams = {
+      ...this.settingsFor(id, this.activePalId),
+      enable_thinking: enabled,
+      reasoning: {enabled},
+    };
+    // Both writes stay on this chat when the user opens another one meanwhile.
+    await chatSessionRepository.updateSessionCompletionSettings(id, settings);
+    await chatSessionRepository.setSessionSettingsSource(id, 'custom');
+    runInAction(() => {
+      const session = this.sessions.find(s => s.id === id);
+      if (session) {
+        session.completionSettings = settings;
+        session.settingsSource = 'custom';
+      }
+    });
+  }
+
   // Selection mode computed properties
   get selectedCount(): number {
     return this.selectedSessionIds.size;
@@ -1819,6 +1852,10 @@ class ChatSessionStore {
     sessionId?: string,
     palId?: string,
   ): Promise<CompletionParams> {
+    return this.settingsFor(sessionId, palId);
+  }
+
+  private settingsFor(sessionId?: string, palId?: string): CompletionParams {
     // Start with system defaults
     let resolvedSettings: CompletionParams = {...defaultCompletionSettings};
 
