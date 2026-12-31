@@ -274,18 +274,36 @@ const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
   );
 };
 
+const EditQuestion = ({onPress}: {onPress: () => void}) => {
+  const c = useSimpleColors();
+  const {editQuestion: copy} = useContext(L10nContext);
+  return (
+    <Pressable
+      testID="edit-question"
+      accessibilityRole="button"
+      accessibilityLabel={copy.editLabel}
+      onPress={onPress}
+      style={[styles.disclosure, styles.edit]}>
+      <Icon name="pencil-outline" size={18} color={c.muted} />
+      <Text style={[styles.label, {color: c.muted}]}>{copy.edit}</Text>
+    </Pressable>
+  );
+};
+
 const MessageRow = observer(
   ({
     message,
     busy,
     retryQuestion,
     onRetry,
+    onEdit,
     onOpenSource,
   }: {
     message: MessageType.Any;
     busy: boolean;
     retryQuestion?: string;
     onRetry?: (text: string) => void;
+    onEdit?: () => void;
     onOpenSource?: OpenSource;
   }) => {
     const c = useSimpleColors();
@@ -365,17 +383,22 @@ const MessageRow = observer(
         );
       }
       return (
-        <View
-          testID={message.author.id === userId ? 'user-message' : 'chat-notice'}
-          style={[
-            message.author.id === userId ? styles.outgoing : styles.notice,
-            {backgroundColor: c.surface},
-          ]}>
-          <Text selectable style={[styles.body, {color: c.text}]}>
-            {message.text}
-          </Text>
-          {recovery}
-        </View>
+        <>
+          <View
+            testID={
+              message.author.id === userId ? 'user-message' : 'chat-notice'
+            }
+            style={[
+              message.author.id === userId ? styles.outgoing : styles.notice,
+              {backgroundColor: c.surface},
+            ]}>
+            <Text selectable style={[styles.body, {color: c.text}]}>
+              {message.text}
+            </Text>
+            {recovery}
+          </View>
+          {onEdit && <EditQuestion onPress={onEdit} />}
+        </>
       );
     }
     if (damaged) {
@@ -395,6 +418,8 @@ export function Conversation({
   generating,
   openAtNewest = false,
   onRetry,
+  editableId,
+  onEdit,
   compactHeight = false,
   onOpenSource,
 }: {
@@ -402,6 +427,9 @@ export function Conversation({
   generating: boolean;
   openAtNewest?: boolean;
   onRetry?: (text: string) => void;
+  /** The question that can be changed and sent again. */
+  editableId?: string;
+  onEdit?: () => void;
   /** Size the list to its messages, so a short chat ends at the composer. */
   compactHeight?: boolean;
   /** Opens the place in a document that an answer names. */
@@ -483,6 +511,7 @@ export function Conversation({
           busy={generating && item.id === latest?.id}
           retryQuestion={retryQuestion(item, index)}
           onRetry={onRetry}
+          onEdit={item.id === editableId ? onEdit : undefined}
           onOpenSource={onOpenSource}
         />
       )}
@@ -519,6 +548,7 @@ const styles = StyleSheet.create({
     gap: 4,
     alignItems: 'center',
   },
+  edit: {alignSelf: 'flex-end'},
   source: {
     alignSelf: 'flex-start',
     minHeight: 48,

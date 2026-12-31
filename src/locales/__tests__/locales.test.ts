@@ -48,6 +48,7 @@ const EXPECTED_SECTIONS = [
   'savedChats',
   'chatInstructions',
   'promptPresets',
+  'editQuestion',
 ];
 
 const ALL_LANGUAGES: AvailableLanguage[] = [

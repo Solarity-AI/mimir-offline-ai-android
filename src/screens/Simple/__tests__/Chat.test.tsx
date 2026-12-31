@@ -674,3 +674,168 @@ it('keeps the saved question and partial answer while a retry is pending', async
     messages.mockRestore();
   }
 });
+
+describe('editing the last question', () => {
+  const copy = l10n.en.editQuestion;
+  const question: MessageType.Text = {
+    id: 'second',
+    author: user,
+    type: 'text',
+    text: 'Which city?',
+  };
+  const saved: MessageType.Any[] = [
+    {id: 'reply-2', author: assistant, type: 'text', text: 'Paris.'},
+    question,
+    {id: 'reply-1', author: assistant, type: 'text', text: 'Hi there.'},
+    {id: 'first', author: user, type: 'text', text: 'Hello'},
+  ];
+  const chat = observable.box<MessageType.Any[]>([], {deep: false});
+  const drafts = observable.map<string, string>();
+  const remove = jest.mocked(chatSessionStore.removeMessagesFromId);
+  const input = (view: ReturnType<typeof renderChat>) =>
+    view.getByTestId('chat-input').props.value;
+  const press = (view: ReturnType<typeof renderChat>, id: string) =>
+    act(async () => {
+      fireEvent.press(view.getByTestId(id));
+    });
+  let spy: jest.SpyInstance;
+
+  beforeEach(() => {
+    runInAction(() => {
+      chat.set(saved);
+      drafts.clear();
+      drafts.set('session-1', 'Not sent yet');
+      chatSessionStore.activeSessionId = 'session-1';
+    });
+    mockSend.mockClear();
+    jest.mocked(chatSessionStore.restoreUnsentText).mockClear();
+    spy = jest
+      .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+      .mockImplementation(() => chat.get());
+    jest
+      .mocked(chatSessionStore.getDraft)
+      .mockImplementation(id => drafts.get(id) ?? '');
+    jest.mocked(chatSessionStore.saveDraft).mockImplementation((id, text) => {
+      runInAction(() => {
+        drafts.set(id, text);
+      });
+    });
+    remove.mockReset().mockImplementation(async id => {
+      runInAction(() => {
+        const all = chat.get();
+        chat.set(all.slice(all.findIndex(m => m.id === id) + 1));
+      });
+    });
+  });
+  afterEach(() => {
+    spy.mockRestore();
+    remove.mockReset();
+    jest.mocked(chatSessionStore.getDraft).mockReset().mockReturnValue('');
+    jest.mocked(chatSessionStore.saveDraft).mockReset();
+    runInAction(() => {
+      chatSessionStore.activeSessionId = 'session-1';
+    });
+  });
+
+  it('replaces the question and its answer, and keeps the unsent draft', async () => {
+    const view = renderChat();
+    expect(view.getAllByTestId('edit-question')).toHaveLength(1);
+    await press(view, 'edit-question');
+    expect(input(view)).toBe('Which city?');
+    expect(view.getByText(copy.notice)).toBeTruthy();
+    expect(view.getByText('Paris.')).toBeTruthy();
+
+    fireEvent.changeText(view.getByTestId('chat-input'), 'Which country? ');
+    expect(remove).not.toHaveBeenCalled();
+    mockSend.mockImplementationOnce(async () => {
+      expect(chat.get().map(m => m.id)).toEqual(['reply-1', 'first']);
+    });
+    await press(view, 'send-button');
+
+    expect(remove).toHaveBeenCalledWith('second', true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend).toHaveBeenCalledWith(
+      {type: 'text', text: 'Which country?'},
+      {localChatOnly: true},
+    );
+    expect(view.queryByText(copy.notice)).toBeNull();
+    expect(input(view)).toBe('Not sent yet');
+  });
+
+  it('changes nothing when the edit is cancelled', async () => {
+    const view = renderChat();
+    await press(view, 'edit-question');
+    fireEvent.changeText(view.getByTestId('chat-input'), 'Which country?');
+    await press(view, 'edit-question-cancel');
+    expect(input(view)).toBe('Not sent yet');
+    expect(view.getByText('Paris.')).toBeTruthy();
+    expect(remove).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('keeps the edited text when the old answer cannot be removed', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    remove.mockRejectedValueOnce(new Error('disk full'));
+    const view = renderChat();
+    await press(view, 'edit-question');
+    fireEvent.changeText(view.getByTestId('chat-input'), 'Which country?');
+    await press(view, 'send-button');
+    expect(alert).toHaveBeenCalledWith(copy.failedTitle, copy.failed);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(input(view)).toBe('Which country?');
+
+    await press(view, 'send-button');
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
+  });
+
+  it('does not send the edit to another chat opened meanwhile', async () => {
+    let finish!: () => void;
+    remove.mockImplementationOnce(
+      () => new Promise<void>(resolve => (finish = resolve)),
+    );
+    const view = renderChat();
+    await press(view, 'edit-question');
+    await press(view, 'send-button');
+    await act(async () => {
+      runInAction(() => {
+        chatSessionStore.activeSessionId = 'session-2';
+      });
+      finish();
+    });
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(chatSessionStore.restoreUnsentText).toHaveBeenCalledWith(
+      'session-1',
+      'Which city?',
+    );
+  });
+
+  it('keeps the old answer until the model is ready', async () => {
+    const view = renderChat();
+    await press(view, 'edit-question');
+    act(() => {
+      runInAction(() => {
+        modelStore.isContextLoading = true;
+        modelStore.loadingModel = testModel;
+      });
+    });
+    await press(view, 'send-button');
+    expect(remove).not.toHaveBeenCalled();
+    act(() => {
+      runInAction(() => {
+        modelStore.isContextLoading = false;
+        modelStore.loadingModel = undefined;
+      });
+    });
+    await press(view, 'send-button');
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['damaged', {metadata: {damaged: true}}],
+    ['sent with an image', {imageUris: ['file://photo.jpg']}],
+  ])('offers no edit for a question that is %s', (_, extra) => {
+    runInAction(() => chat.set([{...question, ...extra}]));
+    expect(renderChat().queryByTestId('edit-question')).toBeNull();
+  });
+});

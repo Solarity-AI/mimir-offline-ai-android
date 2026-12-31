@@ -1934,6 +1934,14 @@
     "placeholder": "Answer briefly and in plain words",
     "saveFailed": "The instructions could not be saved. Try again."
   },
+  "editQuestion": {
+    "edit": "Edit",
+    "editLabel": "Edit your last message",
+    "notice": "Sending replaces your last message and its answer",
+    "cancel": "Cancel editing",
+    "failedTitle": "Message could not be changed",
+    "failed": "Your changes are still in the message field. Try sending them again."
+  },
   "promptPresets": {
     "summarize": "Summarize",
     "summarizePrompt": "Summarize this text in a few sentences:",
