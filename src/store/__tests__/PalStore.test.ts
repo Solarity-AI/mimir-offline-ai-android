@@ -101,6 +101,35 @@ describe('PalStore', () => {
       expect(palRepository.getAllPals).toHaveBeenCalled();
     });
 
+    it('skips seeding on a failed read and uses the saved pals on retry', async () => {
+      const saved = [
+        {...mockPal, id: 'pip', name: 'Pip'},
+        {...mockPal, id: 'lookie', name: 'Lookie', capabilities: {video: true}},
+      ];
+      runInAction(() => {
+        palStore.pals = [mockPal];
+      });
+      (palRepository.getAllPals as jest.Mock).mockRejectedValueOnce(
+        new Error('read failed'),
+      );
+      await palStore.initialize();
+
+      expect(palRepository.createPal).not.toHaveBeenCalled();
+      expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+      expect(palStore.pals.map(p => p.id)).toEqual([mockPal.id]);
+      expect(palStore.isMigrating).toBe(false);
+      expect(palStore.migrationComplete).toBe(false);
+      expect(palRepository.getAllPals).toHaveBeenCalledWith({
+        throwOnError: true,
+      });
+
+      (palRepository.getAllPals as jest.Mock).mockResolvedValueOnce(saved);
+      await palStore.initialize();
+      expect(palRepository.createPal).not.toHaveBeenCalled();
+      expect(palStore.pals.map(p => p.id)).toEqual(['pip', 'lookie']);
+      expect(palStore.migrationComplete).toBe(true);
+    });
+
     it('should handle initialization errors gracefully', async () => {
       const error = new Error('Database error');
       (palRepository.getAllPals as jest.Mock).mockRejectedValue(error);

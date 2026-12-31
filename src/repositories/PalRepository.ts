@@ -143,7 +143,7 @@ class PalRepository {
 
   // CRUD Operations
 
-  async getAllPals(): Promise<Pal[]> {
+  async getAllPals({throwOnError = false} = {}): Promise<Pal[]> {
     try {
       const localPals = await database.collections
         .get<LocalPal>('local_pals')
@@ -152,6 +152,9 @@ class PalRepository {
 
       return localPals.map(pal => pal.toPal());
     } catch (error) {
+      if (throwOnError) {
+        throw error;
+      }
       console.error('Error fetching all pals:', error);
       return [];
     }

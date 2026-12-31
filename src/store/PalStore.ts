@@ -61,23 +61,19 @@ class PalStore {
       // Migrate from JSON/AsyncStorage to database
       await palRepository.checkAndMigrateFromJSON();
 
-      // Load pals from database
-      await this.loadPalsFromDatabase();
-
-      // Initialize Lookie pal after database is loaded
-      await this.initializeLookiePal();
-
-      // Initialize Pip pal (idempotent — see initializePipPal).
-      await this.initializePipPal();
+      // Only seed defaults after checking which pals already exist.
+      const loaded = await this.loadPalsFromDatabase();
+      if (loaded) {
+        await this.initializeLookiePal();
+        await this.initializePipPal();
+      }
 
       // Register talent engines (idempotent)
       registerDefaultTalents();
 
-      console.log('Pal store initialization completed');
-
       runInAction(() => {
         this.isMigrating = false;
-        this.migrationComplete = true;
+        this.migrationComplete = loaded;
       });
     } catch (error) {
       console.error('Failed to initialize pal store:', error);
@@ -91,14 +87,16 @@ class PalStore {
   /**
    * Load pals from database into MobX store
    */
-  private async loadPalsFromDatabase() {
+  private async loadPalsFromDatabase(): Promise<boolean> {
     try {
-      const pals = await palRepository.getAllPals();
+      const pals = await palRepository.getAllPals({throwOnError: true});
       runInAction(() => {
         this.pals = pals;
       });
+      return true;
     } catch (error) {
       console.error('Error loading pals from database:', error);
+      return false;
     }
   }
 
