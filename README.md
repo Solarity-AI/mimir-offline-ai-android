@@ -79,6 +79,14 @@ cd android && ORG_GRADLE_PROJECT_rnllamaBuildFromSource=false ./gradlew assemble
 
 Needs Node 22, JDK 17 and the Android SDK (platform 37, NDK 27.3.13750724).
 
+## Downloads per release
+
+```bash
+node scripts/release/downloads.js
+```
+
+It prints how often the APK of each release was downloaded, as GitHub counts it. That is not the number of users: updates and test downloads count too. The app itself reports nothing. Needs the [GitHub CLI](https://cli.github.com), signed in.
+
 ## Contributing
 
 Pick an open issue; each one says what done means and what it depends on.
