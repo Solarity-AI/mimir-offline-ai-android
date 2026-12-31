@@ -20,7 +20,8 @@
 // Usage: node scripts/ci/pick-tests.js --base <ref> [--run | --text-only]
 //   --base       the commit before the change; HEAD is the commit after it
 //   (no option)  print the picked test files, 1 per line
-//   --run        run them with Jest
+//   --run        run them with Jest and add the coverage per folder to the
+//                summary of the job
 //   --text-only  print "yes" when only text files changed, else "no"
 //
 // Exit 0: done. With --run: the exit code of Jest. 2: the picker failed, so the
@@ -28,6 +29,8 @@
 
 const {spawnSync} = require('child_process');
 const fs = require('fs');
+const {globsToMatcher} = require('jest-util');
+const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -312,10 +315,11 @@ function withoutMocked(root, tests, files) {
   return JSON.parse(r.stdout);
 }
 
-// {tests, total, all, added, always}: the picked test files, how many there are
+// {tests, total, all, added, always, files}: the picked test files, how many there are
 // in total, why all of them are picked (null when they are not), how many app
-// texts were added when that is all that happened to them (else 0), and which
-// picked tests run for each change because they list every tracked file.
+// texts were added when that is all that happened to them (else 0), which picked
+// tests run for each change because they list every tracked file, and the changed
+// files (none when all tests run).
 function pick(root, base) {
   const changed = changedFiles(root, base);
   const every = listTests(root);
@@ -324,7 +328,14 @@ function pick(root, base) {
   }
   const all = reasonForAll(changed);
   if (all) {
-    return {tests: every, total: every.length, all, added: 0, always: []};
+    return {
+      tests: every,
+      total: every.length,
+      all,
+      added: 0,
+      always: [],
+      files: [],
+    };
   }
   const files = changed.map(c => c.file);
   const added = addedTexts(root, base, files);
@@ -345,26 +356,113 @@ function pick(root, base) {
     throw new Error(`Jest left out the changed test ${missed.join(', ')}`);
   }
   const always = alwaysRead(readers).filter(f => tests.includes(f));
-  return {tests, total: every.length, all: null, added, always};
+  return {tests, total: every.length, all: null, added, always, files};
 }
 
-function runJest({tests, all}) {
-  // The coverage minimum in jest.config.js is for the full run; a part of the
-  // tests always misses it.
-  const args = all
-    ? ['--silent', ALL_PROCESSORS]
-    : [
+// Of the changed files, those whose coverage jest.config.js counts.
+function measuredFiles(root, {files, tests}) {
+  const {collectCoverageFrom = []} = require(path.join(root, 'jest.config.js'));
+  const counts = globsToMatcher(collectCoverageFrom);
+  return files.filter(f => counts(f) && !tests.includes(f));
+}
+
+// The coverage per folder as a Markdown table, or '' when nothing was measured.
+// `counted` is what Jest's json-summary reporter writes: {total, [file]: counts}.
+function coverageTable(root, counted, all) {
+  const KINDS = ['lines', 'branches', 'functions'];
+  const folders = {};
+  for (const [file, counts] of Object.entries(counted)) {
+    if (file === 'total') {
+      continue;
+    }
+    // src/services/rag/index/a.ts counts for src/services/rag.
+    const folder = path
+      .relative(root, path.dirname(file))
+      .split(path.sep)
+      .slice(0, 3)
+      .join('/');
+    folders[folder] ??= KINDS.map(() => ({covered: 0, total: 0}));
+    KINDS.forEach((kind, i) => {
+      folders[folder][i].covered += counts[kind].covered;
+      folders[folder][i].total += counts[kind].total;
+    });
+  }
+  const names = Object.keys(folders).sort();
+  if (names.length === 0) {
+    return '';
+  }
+  // Rounded down, so that 100% means all of it.
+  const cell = ({covered, total}) =>
+    total
+      ? `${Math.floor((covered / total) * 100)}% (${covered} of ${total})`
+      : 'none';
+  return [
+    all
+      ? 'Coverage of the app per folder:'
+      : 'Coverage of the changed app files per folder, by the tests above:',
+    '',
+    '| Folder | Lines | Branches | Functions |',
+    '|---|---|---|---|',
+    ...names.map(f => `| \`${f}\` | ${folders[f].map(cell).join(' | ')} |`),
+  ].join('\n');
+}
+
+// Prints to stderr, as stdout is for the list of tests, and to the job summary.
+function report(text) {
+  console.error(text);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  }
+}
+
+function runJest(picked) {
+  const {tests, all} = picked;
+  const measured = measuredFiles(ROOT, picked);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-'));
+  const summary = ['--coverageReporters=json-summary'];
+  let coverage = ['--coverage=false'];
+  if (all) {
+    // jest.config.js decides if and what a full run measures.
+    coverage = ['--coverageReporters=text', ...summary];
+  } else if (measured.length) {
+    // The coverage minimum in jest.config.js is for the full run; a part of the
+    // tests always misses it.
+    coverage = [
+      '--coverage',
+      '--coverageThreshold={}',
+      ...summary,
+      ...measured.map(f => `--collectCoverageFrom=${f}`),
+    ];
+  }
+  try {
+    const r = spawnSync(
+      process.execPath,
+      [
+        JEST,
         '--silent',
         ALL_PROCESSORS,
-        '--coverage=false',
-        '--runTestsByPath',
-        ...tests,
-      ];
-  const r = spawnSync(process.execPath, [JEST, ...args], {
-    cwd: ROOT,
-    stdio: 'inherit',
-  });
-  return typeof r.status === 'number' ? r.status : 1;
+        `--coverageDirectory=${folder}`,
+        ...coverage,
+        ...(all ? [] : ['--runTestsByPath', ...tests]),
+      ],
+      {cwd: ROOT, stdio: 'inherit'},
+    );
+    const file = path.join(folder, 'coverage-summary.json');
+    // Missing when nothing was measured or Jest stopped early.
+    if (fs.existsSync(file)) {
+      const table = coverageTable(
+        ROOT,
+        JSON.parse(fs.readFileSync(file, 'utf8')),
+        all,
+      );
+      if (table) {
+        report(`\n${table}`);
+      }
+    }
+    return typeof r.status === 'number' ? r.status : 1;
+  } finally {
+    fs.rmSync(folder, {recursive: true, force: true});
+  }
 }
 
 function parseArgs(argv) {
@@ -404,11 +502,7 @@ function main(argv) {
       ? `\n\nThey list every file, so they run for each change: ${picked.always.join(', ')}`
       : '';
     const summary = `Unit tests: ${picked.tests.length} of ${picked.total} test files${why}${texts}${always}`;
-    // Not in the list itself, which goes to stdout.
-    console.error(summary);
-    if (process.env.GITHUB_STEP_SUMMARY) {
-      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
-    }
+    report(summary);
     if (mode === 'run') {
       return picked.tests.length ? runJest(picked) : 0;
     }
