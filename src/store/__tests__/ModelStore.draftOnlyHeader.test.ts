@@ -8,7 +8,7 @@ import {createModel} from '../../../jest/fixtures/models';
 import {checkNow} from '../../services/memory';
 import {GGUF_METADATA_VERSION} from '../../utils/memoryEstimator';
 import {isDraftOnlyModel, isDraftVerdictPending} from '../../utils/mtp';
-import {Model, ModelOrigin} from '../../utils/types';
+import {Model, ModelOrigin, ModelType} from '../../utils/types';
 import {modelStore} from '..';
 
 // Each fixture is derived from a real GGUF file, read-only: `modelInfo` is
@@ -537,6 +537,27 @@ describe('model lists with a downloaded draft-only GGUF (real headers)', () => {
     jest.clearAllMocks();
     (RNFS.exists as jest.Mock).mockResolvedValue(true);
   });
+
+  it.each(['pending', 'ordinary'])(
+    'keeps a paired draft with a plain filename out of chat lists when its header is %s',
+    async state => {
+      const draft = hfRecord('example', 'small', 'small-Q4.gguf');
+      const chat = hfRecord('example', 'large', 'large-Q4.gguf');
+      // Device rules attach drafts by ID, even when their filenames have no
+      // draft markers and they use an ordinary language model architecture.
+      draft.modelType = ModelType.DRAFT;
+      chat.defaultDraftModel = draft.id;
+      if (state === 'ordinary') {
+        await readHeader(draft, qwen35_08B);
+      }
+      modelStore.models = [draft, chat];
+
+      expect(modelStore.displayModels.map(m => m.id)).toEqual([chat.id]);
+      expect(modelStore.availableModels.map(m => m.id)).toEqual([chat.id]);
+      expect(modelStore.addonModels.map(m => m.id)).toEqual([draft.id]);
+      expect(modelStore.isModelAvailable(draft.id)).toBe(false);
+    },
+  );
 
   it('leaves the draft out of availableModels and displayModels, exposing it only in addonModels', async () => {
     const draft = hfRecord(

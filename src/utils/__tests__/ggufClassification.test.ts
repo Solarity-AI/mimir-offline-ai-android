@@ -27,6 +27,37 @@ describe('GGUF helper classification (metadata first, filename second)', () => {
     clearRemoteGGUFProbeCache();
   });
 
+  describe('explicit draft attachments', () => {
+    it('recognizes a draft without filename hints while metadata is pending', () => {
+      expect(
+        classifyGGUFModel({filename: 'small.gguf', modelType: 'draft'}),
+      ).toMatchObject({
+        role: 'draft',
+        isStandaloneChat: false,
+      });
+    });
+
+    it('keeps a paired language model in its draft role after the header loads', () => {
+      const file = {
+        filename: 'small.gguf',
+        ggufMetadata: {architecture: 'llama', nextn_predict_layers: 0},
+      };
+      expect(isStandaloneChatModel(file)).toBe(true);
+      expect(
+        classifyGGUFModel({...file, modelType: 'draft', ggufRole: 'chat'}).role,
+      ).toBe('draft');
+    });
+
+    it('keeps a more specific non-chat role from the header', () => {
+      expect(
+        classifyGGUFModel({
+          modelType: 'draft',
+          ggufMetadata: {architecture: 'llama', split_no: 1, split_count: 3},
+        }).role,
+      ).toBe('shard');
+    });
+  });
+
   describe('content/metadata detection overrides generic filenames', () => {
     it('classifies dflash by GGUF architecture & target_layers even when renamed', () => {
       const verdict = classifyGGUFModel({
