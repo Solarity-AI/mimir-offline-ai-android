@@ -19,7 +19,6 @@ interface SkillsDisplayProps {
   hasProjectionModelWarning?: boolean;
   onProjectionWarningPress?: () => void;
   visionEnabled?: boolean; // Whether vision is enabled for this model
-  visionAvailable?: boolean; // Whether vision is available (projection model downloaded)
 }
 
 export const SkillsDisplay: React.FC<SkillsDisplayProps> = ({
@@ -30,9 +29,6 @@ export const SkillsDisplay: React.FC<SkillsDisplayProps> = ({
   hasProjectionModelWarning = false,
   onProjectionWarningPress,
   visionEnabled = true,
-  // TODO: we need to find out if we need this?
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  visionAvailable = true,
 }) => {
   const l10n = React.useContext(L10nContext);
   const theme = useTheme();
@@ -57,13 +53,8 @@ export const SkillsDisplay: React.FC<SkillsDisplayProps> = ({
         // Vision disabled - use muted color and different icon
         color = theme.colors.textSecondary;
         iconName = 'eye-off';
-        /* } else if (!visionAvailable) {
-       //   // Vision enabled but not available - use warning color
-       //   color = theme.colors.error;
-         iconName = 'eye-off'; */
       } else {
-        // Vision enabled and available - use primary color
-        color = color;
+        // A missing projection model is shown by the warning badge below
         iconName = 'eye';
       }
     }
