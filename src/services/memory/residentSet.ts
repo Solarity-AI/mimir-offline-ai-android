@@ -1,15 +1,21 @@
-import {modelStore} from '../../store';
+import {documentStore, modelStore} from '../../store';
 import {resolveDraftCandidate} from '../../store/draftResolution';
 import type {Model} from '../../utils/types';
+import {whisperAsrEngine} from '../asr/engines/whisper';
 import {ttsRuntime} from '../tts/runtime';
 
 import type {ChatProposal, MemorySet} from './types';
 
+/** Every model in memory now, also one that is there without a chat model. */
 export const residentNow = (): MemorySet => {
   const tts = ttsRuntime.getActiveEngineId();
+  const stt = whisperAsrEngine.residentTier;
+  const embedBytes = documentStore.loadedSearchModelBytes();
   return {
     chat: {kind: 'chat', residentBytes: modelStore.loadedModelBytes ?? 0},
     ...(tts !== null && {tts}),
+    ...(stt !== null && {stt}),
+    ...(embedBytes > 0 && {embedBytes}),
   };
 };
 

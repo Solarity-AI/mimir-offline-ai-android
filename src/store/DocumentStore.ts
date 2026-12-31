@@ -113,7 +113,7 @@ export class DocumentStore {
 
   /**
    * The memory the search model takes now, while it prepares a document or
-   * searches one. Not observable: ask again for each check.
+   * searches one; a tracked read inside a reaction.
    */
   loadedSearchModelBytes(): number {
     return documentIndexer.loadedModelBytes;

@@ -1,5 +1,6 @@
-import {modelStore} from '../../store';
+import {documentStore, modelStore} from '../../store';
 import type {Model} from '../../utils/types';
+import {whisperAsrEngine} from '../asr/engines/whisper';
 import {ttsRuntime} from '../tts/runtime';
 
 import {pairedDraft} from './residentSet';
@@ -15,5 +16,7 @@ export const memoryDeps = (model?: Model) =>
     modelStore.availableMemoryCeiling,
     modelStore.loadedModelBytes,
     ttsRuntime.getActiveEngineId(),
+    whisperAsrEngine.residentTier,
+    documentStore.loadedSearchModelBytes(),
     model && pairedDraft(model)?.id,
   ] as const;

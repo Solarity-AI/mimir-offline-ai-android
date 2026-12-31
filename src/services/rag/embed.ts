@@ -1,6 +1,6 @@
 import {initLlama, type ContextParams, type LlamaContext} from 'llama.rn';
+import {makeObservable, observable, runInAction} from 'mobx';
 
-import {whisperAsrEngine} from '../asr';
 import {checkNow, residentNow, withAdded} from '../memory';
 import type {MemoryCheck} from '../memory';
 
@@ -140,13 +140,7 @@ const defaultInitContext = (
 
 /** Next to the chat model, the voice and the speech recognition model. */
 const defaultCheckMemory = (embedBytes: number): Promise<MemoryCheck> =>
-  checkNow(
-    withAdded(residentNow(), {
-      stt: whisperAsrEngine.residentTier ?? undefined,
-      embedBytes,
-    }),
-    'load',
-  );
+  checkNow(withAdded(residentNow(), {embedBytes}), 'load');
 
 /**
  * Manages a single on-device llama.rn embedding context, gated by the memory
@@ -166,6 +160,9 @@ export class LocalEmbedder {
   private readonly checkMemory: (embedBytes: number) => Promise<MemoryCheck>;
 
   constructor(deps: EmbedderDeps = {}) {
+    makeObservable<LocalEmbedder, 'activeRuntimeBytes'>(this, {
+      activeRuntimeBytes: observable,
+    });
     this.initContext = deps.initContext ?? defaultInitContext;
     this.checkMemory = deps.checkMemory ?? defaultCheckMemory;
   }
@@ -174,6 +171,7 @@ export class LocalEmbedder {
     return this.context !== null;
   }
 
+  /** A tracked read inside a reaction. */
   get residentBytes(): number {
     return this.activeRuntimeBytes;
   }
@@ -229,7 +227,9 @@ export class LocalEmbedder {
     this.context = ctx;
     this.candidate = candidate;
     this.loadedPath = options.modelPath;
-    this.activeRuntimeBytes = runtimeBytes;
+    runInAction(() => {
+      this.activeRuntimeBytes = runtimeBytes;
+    });
     this.maxTokens = maxTokens;
     return memCheck;
   }
@@ -280,7 +280,9 @@ export class LocalEmbedder {
     this.context = null;
     this.candidate = null;
     this.loadedPath = null;
-    this.activeRuntimeBytes = 0;
+    runInAction(() => {
+      this.activeRuntimeBytes = 0;
+    });
     this.maxTokens = 0;
     if (ctx) {
       await ctx.release();
