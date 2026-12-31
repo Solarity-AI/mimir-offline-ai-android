@@ -211,6 +211,91 @@ describe('readGGUFHeaderForMTP', () => {
     }
   });
 
+  describe('HTTP 206 with a server-side range cap', () => {
+    const bytes = new GGUFFixture()
+      .kv('general.architecture', {type: FixtureType.STRING, value: 'qwen35'})
+      .kv('qwen35.nextn_predict_layers', {type: FixtureType.UINT32, value: 1})
+      .build();
+
+    const cappedFetch = (secondRange?: string, file = bytes) =>
+      jest.fn(async (_url: string, init: {headers: {Range: string}}) => {
+        const from = Number(init.headers.Range.match(/bytes=(\d+)/)![1]);
+        const chunk = file.slice(from, from + 32);
+        const range =
+          from === 32 && secondRange
+            ? secondRange
+            : `bytes ${from}-${from + chunk.length - 1}/${file.length}`;
+        return {
+          ok: true,
+          status: 206,
+          headers: {
+            get: (name: string) =>
+              name.toLowerCase() === 'content-range' ? range : null,
+          },
+          arrayBuffer: async () => chunk.buffer,
+        };
+      });
+
+    it.each([readGGUFHeaderForMTP, readRemoteGGUFHeaderSummary])(
+      '%p resumes at the actual byte count when the file continues',
+      async probe => {
+        const fetchImpl = cappedFetch();
+        await expect(
+          probe(URL, {
+            fetchImpl: fetchImpl as unknown as typeof fetch,
+            chunkSize: 64,
+          }),
+        ).resolves.toMatchObject({nextnPredictLayers: 1});
+        expect(
+          fetchImpl.mock.calls.map(([, init]) => init.headers.Range),
+        ).toEqual([
+          'bytes=0-63',
+          'bytes=32-95',
+          'bytes=64-127',
+          'bytes=96-159',
+        ]);
+      },
+    );
+
+    it('stops at the reported end even if the last chunk fills the request', async () => {
+      const fetchImpl = cappedFetch(undefined, bytes.slice(0, 64));
+      await expect(
+        readGGUFHeaderForMTP(URL, {
+          fetchImpl: fetchImpl as unknown as typeof fetch,
+          chunkSize: 32,
+        }),
+      ).rejects.toThrow(/truncated/);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+
+    it('allows an unknown total on a contiguous range', async () => {
+      const fetchImpl = cappedFetch('bytes 32-63/*');
+      await expect(
+        readGGUFHeaderForMTP(URL, {
+          fetchImpl: fetchImpl as unknown as typeof fetch,
+          chunkSize: 64,
+        }),
+      ).resolves.toMatchObject({nextnPredictLayers: 1});
+    });
+
+    it.each([
+      `bytes 0-31/${bytes.length}`,
+      `bytes 33-64/${bytes.length}`,
+      `bytes 32-55/${bytes.length}`,
+      'bytes 32-63/50',
+      'bytes 32-63/1000',
+    ])('rejects an inconsistent second Content-Range %s', async range => {
+      const fetchImpl = cappedFetch(range);
+      await expect(
+        readGGUFHeaderForMTP(URL, {
+          fetchImpl: fetchImpl as unknown as typeof fetch,
+          chunkSize: 64,
+        }),
+      ).rejects.toThrow(/content-range/i);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('rejects HTTP 200 on a follow-up chunk instead of corrupting the buffer', async () => {
     const fixture = new GGUFFixture()
       .kv('general.architecture', {type: FixtureType.STRING, value: 'qwen35'})
