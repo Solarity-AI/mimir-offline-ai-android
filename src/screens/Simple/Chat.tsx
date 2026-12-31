@@ -33,7 +33,7 @@ import {t} from '../../locales';
 import {L10nContext} from '../../utils';
 import {user, assistant} from '../../utils/chat';
 import {ROUTES} from '../../utils/navigationConstants';
-import {ModelOrigin} from '../../utils/types';
+import {MessageType, ModelOrigin} from '../../utils/types';
 import {openMicSettings} from '../../utils/asrMicPermission';
 
 import {ChatInstructions} from './ChatInstructions';
@@ -180,6 +180,37 @@ const AskedDocuments = observer(({busy}: {busy: boolean}) => {
   );
 });
 
+/** Says what sending an edited question does, and ends the editing. */
+function EditingQuestion({
+  busy,
+  onCancel,
+}: {
+  busy: boolean;
+  onCancel: () => void;
+}) {
+  const c = useSimpleColors();
+  const {editQuestion: copy} = useContext(L10nContext);
+  return (
+    <View
+      testID="editing-question"
+      style={[styles.asked, {backgroundColor: c.surface}]}>
+      <Icon name="pencil-outline" size={18} color={c.accent} />
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[styles.askedText, {color: c.text}]}>
+        {copy.notice}
+      </Text>
+      <IconAction
+        name="close"
+        label={copy.cancel}
+        testID="edit-question-cancel"
+        disabled={busy}
+        onPress={onCancel}
+      />
+    </View>
+  );
+}
+
 const Composer = observer(
   ({
     busy,
@@ -188,8 +219,11 @@ const Composer = observer(
     draftKey,
     inputRef,
     askDocuments,
+    edit,
   }: {
     busy: boolean;
+    /** Shown instead of the draft, which stays saved until the edit ends. */
+    edit?: {text: string; canSend: boolean; onChange: (text: string) => void};
     inputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
     askDocuments: () => void;
     send: (text: string) => void;
@@ -198,13 +232,18 @@ const Composer = observer(
   }) => {
     const c = useSimpleColors();
     const l10n = useContext(L10nContext);
-    const draft = chatSessionStore.getDraft(draftKey);
+    const draft = edit ? edit.text : chatSessionStore.getDraft(draftKey);
     const update = (value: string) => {
-      chatSessionStore.saveDraft(draftKey, value);
+      if (edit) {
+        edit.onChange(value);
+      } else {
+        chatSessionStore.saveDraft(draftKey, value);
+      }
     };
+    const blocked = !draft.trim() || edit?.canSend === false;
     const voice = useVoiceCapture({
       onTranscript: text => {
-        const current = chatSessionStore.getDraft(draftKey);
+        const current = edit ? edit.text : chatSessionStore.getDraft(draftKey);
         update([current, text].filter(Boolean).join(' '));
       },
     });
@@ -245,11 +284,13 @@ const Composer = observer(
       return <VoiceRecordingBar onCancel={voice.cancel} onStop={voice.stop} />;
     }
     const submit = () => {
-      if (busy || !draft.trim()) {
+      if (busy || blocked) {
         return;
       }
       send(draft.trim());
-      update('');
+      if (!edit) {
+        update('');
+      }
     };
 
     return (
@@ -298,7 +339,7 @@ const Composer = observer(
           name={busy ? 'stop' : 'arrow-up'}
           label={busy ? 'Stop response' : 'Send message'}
           testID={busy ? 'stop-button' : 'send-button'}
-          disabled={!busy && !draft.trim()}
+          disabled={!busy && blocked}
           filled
           onPress={busy ? stop : submit}
         />
@@ -318,6 +359,7 @@ export const SimpleChat = observer(() => {
     documents: documentCopy,
     savedChats: savedCopy,
     promptPresets: presetCopy,
+    editQuestion: editCopy,
   } = useContext(L10nContext);
   const current = useRef<{
     createdAt: number;
@@ -352,6 +394,23 @@ export const SimpleChat = observer(() => {
   const messages = chatSessionStore.currentSessionMessages.slice();
   const unreadable = chatSessionStore.currentSessionUnreadable;
   const draftKey = chatSessionStore.activeSessionId ?? NEW_CHAT_DRAFT_KEY;
+
+  const [edit, setEdit] = useState<{
+    chat: string;
+    id: string;
+    text: string;
+  } | null>(null);
+  const question = messages.find(
+    (message): message is MessageType.Text =>
+      message.type === 'text' && message.author.id === user.id,
+  );
+  // This interface sends no images, so an edit would drop them.
+  const editable =
+    question && !question.metadata?.damaged && !question.imageUris?.length
+      ? question
+      : undefined;
+  const editing =
+    edit && edit.chat === draftKey && edit.id === editable?.id ? edit : null;
 
   /** Searches the documents that the question was asked about. */
   const promptFor = (text: string): SendOptions['preparePrompt'] => {
@@ -426,6 +485,10 @@ export const SimpleChat = observer(() => {
     if (unreadable || !canSend || busy || sendingRef.current || !text.trim()) {
       return;
     }
+    await deliver(text);
+  };
+
+  const deliver = async (text: string) => {
     sendingRef.current = true;
     setSending(true);
     Keyboard.dismiss();
@@ -446,6 +509,41 @@ export const SimpleChat = observer(() => {
       sendingRef.current = false;
       setSending(false);
     }
+  };
+
+  const startEdit = () => {
+    if (editable) {
+      setEdit({chat: draftKey, id: editable.id, text: editable.text});
+      inputRef.current?.focus();
+    }
+  };
+
+  /** Replaces the last question and its answer with the edited question. */
+  const sendEdit = async (text: string) => {
+    // A model that is still loading can fail, and the old answer would be gone.
+    if (!editing || !ready || busy || sendingRef.current) {
+      return;
+    }
+    const from = chatSessionStore.activeSessionId;
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      await chatSessionStore.removeMessagesFromId(editing.id, true);
+    } catch {
+      setSending(false);
+      Alert.alert(editCopy.failedTitle, editCopy.failed);
+      return;
+    } finally {
+      sendingRef.current = false;
+    }
+    setEdit(null);
+    if (chatSessionStore.activeSessionId !== from) {
+      // The old question is gone, so its replacement waits in its own chat.
+      setSending(false);
+      chatSessionStore.restoreUnsentText(from, text);
+      return;
+    }
+    await deliver(text);
   };
 
   const startPreset = (prompt: string) => {
@@ -548,14 +646,16 @@ export const SimpleChat = observer(() => {
               onRetry={readAgain}
             />
           </View>
-        ) : messages.length ? (
+        ) : messages.length || (sending && chatSessionStore.activeSessionId) ? (
           <Conversation
             key={draftKey}
             messages={messages}
             generating={busy}
             compactHeight={wide && canSend}
             openAtNewest={Boolean(chatSessionStore.activeSessionId)}
-            onRetry={canSend && !busy ? send : undefined}
+            onRetry={canSend && !busy && !editing ? send : undefined}
+            editableId={editable?.id}
+            onEdit={canSend && !busy && !editing ? startEdit : undefined}
             onOpenSource={({docId, page, charStart, charEnd}) =>
               navigation.navigate(ROUTES.DOCUMENT, {
                 id: docId,
@@ -579,11 +679,23 @@ export const SimpleChat = observer(() => {
         ) : null}
         {unreadable && canSend ? null : canSend ? (
           <>
+            {editing && (
+              <EditingQuestion busy={busy} onCancel={() => setEdit(null)} />
+            )}
             <AskedDocuments busy={busy} />
             <Composer
               key={draftKey}
               busy={busy}
-              send={send}
+              send={editing ? sendEdit : send}
+              edit={
+                editing
+                  ? {
+                      text: editing.text,
+                      canSend: ready,
+                      onChange: value => setEdit({...editing, text: value}),
+                    }
+                  : undefined
+              }
               stop={handleStopPress}
               draftKey={draftKey}
               inputRef={inputRef}
