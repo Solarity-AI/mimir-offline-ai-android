@@ -269,6 +269,65 @@ describe('DocumentStore', () => {
       return {...work, progress: (done: number) => onProgress(done)};
     };
 
+    it('keeps a new import and a deletion when their list updates overlap', async () => {
+      rows = [row('old')];
+      await store.open();
+      const delayed = hold<StoredDocument[]>();
+      jest
+        .mocked(documentRepository.getDocuments)
+        .mockReturnValueOnce(delayed.promise);
+      const removing = store.deleteDocuments(['old']);
+      await settle();
+      const work = importHeld();
+      const importing = store.importFiles([file('new')]);
+      delayed.resolve([]);
+      await removing;
+      const visible = store.documents;
+      work.resolve();
+      await importing;
+      expect(visible).toEqual([row('new', 'indexing')]);
+      expect(store.searchable).toEqual([row('new')]);
+    });
+
+    it('keeps current import progress visible when an older list arrives', async () => {
+      await store.open();
+      const old = hold<StoredDocument[]>();
+      jest
+        .mocked(documentRepository.getDocuments)
+        .mockReturnValueOnce(old.promise);
+      const refreshing = store.open();
+      const work = importHeld();
+      const importing = store.importFiles([file('first')]);
+      work.progress(0.4);
+      old.resolve([]);
+      await refreshing;
+      const visible = store.documents.map(({id}) => [
+        id,
+        store.progress.get(id),
+      ]);
+      work.resolve();
+      await importing;
+      expect(visible).toEqual([['first', 0.4]]);
+      expect(store.searchable).toEqual([row('first')]);
+    });
+
+    it('retains a completed import when a previous list finishes loading', async () => {
+      await store.open();
+      const old = hold<StoredDocument[]>();
+      jest
+        .mocked(documentRepository.getDocuments)
+        .mockReturnValueOnce(old.promise);
+      const refreshing = store.open();
+      const work = importHeld();
+      const importing = store.importFiles([file('first')]);
+      work.resolve();
+      await importing;
+      expect(store.searchable).toEqual([row('first')]);
+      old.resolve([]);
+      await refreshing;
+      expect(store.searchable).toEqual([row('first')]);
+    });
+
     it('shows every file at once, its progress, and when it is ready', async () => {
       await store.open();
       const [first, second] = [importHeld(), importHeld()];
@@ -358,6 +417,168 @@ describe('DocumentStore', () => {
       bad.reject(new Error('No text found'));
       await importing;
       expect(letScreenSleep).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('refreshing the Documents page', () => {
+    it('does not use the prior list while the deletion refresh is pending', async () => {
+      const waiting = row('removed', 'indexing');
+      isOnPhone = false;
+      rows = [waiting];
+      await store.open();
+      const older = hold<StoredDocument[]>();
+      const latest = hold<StoredDocument[]>();
+      jest
+        .mocked(documentRepository.getDocuments)
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(latest.promise);
+      isOnPhone = true;
+      const visit = store.open();
+      await settle();
+      const removing = store.deleteDocuments(['removed']);
+      await settle();
+      older.resolve([waiting]);
+      await settle();
+      const attempts = indexer.indexDocument.mock.calls.length;
+      latest.resolve([]);
+      await Promise.all([visit, removing]);
+      expect(attempts).toBe(0);
+      expect(store.documents).toEqual([]);
+    });
+
+    it('does not restart indexing for a file deleted during the read', async () => {
+      rows = [row('waiting', 'indexing'), row('kept')];
+      const old = hold<StoredDocument[]>();
+      const original = rows;
+      jest
+        .mocked(documentRepository.getDocuments)
+        .mockReturnValueOnce(old.promise);
+      const refreshing = store.open();
+      await store.deleteDocuments(['waiting']);
+      old.resolve(original);
+      await refreshing;
+      await settle();
+      expect(indexer.indexDocument).not.toHaveBeenCalled();
+      expect(store.documents).toEqual([row('kept')]);
+    });
+
+    it.each(['cancel', 'error', 'complete'])(
+      'keeps the download result when the previous file check finishes after %s',
+      async outcome => {
+        isOnPhone = false;
+        rows = [row('ready')];
+        await store.open();
+        await store.downloadSearchModel();
+        const old = hold<boolean>();
+        jest.mocked(RNFS.exists).mockReturnValueOnce(old.promise);
+        const refreshing = store.open();
+        await settle();
+        const problem = new Error('Connection lost');
+        if (outcome === 'cancel') {
+          await store.cancelDownload();
+        } else {
+          isDownloading = false;
+          if (outcome === 'error') {
+            events.onError('', problem);
+          } else {
+            isOnPhone = true;
+            events.onComplete('');
+          }
+        }
+        old.resolve(outcome !== 'complete');
+        await refreshing;
+        expect(store.downloadError).toBe(outcome === 'error' ? problem : null);
+        expect(store.searchModelState).toBe(
+          outcome === 'complete' ? 'ready' : 'missing',
+        );
+        expect(store.searchable).toEqual(outcome === 'complete' ? rows : []);
+      },
+    );
+
+    it('starts indexing a current interrupted import only once', async () => {
+      rows = [row('waiting', 'indexing')];
+      const work = hold<boolean>();
+      indexer.indexDocument.mockReturnValueOnce(work.promise);
+      await store.open();
+      await store.open();
+      const calls = indexer.indexDocument.mock.calls.length;
+      setStatus('waiting', 'ready');
+      work.resolve(true);
+      await settle();
+      expect(calls).toBe(1);
+      expect(store.searchable).toEqual(rows);
+    });
+
+    it('keeps deleted documents out of the list when a previous read finishes', async () => {
+      rows = [row('first'), row('second')];
+      await store.open();
+      store.setAsking('all');
+      const old = hold<StoredDocument[]>();
+      const original = rows;
+      jest
+        .mocked(documentRepository.getDocuments)
+        .mockReturnValueOnce(old.promise);
+      const refreshing = store.open();
+      await store.deleteDocuments(['first']);
+      expect(store.asked).toEqual([row('second')]);
+      old.resolve(original);
+      await refreshing;
+      expect(store.documents).toEqual([row('second')]);
+      expect(store.asked).toEqual([row('second')]);
+    });
+
+    it('keeps the result of the latest model file check across visits', async () => {
+      const older = hold<boolean>();
+      jest.mocked(RNFS.exists).mockReturnValueOnce(older.promise);
+      const first = store.open();
+      await settle();
+      isOnPhone = false;
+      await store.open();
+      older.resolve(true);
+      await first;
+      expect(store.searchModelState).toBe('missing');
+    });
+
+    it('does not return to ready when a file check finishes after deletion', async () => {
+      rows = [row('first')];
+      await store.open();
+      const old = hold<boolean>();
+      jest.mocked(RNFS.exists).mockReturnValueOnce(old.promise);
+      const refreshing = store.open();
+      await settle();
+      await store.deleteSearchModel();
+      expect(store.searchModelState).toBe('missing');
+      isOnPhone = false;
+      old.resolve(true);
+      await refreshing;
+      expect(store.searchModelState).toBe('missing');
+      expect(store.searchable).toEqual([]);
+    });
+
+    it('detects a missing file on a new visit after the model was ready', async () => {
+      rows = [row('first')];
+      await store.open();
+      expect(store.searchable).toEqual(rows);
+      isOnPhone = false;
+      await store.open();
+      expect(store.searchModelState).toBe('missing');
+      expect(store.searchable).toEqual([]);
+    });
+
+    it('keeps a completed download when the previous file check saw no model', async () => {
+      isOnPhone = false;
+      await store.open();
+      const old = hold<boolean>();
+      jest.mocked(RNFS.exists).mockReturnValueOnce(old.promise);
+      const refreshing = store.open();
+      await settle();
+      await store.downloadSearchModel();
+      isOnPhone = true;
+      isDownloading = false;
+      events.onComplete('');
+      old.resolve(false);
+      await refreshing;
+      expect(store.searchModelState).toBe('ready');
     });
   });
 
