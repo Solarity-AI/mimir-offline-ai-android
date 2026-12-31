@@ -1819,6 +1819,7 @@
     "authenticationError": "Authentication error: Token is missing or invalid",
     "hfAuthorizationError": "Hugging Face authorization error: No permission to access this resource",
     "authorizationError": "Authorization error: No permission to access this resource",
+    "hfRateLimitError": "Too many requests to Hugging Face. Wait a few minutes, then try again.",
     "hfServerError": "Hugging Face server error: API server issue",
     "serverError": "Server error: API server issue",
     "hfNetworkTimeout": "Network timeout: Request to Hugging Face took too long to complete",

@@ -36,6 +36,9 @@ class HFStore {
   isLoading = false;
   error: ErrorState | null = null;
   nextPageLink: string | null = null;
+  // Ends the running search or page, with its rate-limit retries, once a new
+  // search or another mirror replaces it.
+  private searchAbort: AbortController | null = null;
   private lastFetchedNextLink: string | null = null;
   private lastFetchMoreAttempt: number = 0;
   private consecutiveSmallResults: number = 0;
@@ -155,6 +158,8 @@ class HFStore {
     if (result.value !== this.hfBaseUrl) {
       this.hfBaseUrl = result.value;
       // Results and the next-page link came from the old base.
+      this.searchAbort?.abort();
+      this.isLoading = false;
       this.models = [];
       this.nextPageLink = null;
       this.lastFetchedNextLink = null;
@@ -323,8 +328,15 @@ class HFStore {
     }
   }
 
+  private beginSearch(): AbortSignal {
+    this.searchAbort?.abort();
+    this.searchAbort = new AbortController();
+    return this.searchAbort.signal;
+  }
+
   // Fetch the models from the Hugging Face API
   async fetchModels() {
+    const signal = this.beginSearch();
     this.isLoading = true;
     this.error = null;
 
@@ -347,8 +359,12 @@ class HFStore {
         full: this.queryFull,
         config: this.queryConfig,
         authToken: authToken,
+        signal,
       });
 
+      if (signal.aborted) {
+        return;
+      }
       let processedModels = processHFSearchResults(models);
 
       runInAction(() => {
@@ -356,6 +372,9 @@ class HFStore {
         this.nextPageLink = nextLink;
       });
     } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
       runInAction(() => {
         this.isLoading = false;
         this.nextPageLink = null;
@@ -366,9 +385,11 @@ class HFStore {
         this.error = createErrorState(error, 'search', 'huggingface');
       });
     } finally {
-      runInAction(() => {
-        this.isLoading = false;
-      });
+      if (!signal.aborted) {
+        runInAction(() => {
+          this.isLoading = false;
+        });
+      }
     }
   }
 
@@ -392,6 +413,7 @@ class HFStore {
       );
       return;
     }
+    const signal = this.beginSearch();
     this.lastFetchedNextLink = this.nextPageLink;
     this.lastFetchMoreAttempt = Date.now();
 
@@ -403,8 +425,12 @@ class HFStore {
       const {models, nextLink} = await fetchModels({
         nextPageUrl: this.nextPageLink,
         authToken: authToken,
+        signal,
       });
 
+      if (signal.aborted) {
+        return;
+      }
       let processedModels = processHFSearchResults(models);
 
       runInAction(() => {
@@ -421,13 +447,18 @@ class HFStore {
         this.nextPageLink = nextLink;
       });
     } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
       runInAction(() => {
         this.error = createErrorState(error, 'search', 'huggingface');
       });
     } finally {
-      runInAction(() => {
-        this.isLoading = false;
-      });
+      if (!signal.aborted) {
+        runInAction(() => {
+          this.isLoading = false;
+        });
+      }
     }
   }
 }

@@ -74,6 +74,59 @@ describe('HFStore', () => {
     });
   });
 
+  describe('a replaced search', () => {
+    const page = (id: string) => ({
+      models: [{...mockHFModel1, id}],
+      nextLink: null,
+    });
+    const deferred = () => {
+      let settle!: {resolve: (v: unknown) => void; reject: (e: Error) => void};
+      const promise = new Promise((resolve, reject) => {
+        settle = {resolve, reject};
+      });
+      return {promise, ...settle};
+    };
+
+    it.each(['answer', 'failure'])(
+      'keeps the newer results when the old %s arrives late',
+      async kind => {
+        const old = deferred();
+        (fetchModels as jest.Mock)
+          .mockReturnValueOnce(old.promise)
+          .mockResolvedValueOnce(page('owner/new'));
+        const first = hfStore.fetchModels();
+        await hfStore.fetchModels();
+
+        if (kind === 'answer') {
+          old.resolve(page('owner/old'));
+        } else {
+          old.reject(new Error('cancelled'));
+        }
+        await first;
+
+        expect((fetchModels as jest.Mock).mock.calls[0][0].signal.aborted).toBe(
+          true,
+        );
+        expect(hfStore.models.map(m => m.id)).toEqual(['owner/new']);
+        expect(hfStore.error).toBeNull();
+      },
+    );
+
+    it('stops loading and drops the answer when the mirror changes', async () => {
+      const old = deferred();
+      (fetchModels as jest.Mock).mockReturnValueOnce(old.promise);
+      const search = hfStore.fetchModels();
+
+      hfStore.setHfBaseUrl('https://hf-mirror.example');
+      expect(hfStore.isLoading).toBe(false);
+      old.resolve(page('owner/old'));
+      await search;
+      hfStore.setHfBaseUrl('');
+
+      expect(hfStore.models).toEqual([]);
+    });
+  });
+
   describe('fetchMoreModels', () => {
     it('should not fetch if nextPageLink is null', async () => {
       hfStore.nextPageLink = null;
