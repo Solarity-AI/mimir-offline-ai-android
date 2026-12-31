@@ -1,4 +1,5 @@
 import React from 'react';
+import {Alert} from 'react-native';
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {PalSheet} from '../PalSheet';
 import {l10n} from '../../../locales';
@@ -576,55 +577,93 @@ describe('PalSheet', () => {
   });
 
   describe('Error Handling', () => {
-    it('handles failed save gracefully', async () => {
-      const consoleErrorSpy = jest
-        .spyOn(console, 'error')
-        .mockImplementation(() => {});
-      (palStore.createPal as jest.Mock).mockRejectedValue(
-        new Error('Save failed'),
-      );
+    it.each(['Create', 'Save'])(
+      'reports a failed %s and lets the user retry without retyping',
+      async action => {
+        const creating = action === 'Create';
+        const save = (
+          creating ? palStore.createPal : palStore.updatePal
+        ) as jest.Mock;
+        const failed = new Error('Synthetic storage detail');
+        save.mockRejectedValueOnce(failed);
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        try {
+          const view = renderPalSheet(
+            creating ? createBasicPal() : createExistingPal(),
+          );
+          const field = () => view.getByTestId('form-field-name');
+          fireEvent.changeText(field(), 'Writing helper');
+          fireEvent.press(view.getByText(action));
+          await waitFor(() =>
+            expect(log).toHaveBeenCalledWith('Error saving pal:', failed),
+          );
+          expect(mockOnClose).not.toHaveBeenCalled();
+          expect(field().props.value).toBe('Writing helper');
+          expect(alert).toHaveBeenCalledTimes(1);
+          expect(alert).toHaveBeenCalledWith(
+            l10n.en.common.error,
+            l10n.en.components.palGenerationSettingsSheet.failedToSave,
+          );
+          fireEvent.press(view.getByText(action));
+          await waitFor(() => expect(mockOnClose).toHaveBeenCalledTimes(1));
+          expect(save).toHaveBeenCalledTimes(2);
+          expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+          expect(alert).toHaveBeenCalledTimes(1);
+        } finally {
+          alert.mockRestore();
+          log.mockRestore();
+        }
+      },
+    );
 
-      const {getByText, getByTestId} = renderPalSheet(createBasicPal());
-
-      const nameInput = getByTestId('form-field-name');
-      fireEvent.changeText(nameInput, 'Test Pal');
-
-      fireEvent.press(getByText('Create'));
-
-      await waitFor(() => {
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
-          'Error saving pal:',
-          expect.any(Error),
-        );
-      });
-
-      consoleErrorSpy.mockRestore();
-    });
-
-    it('logs error when update fails', async () => {
-      const consoleErrorSpy = jest
-        .spyOn(console, 'error')
-        .mockImplementation(() => {});
-      (palStore.updatePal as jest.Mock).mockRejectedValue(
-        new Error('Update failed'),
-      );
-
-      const {getByText, getByTestId} = renderPalSheet(createExistingPal());
-
-      const nameInput = getByTestId('form-field-name');
-      fireEvent.changeText(nameInput, 'Updated Name');
-
-      fireEvent.press(getByText('Save'));
-
-      await waitFor(() => {
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
-          'Error saving pal:',
-          expect.any(Error),
-        );
-      });
-
-      consoleErrorSpy.mockRestore();
-    });
+    it.each(['success', 'failure'])(
+      'leaves a reopened editor alone after a late save %s',
+      async result => {
+        let finish!: () => void;
+        const pending = new Promise<void>(resolve => {
+          finish = resolve;
+        });
+        (palStore.updatePal as jest.Mock).mockImplementationOnce(async () => {
+          await pending;
+          if (result === 'failure') throw new Error('Save failed');
+        });
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const first = createExistingPal();
+          const view = renderPalSheet(first);
+          fireEvent.press(view.getByText('Save'));
+          await waitFor(() =>
+            expect(palStore.updatePal).toHaveBeenCalledTimes(1),
+          );
+          const show = (isVisible: boolean) =>
+            view.rerender(
+              <L10nContext.Provider value={l10n.en}>
+                <PalSheet
+                  isVisible={isVisible}
+                  onClose={mockOnClose}
+                  pal={first}
+                />
+              </L10nContext.Provider>,
+            );
+          show(false);
+          show(true);
+          const input = () => view.getByTestId('form-field-name');
+          fireEvent.changeText(input(), 'Fresh changes');
+          await act(async () => {
+            finish();
+            await pending;
+          });
+          expect(mockOnClose).not.toHaveBeenCalled();
+          expect(alert).not.toHaveBeenCalled();
+          expect(input().props.value).toBe('Fresh changes');
+        } finally {
+          alert.mockRestore();
+          log.mockRestore();
+        }
+      },
+    );
   });
 
   describe('Form Reset', () => {

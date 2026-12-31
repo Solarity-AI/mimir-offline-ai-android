@@ -6,7 +6,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import {View, type TextInputInstance} from 'react-native';
+import {Alert, View, type TextInputInstance} from 'react-native';
 
 import {z} from 'zod';
 import {observer} from 'mobx-react-lite';
@@ -128,6 +128,15 @@ export const PalSheet: React.FC<PalSheetProps> = observer(
     // This is used for "Enter" on an text field to focus the next one
     const inputRefs = useRef<{[key: string]: TextInputInstance | null}>({});
     const [isSaving, setIsSaving] = useState(false);
+    const editorVersion = useRef(0);
+
+    // A save can finish after the sheet has reopened, even for the same Pal.
+    useEffect(() => {
+      setIsSaving(false);
+      return () => {
+        editorVersion.current += 1;
+      };
+    }, [isVisible, pal.id]);
 
     // Manages values, errors, touches & makes Zod the source of truth for validation.
     const methods = useForm<PalFormData>({
@@ -233,6 +242,7 @@ export const PalSheet: React.FC<PalSheetProps> = observer(
         return; // Prevent double submission
       }
 
+      const version = editorVersion.current;
       setIsSaving(true);
       try {
         // Extract dynamic parameters from form data
@@ -308,14 +318,21 @@ export const PalSheet: React.FC<PalSheetProps> = observer(
           await palStore.createPal(palData as Omit<Pal, 'id'>);
         }
 
-        handleClose();
+        if (editorVersion.current === version) {
+          handleClose();
+        }
       } catch (error) {
         console.error('Error saving pal:', error);
-        // TODO: Show error message to user
-        // For now, we'll just log the error and not close the sheet
-        // so the user can try again
+        if (editorVersion.current === version) {
+          Alert.alert(
+            l10n.common.error,
+            l10n.components.palGenerationSettingsSheet.failedToSave,
+          );
+        }
       } finally {
-        setIsSaving(false);
+        if (editorVersion.current === version) {
+          setIsSaving(false);
+        }
       }
     };
 
