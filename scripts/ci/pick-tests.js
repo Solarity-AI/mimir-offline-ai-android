@@ -6,7 +6,9 @@
 //   1. Jest finds the changed file among its imports, also through other files
 //      (jest --findRelatedTests), or
 //   2. it reads files from the disk, which no import shows, and it names the
-//      changed file or lists folders. A script it starts counts as part of it.
+//      changed file, or lists folders and names 1 that holds the changed file.
+//      A script it starts counts as part of it. A test that lists every tracked
+//      file runs for each change.
 // Every test runs when a file changed that all of them depend on (SHARED), when
 // a file was deleted, and when the base commit cannot be read.
 //
@@ -60,7 +62,10 @@ const READS_DISK =
   /(?:require\(|from )['"](?:node:)?(?:fs|fs\/promises|child_process)['"]|require\(`/;
 // Code that finds its files by itself, so their names are not in its text: it
 // lists a folder, or puts a name together, as in `${name}.yml`.
-const LISTS_FOLDERS = /readdir|ls-files|git grep|\bglob|\$\{[\w.]+\}\.[a-z]/;
+const LISTS_FOLDERS =
+  /readdir|ls-files|git grep|\bglob(?:Sync)?\(|['"](?:fast-|tiny)?glob(?:by)?['"]|\$\{[\w.]+\}\.[a-z]/;
+// Of these, the code that lists every tracked file, so any change can reach it.
+const LISTS_ALL = /ls-files|git grep/;
 
 // Of these, the code that can meet a text file: it lists every tracked file or
 // says the ending.
@@ -134,27 +139,87 @@ function diskReaders(root) {
     .filter(({file, text}) => file.endsWith('.sh') || READS_DISK.test(text));
 }
 
-// The readers that can read 1 of the files: those that name it, those that list
-// folders, and those that name such a reader because they start it.
-function readersOf(files, readers) {
-  const onlyText = files.every(f => TEXT.test(f));
-  const found = new Set(
-    readers
-      .filter(r => LISTS_FOLDERS.test(r.text))
-      .filter(r => !onlyText || LISTS_TEXT.test(r.text))
-      .map(r => r.file),
-  );
-  const queue = [...files, ...found];
+// A module that code loads by its full name. Rule 1 follows it.
+const LOADS_MODULE =
+  /(?:\bfrom\s*|\b(?:require|import|mock|requireActual)\(\s*)(?:'[^'\n]*'|"[^"\n]*")/g;
+
+// The paths a reader names, from the root: its own folder, each piece of text in
+// quotes up to the 1st `${` but no import, and each path put together from __dirname.
+function pathsIn({file, text}) {
+  const own = path.posix.dirname(file);
+  const named = [];
+  const code = text.replace(LOADS_MODULE, '');
+  for (const [, , quoted] of code.matchAll(/(['"`])((?:(?!\1)[^\\\n])*)\1/g)) {
+    // '..' alone is a step of a longer path, which the next loop reads.
+    if (!/^[./]*$/.test(quoted)) {
+      const start = quoted.split('${')[0];
+      named.push(/^\.\.?\//.test(start) ? path.posix.join(own, start) : start);
+    }
+  }
+  for (const [, steps] of text.matchAll(
+    /__dirname((?:\s*,\s*(?:'[^'\n]*'|"[^"\n]*"))*)/g,
+  )) {
+    const parts = [...steps.matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)];
+    named.push(path.posix.join(own, ...parts.map(m => m[1] ?? m[2])));
+  }
+  // The root holds every file, so its name alone says nothing. A folder of the
+  // app stands for the whole app.
+  const paths = named
+    .map(name => path.posix.normalize(name).replace(/\/$/, ''))
+    .filter(name => name !== '.')
+    .map(name => (name.startsWith('src/') ? 'src' : name));
+  return new Set([own, ...paths]);
+}
+
+// The folders that hold a file, up to the root, which is '.'.
+function foldersOf(file) {
+  const folder = path.posix.dirname(file);
+  return folder === '.' ? ['.'] : [folder, ...foldersOf(folder)];
+}
+
+// The found readers and those that name 1 of them or 1 of the files, because
+// they read or start it.
+function withStarters(files, found, readers) {
+  const all = new Set(found);
+  const queue = [...files, ...all];
   while (queue.length) {
     const name = path.posix.basename(queue.pop());
     for (const r of readers) {
-      if (!found.has(r.file) && r.text.includes(name)) {
-        found.add(r.file);
+      if (!all.has(r.file) && r.text.includes(name)) {
+        all.add(r.file);
         queue.push(r.file);
       }
     }
   }
-  return [...found];
+  return [...all];
+}
+
+// The readers that run for each change: those that list every tracked file.
+function alwaysRead(readers) {
+  const found = readers.filter(r => LISTS_ALL.test(r.text)).map(r => r.file);
+  return withStarters([], found, readers);
+}
+
+// The readers that can read 1 of the files: those that name it, those that list
+// every tracked file or a folder that holds it, and those that name such a
+// reader because they start it.
+function readersOf(files, readers) {
+  const onlyText = files.every(f => TEXT.test(f));
+  const folders = new Set(files.flatMap(foldersOf));
+  // Any reader can list the root without a name for it.
+  const inRoot = files.some(f => !f.includes('/'));
+  const names = r => [...pathsIn(r)].some(name => folders.has(name));
+  const canList = r =>
+    inRoot ||
+    LISTS_ALL.test(r.text) ||
+    names(r) ||
+    readers.some(s => r.text.includes(path.posix.basename(s.file)) && names(s));
+  const found = readers
+    .filter(r => LISTS_FOLDERS.test(r.text))
+    .filter(r => !onlyText || LISTS_TEXT.test(r.text))
+    .filter(canList)
+    .map(r => r.file);
+  return withStarters(files, found, readers);
 }
 
 // How many texts `now` has that `before` does not, or null when a text of
@@ -226,9 +291,10 @@ function listTests(root, args = []) {
     .sort();
 }
 
-// {tests, total, all, added}: the picked test files, how many there are in
-// total, why all of them are picked (null when they are not), and how many app
-// texts were added when that is all that happened to them (else 0).
+// {tests, total, all, added, always}: the picked test files, how many there are
+// in total, why all of them are picked (null when they are not), how many app
+// texts were added when that is all that happened to them (else 0), and which
+// picked tests run for each change because they list every tracked file.
 function pick(root, base) {
   const changed = changedFiles(root, base);
   const every = listTests(root);
@@ -237,22 +303,24 @@ function pick(root, base) {
   }
   const all = reasonForAll(changed);
   if (all) {
-    return {tests: every, total: every.length, all, added: 0};
+    return {tests: every, total: every.length, all, added: 0, always: []};
   }
   const files = changed.map(c => c.file);
   const added = addedTexts(root, base, files);
+  const readers = diskReaders(root);
   const tests = listTests(root, [
     '--findRelatedTests',
     ...(added
       ? [...files.filter(f => f !== EN_TEXTS), ...textTests(root, every)]
       : files),
-    ...readersOf(files, diskReaders(root)),
+    ...readersOf(files, readers),
   ]);
   const missed = files.filter(f => every.includes(f) && !tests.includes(f));
   if (missed.length) {
     throw new Error(`Jest left out the changed test ${missed.join(', ')}`);
   }
-  return {tests, total: every.length, all: null, added};
+  const always = alwaysRead(readers).filter(f => tests.includes(f));
+  return {tests, total: every.length, all: null, added, always};
 }
 
 function runJest({tests, all}) {
@@ -300,7 +368,11 @@ function main(argv) {
     const texts = picked.added
       ? `, en.json: ${picked.added} ${picked.added === 1 ? 'text' : 'texts'} added, none changed`
       : '';
-    const summary = `Unit tests: ${picked.tests.length} of ${picked.total} test files${why}${texts}`;
+    // Named here, so that this list cannot grow unseen.
+    const always = picked.always.length
+      ? `\n\nThey list every file, so they run for each change: ${picked.always.join(', ')}`
+      : '';
+    const summary = `Unit tests: ${picked.tests.length} of ${picked.total} test files${why}${texts}${always}`;
     // Not in the list itself, which goes to stdout.
     console.error(summary);
     if (process.env.GITHUB_STEP_SUMMARY) {
@@ -321,4 +393,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = {countAdded, pick, readersOf, reasonForAll};
+module.exports = {countAdded, diskReaders, pick, readersOf, reasonForAll};
