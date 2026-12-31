@@ -11,7 +11,8 @@ import {CustomBackdrop} from '../Sheet/CustomBackdrop';
 import {SheetBackground} from '../Sheet/SheetBackground';
 import {getModelSkills, L10nContext, Model} from '../../utils';
 import {t} from '../../locales';
-import type {Pal} from '../../types/pal';
+import {getActiveCapabilities} from '../../utils/pal-capabilities';
+import type {Pal, PalCapabilities} from '../../types/pal';
 import {CloseIcon, SettingsIcon} from '../../assets/icons';
 import {SkillsDisplay} from '../SkillsDisplay';
 
@@ -239,13 +240,23 @@ export const ChatPalModelPickerSheet = observer(
 
     const getCapabilityText = React.useCallback(
       (pal: Pal): string => {
-        if (pal.capabilities?.video) {
-          return l10n.components.chatPalModelPickerSheet.videoType;
-        }
+        const labels = l10n.components.chatPalModelPickerSheet;
+        const names: Record<keyof PalCapabilities, string> = {
+          video: labels.videoType,
+          multimodal: labels.imagesType,
+          audio: labels.audioType,
+          realtime: labels.realtimeType,
+          web: labels.webType,
+          code: labels.codeType,
+          memory: labels.memoryType,
+          tools: labels.toolsType,
+        };
+        const active = getActiveCapabilities(pal);
+        const shown = (Object.keys(names) as (keyof PalCapabilities)[])
+          .filter(capability => active.includes(capability))
+          .map(capability => names[capability]);
 
-        // TODO: Add support for other capabilities
-        // Use assistant for now.
-        return l10n.components.chatPalModelPickerSheet.assistantType;
+        return shown.length > 0 ? shown.join(' · ') : labels.assistantType;
       },
       [l10n.components.chatPalModelPickerSheet],
     );

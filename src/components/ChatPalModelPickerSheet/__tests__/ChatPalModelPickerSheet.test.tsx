@@ -5,7 +5,7 @@ import BottomSheet from '@gorhom/bottom-sheet';
 
 import {ChatPalModelPickerSheet} from '../ChatPalModelPickerSheet';
 import {SheetBackground} from '../../Sheet/SheetBackground';
-import {modelStore, chatSessionStore} from '../../../store';
+import {modelStore, palStore, chatSessionStore} from '../../../store';
 import {user} from '../../../../jest/fixtures';
 import {UserContext, L10nContext} from '../../../utils';
 import {l10n} from '../../../locales';
@@ -410,6 +410,42 @@ describe('ChatPalModelPickerSheet', () => {
       const {queryByTestId} = renderPicker();
 
       expect(queryByTestId('projection-warning-badge')).toBeNull();
+    });
+  });
+
+  describe('pal capabilities', () => {
+    const pal = palStore.pals[0];
+
+    afterEach(() => {
+      delete pal.capabilities;
+    });
+
+    it.each([
+      [{multimodal: true}, 'Images'],
+      [{audio: true}, 'Audio'],
+      [{realtime: true}, 'Real time'],
+      [{web: true}, 'Web'],
+      [{code: true}, 'Code'],
+      [{memory: true}, 'Memory'],
+      [{tools: true}, 'Tools'],
+      [{video: true}, 'Video'],
+      [{tools: true, video: true, multimodal: true}, 'Video · Images · Tools'],
+      [{web: false, code: true}, 'Code'],
+    ])('names %j as "%s"', (capabilities, label) => {
+      pal.capabilities = capabilities;
+
+      const {getByTestId, getByText} = render(
+        <UserContext.Provider value={user}>
+          <L10nContext.Provider value={l10n.en}>
+            <ChatPalModelPickerSheet {...defaultProps} />
+          </L10nContext.Provider>
+        </UserContext.Provider>,
+      );
+      fireEvent.press(getByTestId('chat-pal-model-picker-tab-pals'));
+
+      expect(getByText(label)).toBeTruthy();
+      // Only the second pal, which has no capabilities, stays an assistant.
+      expect(getByText('Assistant')).toBeTruthy();
     });
   });
 });
