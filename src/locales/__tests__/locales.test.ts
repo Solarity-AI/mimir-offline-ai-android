@@ -49,6 +49,7 @@ const EXPECTED_SECTIONS = [
   'chatInstructions',
   'promptPresets',
   'editQuestion',
+  'answerWith',
 ];
 
 const ALL_LANGUAGES: AvailableLanguage[] = [

@@ -1949,6 +1949,13 @@
     "failedTitle": "Message could not be changed",
     "failed": "Your changes are still in the message field. Try sending them again."
   },
+  "answerWith": {
+    "action": "Answer with another model",
+    "title": "Answer with another model",
+    "hint": "The model loads first. Then its answer replaces the last one.",
+    "failedTitle": "Answer could not be replaced",
+    "failed": "The last answer may still be in the chat. Try again."
+  },
   "promptPresets": {
     "summarize": "Summarize",
     "summarizePrompt": "Summarize this text in a few sentences:",

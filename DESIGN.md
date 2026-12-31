@@ -21,9 +21,10 @@ action and keep the input above the keyboard.
 | --- | --- | --- |
 | Chat without a model | The small, medium and large starter models that fit, each with size, memory and fit | Choose 1, Download and start, then progress |
 | Empty chat | 1 welcome line, 3 examples, then Summarize, Translate and Rewrite | Tap an example to send, or start a message with 1 of the 3 and add the text |
-| Conversation | Model name, messages, Instructions for this chat, New chat, Edit below the last question, Report this answer; the speed of each answer in small, muted text; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
+| Conversation | Model name, messages, Instructions for this chat, New chat, Edit below the last question, Report this answer, Answer with another model below the last answer when a 2nd model is on the phone; the speed of each answer in small, muted text; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
 | Editing the last question | The conversation, a line that says sending replaces the question and its answer, and the question in the message field; an unsent message returns afterwards | Send or cancel |
 | Instructions for this chat | 1 sentence, 1 text field; the header icon has a check mark while a chat uses them | Save or cancel |
+| Answer with another model | The other models on the phone with their size, and a line that says the new answer replaces the last one; the old answer stays until the model is loaded | Choose 1 or cancel |
 | Interrupted answer | The text so far and a line that says it was cut | Try again |
 | Drawer | Search in titles and messages, pinned chats first and then the newest, then Models, Documents and Settings | Switch, pin, rename or delete |
 | Models | Search, a filter by kind when a model takes more than text, and 2 closed category cards, each holding 3 closed size cards | Open a card, then load, download or delete |
