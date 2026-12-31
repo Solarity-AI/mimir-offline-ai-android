@@ -62,9 +62,18 @@ The minimal build has no adjustable generation controls. Set `EXTENDED_UI` to `t
 
 ## Build
 
+Connect a phone with USB debugging on, then build the debug app and install it:
+
+```bash
+scripts/install-phone.sh
+```
+
+It keeps the chats of a debug build already on the phone. It does not replace a release from GitHub, which has another signature; it stops and says so.
+
+To build the APK without a phone:
+
 ```bash
 yarn install
-scripts/ci/write-placeholder-config.sh
 cd android && ORG_GRADLE_PROJECT_rnllamaBuildFromSource=false ./gradlew assembleProdDebug -PreactNativeArchitectures=arm64-v8a
 ```
 
