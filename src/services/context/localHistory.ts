@@ -56,11 +56,20 @@ function checkpoint(rows: Row[]) {
   };
 }
 
+// Bound long input before tokenizing it, without cutting a UTF-16 pair.
+function prefix(text: string, limit: number): string {
+  if (text.length <= limit) {
+    return text;
+  }
+  const last = text.charCodeAt(limit - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit);
+}
+
 // Keep a short verbatim source for names and numbers. Summarizing a summary
 // repeatedly can otherwise change them, especially on smaller models.
 function opening(row?: Row) {
   return row?.type === 'text' && row.author.id !== assistant.id
-    ? row.text.slice(0, 240)
+    ? prefix(row.text, 240)
     : '';
 }
 
@@ -68,13 +77,13 @@ async function fitText(text: string, budget: number, counter: TokenCounter) {
   if (budget <= 0) {
     return '';
   }
-  let part = text.slice(0, budget * 8);
+  let part = prefix(text, budget * 8);
   while (part) {
     const count = await counter.countText(part);
     if (count <= budget) {
       return part;
     }
-    part = part.slice(0, Math.floor((part.length * budget) / count));
+    part = prefix(part, Math.floor((part.length * budget) / count));
   }
   return '';
 }

@@ -100,6 +100,67 @@ it('preserves a bounded prompt when summarization fails or a previous answer alo
   expect(rows).toHaveLength(2);
 });
 
+describe('Unicode at the edge of the local context', () => {
+  it.each([
+    {label: 'opening excerpt', nCtx: 4096, unitCost: 1, limit: 240},
+    {label: 'token budget', nCtx: 1024, unitCost: 1, limit: 204},
+    {label: 'initial summary bound', nCtx: 1024, unitCost: 10, limit: 1632},
+  ])(
+    'keeps complete characters at the $label',
+    async ({nCtx: size, unitCost, limit}) => {
+      const rows = pair(1);
+      const isOpening = limit === 240;
+      const prefix = isOpening ? '' : 'Opening message: Start\n';
+      const before = 'x'.repeat(limit - prefix.length - 1);
+      const text = before + '🧩 more';
+      const question = rows[1];
+      if (question.type !== 'text') {
+        throw new Error('Expected text');
+      }
+      question.text = isOpening ? text : 'Start';
+      question.metadata = {
+        rollingSummary: {text: isOpening ? 'Saved' : text, throughId: 'a1'},
+      };
+      const counted: string[] = [];
+      const result = await localHistory({
+        rows,
+        nCtx: size,
+        fixedTokens: 64,
+        counter: {
+          ...counter,
+          countText: async value => {
+            counted.push(value);
+            return Math.ceil(value.length / unitCost);
+          },
+        },
+      });
+      expect(result.summary).toContain(before);
+      for (const value of [...counted, result.summary]) {
+        expect(value).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+      }
+      expect(result.promptTokens).toBeLessThanOrEqual(Math.floor(size * 0.67));
+    },
+  );
+
+  it('preserves an emoji that fits exactly at the end of the opening excerpt', async () => {
+    const rows = pair(1);
+    const question = rows[1];
+    if (question.type !== 'text') {
+      throw new Error('Expected text');
+    }
+    question.text = 'x'.repeat(238) + '🧩 more';
+    question.metadata = {rollingSummary: {throughId: 'a1', text: 'Saved'}};
+    const {summary} = await localHistory({
+      rows,
+      nCtx,
+      fixedTokens: 64,
+      counter,
+    });
+    expect(summary).toContain('🧩');
+    expect(summary).not.toContain('more');
+  });
+});
+
 it('does not reuse memory after an edit removes its boundary', async () => {
   const rows = pair(1);
   rows[1].metadata = {rollingSummary: {text: 'obsolete', throughId: 'deleted'}};
