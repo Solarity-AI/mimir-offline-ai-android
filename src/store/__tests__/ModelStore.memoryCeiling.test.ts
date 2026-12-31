@@ -81,6 +81,35 @@ describe('ModelStore memory ceiling at launch (#17, upstream #982)', () => {
       Platform.OS = 'android';
     });
 
+    it('measures memory with the GPU off when emulator detection fails', async () => {
+      const saved = modelStore.contextInitParams;
+      try {
+        runInAction(() => {
+          modelStore.contextInitParams = {
+            ...saved,
+            no_gpu_devices: false,
+            n_gpu_layers: 10,
+          };
+        });
+        (DeviceInfo.isEmulator as jest.Mock).mockRejectedValueOnce(
+          new Error('emulator query unavailable'),
+        );
+
+        await launch(undefined);
+
+        expect(modelStore.contextInitParams).toMatchObject({
+          no_gpu_devices: true,
+          n_gpu_layers: 0,
+        });
+        expect(NativeHardwareInfo.getAvailableMemory).toHaveBeenCalled();
+        expect(modelStore.availableMemoryCeiling).toBe(S25_LINE);
+      } finally {
+        runInAction(() => {
+          modelStore.contextInitParams = saved;
+        });
+      }
+    });
+
     it('heals a saved 2 GB ceiling to the total-RAM line and admits an 8B Q4', async () => {
       await launch(S25_AVAIL);
 
