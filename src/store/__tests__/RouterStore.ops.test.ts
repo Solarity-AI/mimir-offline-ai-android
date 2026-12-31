@@ -140,6 +140,20 @@ describe('router evidence gate', () => {
     },
   );
 
+  it('starts no discovery for a caller already stopped', async () => {
+    const caller = new AbortController();
+    caller.abort();
+
+    await expect(
+      store.ensureLoaded(serverId, TARGET, caller.signal),
+    ).resolves.toBe('stopped');
+    await flush();
+
+    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(mockedLoad).not.toHaveBeenCalled();
+    expect(store.records.size).toBe(0);
+  });
+
   it('treats a single-model llama.cpp server as no router', async () => {
     await read(directTextModelsBody.data, serverId, true);
 
@@ -839,6 +853,53 @@ describe('ensureReady', () => {
     ).resolves.toBe(false);
     expect(mockedLoad).not.toHaveBeenCalled();
   });
+
+  it.each(['loaded', 'unloaded', 'reread'])(
+    'does no work and returns false for a stopped send (%s)',
+    async state => {
+      if (state === 'loaded') {
+        await read(routerRows({[TARGET]: 'loaded'}));
+      }
+      jest.clearAllMocks();
+      const caller = new AbortController();
+      caller.abort();
+
+      const ready = await store.ensureReady(binding(), caller.signal, {
+        reread: state === 'reread',
+      });
+      await flush();
+
+      expect(ready).toBe(false);
+      expect(mockedFetch).not.toHaveBeenCalled();
+      expect(mockedLoad).not.toHaveBeenCalled();
+      expect(store.records.size).toBe(0);
+    },
+  );
+
+  it.each(['loaded', 'unloaded'])(
+    'ignores a replacement server while refreshing the original session (%s)',
+    async state => {
+      const original = deferred<ReturnType<typeof list>>();
+      mockedFetch.mockReturnValueOnce(original.promise);
+      const caller = new AbortController();
+      const waiting = store.ensureReady(binding(), caller.signal, {
+        reread: true,
+      });
+      await flush();
+
+      runInAction(() =>
+        serverStore.updateServer(serverId, {url: 'http://other:8080'}),
+      );
+      await read(routerRows({[TARGET]: state}));
+      original.resolve(list(routerRows()));
+      await flush();
+      caller.abort();
+
+      await expect(waiting).resolves.toBe(false);
+      expect(mockedLoad).not.toHaveBeenCalled();
+      expect(store.records.size).toBe(0);
+    },
+  );
 
   it('leaves a session bound to another url alone', async () => {
     const acquire = jest.spyOn(store as any, 'acquire');
