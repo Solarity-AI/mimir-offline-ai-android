@@ -3,8 +3,10 @@ import {initLlama, loadLlamaModelInfo} from 'llama.rn';
 import {runInAction} from 'mobx';
 import {Alert, Platform} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
+import {initWhisper} from 'whisper.rn';
 
 import {createModel} from '../../../jest/fixtures/models';
+import {ASR_TIERS, whisperAsrEngine} from '../../services/asr';
 import {checkNow} from '../../services/memory';
 import {budgetFor} from '../../services/memory/budget';
 import {classify} from '../../services/memory/policy';
@@ -14,7 +16,7 @@ import type {Engine} from '../../services/tts/types';
 import {isHighEndDevice} from '../../utils/deviceCapabilities';
 import * as estimator from '../../utils/memoryEstimator';
 import {Model, ModelOrigin} from '../../utils/types';
-import {modelStore, uiStore} from '..';
+import {documentStore, modelStore, uiStore} from '..';
 
 jest.mock('../../services/deviceRules/rules', () => ({
   fetchRules: jest.fn().mockResolvedValue(null),
@@ -167,6 +169,52 @@ describe('load memory check', () => {
       alerts().memoryWarningMessage,
       expect.any(Array),
     );
+    expect(initLlama).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a loaded speech recognition model until it is released', async () => {
+    requirement.mockReturnValue(3 * GB - ASR_TIERS.base.runtimeBytes + 1);
+    (initWhisper as jest.Mock).mockResolvedValue({
+      release: jest.fn().mockResolvedValue(undefined),
+    });
+    answerAlert(0);
+
+    try {
+      await whisperAsrEngine.preload('base');
+      await expect(load(local())).rejects.toThrow(
+        'Model loading cancelled by user',
+      );
+    } finally {
+      await whisperAsrEngine.release();
+    }
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(alertSpy.mock.calls[0][0]).toBe(alerts().memoryWarningTitle);
+    expect(initLlama).not.toHaveBeenCalled();
+
+    await load(local());
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(initLlama).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the document search model while it is loaded', async () => {
+    requirement.mockReturnValue(3 * GB - 100_000_000);
+    const searchModel = jest
+      .spyOn(documentStore, 'loadedSearchModelBytes')
+      .mockReturnValue(100_000_001);
+    answerAlert(0);
+
+    await expect(load(local())).rejects.toThrow(
+      'Model loading cancelled by user',
+    );
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(alertSpy.mock.calls[0][0]).toBe(alerts().memoryWarningTitle);
+    expect(initLlama).not.toHaveBeenCalled();
+
+    searchModel.mockReturnValue(0);
+    await load(local());
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(initLlama).toHaveBeenCalledTimes(1);
   });
 

@@ -4,7 +4,7 @@
 import {Platform, Alert} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 import {runInAction} from 'mobx';
-import {uiStore} from '..';
+import {documentStore, uiStore} from '..';
 import {STORAGE_RESERVE_BYTES} from '../../utils/modelStorage';
 import {readLiveMemoryState} from '../../services/memory/live';
 import {readTotalMemoryLine} from '../../services/memory/budget';
@@ -16,6 +16,7 @@ import {
   residentNow,
   withAdded,
 } from '../../services/memory';
+import {whisperAsrEngine} from '../../services/asr';
 import {isHighEndDevice} from '../../utils/deviceCapabilities';
 import {t} from '../../locales';
 import {formatBytes} from '../../utils/formatters';
@@ -86,6 +87,11 @@ export async function checkMemoryAndConfirm(
     });
     const memory = await checkNow(
       withAdded(residentNow(), {
+        // Both can be loaded without a chat model: a document that is being
+        // prepared, a dictation. The memory plan before this check reads
+        // free memory, which already leaves them out.
+        stt: whisperAsrEngine.residentTier ?? undefined,
+        embedBytes: documentStore.loadedSearchModelBytes(),
         chat:
           memoryChanges.length > 0
             ? {...chat, settings: store.plannedEstimateSettings(memoryChanges)}
