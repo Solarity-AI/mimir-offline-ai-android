@@ -27,9 +27,9 @@ interface ChatPalModelPickerSheetProps {
 }
 
 const ObservedSkillsDisplay = observer(({model}) => {
+  const visionEnabled = modelStore.getModelVisionPreference(model);
   const hasProjectionModelWarning =
-    model.supportsMultimodal &&
-    model.visionEnabled &&
+    visionEnabled &&
     modelStore.getProjectionModelStatus(model).state === 'missing';
 
   const toggleVision = async () => {
@@ -47,7 +47,6 @@ const ObservedSkillsDisplay = observer(({model}) => {
       // We could show a toast/snackbar here if needed
     }
   };
-  const visionEnabled = modelStore.getModelVisionPreference(model);
 
   return (
     <SkillsDisplay

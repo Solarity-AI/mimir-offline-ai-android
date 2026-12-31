@@ -37,6 +37,7 @@ jest.mock('../../../store', () => ({
       state: 'not_needed',
     }),
     getModelVisionPreference: jest.fn().mockReturnValue(true),
+    checkSpaceAndDownload: jest.fn(),
   },
   palStore: {
     pals: [
@@ -361,5 +362,54 @@ describe('ChatPalModelPickerSheet', () => {
     expect(getByTestId('bottom-sheet')).toBeTruthy();
     // Note: The mock BottomSheet doesn't expose props, so this test primarily
     // ensures no regressions in component rendering
+  });
+
+  describe('vision model without its projection file', () => {
+    const visionModel = modelStore.availableModels[1];
+
+    beforeEach(() => {
+      visionModel.defaultProjectionModel = 'projector1';
+      jest.mocked(modelStore.getProjectionModelStatus).mockReturnValue({
+        isAvailable: false,
+        state: 'missing',
+      });
+    });
+
+    afterEach(() => {
+      delete visionModel.defaultProjectionModel;
+      jest.mocked(modelStore.getProjectionModelStatus).mockReturnValue({
+        isAvailable: true,
+        state: 'not_needed',
+      });
+      jest.mocked(modelStore.getModelVisionPreference).mockReturnValue(true);
+    });
+
+    const renderPicker = () =>
+      render(
+        <UserContext.Provider value={user}>
+          <L10nContext.Provider value={l10n.en}>
+            <ChatPalModelPickerSheet {...defaultProps} />
+          </L10nContext.Provider>
+        </UserContext.Provider>,
+      );
+
+    it('offers the file when the vision setting was never changed', () => {
+      expect(visionModel.visionEnabled).toBeUndefined();
+
+      const {getByTestId} = renderPicker();
+      fireEvent.press(getByTestId('projection-warning-badge'));
+
+      expect(modelStore.checkSpaceAndDownload).toHaveBeenCalledWith(
+        'projector1',
+      );
+    });
+
+    it('shows no warning when vision is turned off', () => {
+      jest.mocked(modelStore.getModelVisionPreference).mockReturnValue(false);
+
+      const {queryByTestId} = renderPicker();
+
+      expect(queryByTestId('projection-warning-badge')).toBeNull();
+    });
   });
 });
