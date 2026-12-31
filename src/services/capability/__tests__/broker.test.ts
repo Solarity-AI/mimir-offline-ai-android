@@ -1,3 +1,5 @@
+import {ggufFileSize, ggufMetadata} from '../../../../jest/fixtures/ggufMemory';
+import {parseGGUFMetadata} from '../../../utils/memoryEstimator';
 import type {NativeBackendDeviceInfo} from 'llama.rn';
 
 import {
@@ -79,6 +81,66 @@ describe('initWithFallback', () => {
   afterEach(() => {
     warn.mockRestore();
     log.mockRestore();
+  });
+
+  it('takes the CPU path for short prompts without starting a GPU probe', async () => {
+    const init = jest.fn().mockResolvedValue('cpu');
+    const result = await initWithFallback({
+      params: hexagon,
+      model: MODEL,
+      init,
+      deps,
+      routing: {
+        promptTokens: 511,
+        crossoverPromptTokens: 512,
+        residentBytes: 0,
+      },
+    });
+    expect(result.params).toEqual({
+      ...hexagon,
+      devices: ['CPU'],
+      n_gpu_layers: 0,
+    });
+    expect(deps.discoverDevices).not.toHaveBeenCalled();
+    expect(deps.checkGpu).not.toHaveBeenCalled();
+  });
+
+  it('tries a calibrated long prompt on OpenCL and quarantines only its failed init', async () => {
+    const file = 'gemma-3-4b-it-Q4_0';
+    const init = jest
+      .fn()
+      .mockRejectedValueOnce(new Error(LOAD_ERROR))
+      .mockResolvedValue('cpu');
+    const params = {devices: ['CPU'], n_gpu_layers: 0, n_ctx: 4096};
+    const result = await initWithFallback({
+      params,
+      model: MODEL,
+      init,
+      deps,
+      routing: {
+        promptTokens: 1200,
+        crossoverPromptTokens: 512,
+        residentBytes: 0,
+        memory: {
+          metadata: parseGGUFMetadata(ggufMetadata(file)),
+          weightsBytes: ggufFileSize(file),
+          availableBytes: 8e9,
+          budgetBytes: 12e9,
+          nCtx: params.n_ctx,
+          kvType: 'f16',
+          repack: false,
+          useMmap: true,
+        },
+      },
+    });
+    expect(init.mock.calls).toEqual([
+      [{...params, devices: ['GPUOpenCL'], n_gpu_layers: 99}],
+      [params],
+    ]);
+    expect(result.backend).toBe('cpu');
+    expect(await deps.quarantine.backendsFor('build-1', MODEL.key)).toEqual(
+      new Set(['opencl']),
+    );
   });
 
   it('loads the selection once, untouched, with no probe when nothing fails', async () => {
