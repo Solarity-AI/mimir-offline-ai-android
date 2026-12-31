@@ -1,3 +1,5 @@
+import {Alert} from 'react-native';
+
 import {UIStore, uiStore} from '../UIStore';
 import {l10n, supportedLanguages} from '../../locales';
 
@@ -67,6 +69,42 @@ describe('UIStore', () => {
     );
     expect((Object as any).polluted).toBeUndefined();
     consoleSpy.mockRestore();
+  });
+
+  describe('showError', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    it('shows the message once using the language selected for each error', () => {
+      uiStore.showError('Please retry.');
+      uiStore.setLanguage('ja');
+      uiStore.showError('もう一度お試しください。');
+      jest.runOnlyPendingTimers();
+
+      const alerts = jest.mocked(Alert.alert).mock.calls;
+      expect(alerts.map(([title, body]) => [title, body])).toEqual([
+        [l10n.en.common.error, 'Please retry.'],
+        [l10n.ja.common.error, 'もう一度お試しください。'],
+      ]);
+    });
+
+    it('shows a default error title even if the stored language is unavailable', () => {
+      uiStore.setLanguage('unknown' as typeof uiStore.language);
+      uiStore.showError('');
+      jest.runOnlyPendingTimers();
+
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(Alert.alert).mock.calls[0][0]).toBe(
+        l10n.en.common.error,
+      );
+    });
   });
 
   describe('language', () => {

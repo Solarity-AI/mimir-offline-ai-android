@@ -9,6 +9,7 @@ import {
   type AvailableLanguage,
 } from '../locales';
 import {ErrorState} from '../utils/errors';
+import {safeAlert} from '../utils/safeAlert';
 import {
   INITIAL_ONBOARDING_STATE,
   type OnboardingState,
@@ -92,8 +93,7 @@ export class UIStore {
   }
 
   showError(message: string) {
-    // TODO: Implement error display logic (e.g., toast, alert, etc.)
-    console.error(message);
+    safeAlert(this.l10n.common.error, message);
   }
 
   setChatWarning(warning: ErrorState | null) {
