@@ -194,6 +194,11 @@ export class ASRStore {
     return this.deviceSupported;
   }
 
+  /** True from the start of a dictation until its text is written or it failed. */
+  get isDictating(): boolean {
+    return this.captureState !== 'idle' && this.captureState !== 'error';
+  }
+
   /** Download state of the currently selected tier. */
   get selectedTierState(): AsrDownloadState {
     return this.downloadStates[this.selectedTier];
@@ -273,10 +278,7 @@ export class ASRStore {
     // the next capture. Only react to 'background' — 'inactive' fires for
     // transient interruptions that must not tear down a large context. A
     // capture in progress finishes first and frees the context itself.
-    if (
-      nextAppState === 'background' &&
-      (this.captureState === 'idle' || this.captureState === 'error')
-    ) {
+    if (nextAppState === 'background' && !this.isDictating) {
       whisperAsrEngine.release().catch(err => {
         console.warn('[ASRStore] background release failed:', err);
       });
