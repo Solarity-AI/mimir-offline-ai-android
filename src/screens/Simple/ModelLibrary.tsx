@@ -53,6 +53,7 @@ import {
 } from './library';
 import {Folder, LARGE_DISPLAY_WIDTH, Page, Progress, styles} from './Layout';
 import {ModelSearch} from './ModelSearch';
+import {phonePick} from './phonePick';
 import {matchesKinds, orderedSections, readKinds} from './modelSections';
 import {catalogEntryOf, catalogMatch} from '../../utils/catalogMatch';
 import {
@@ -686,7 +687,7 @@ export const ModelLibrary = observer(
         entry => catalogRow(entry, memory),
       ),
     ];
-    const filtered =
+    const matches =
       remoteRows ??
       rows.filter(
         row =>
@@ -699,10 +700,13 @@ export const ModelLibrary = observer(
             verified(row.entry)?.baseModel,
           ].some(value => value?.toLowerCase().includes(term)),
       );
+    const pick = !repo && !term ? phonePick(matches, memory, free) : undefined;
+    const picked = (params as {bestFit?: unknown} | undefined)?.bestFit === '1';
+    const filtered = picked && pick ? [pick] : matches;
     const groups = orderedSections(filtered);
     // A search or a kind filter opens only the cards that hold a match and
     // never changes what was opened by hand.
-    const narrowed = !!term || chosen.length > 0;
+    const narrowed = !!term || chosen.length > 0 || (picked && !!pick);
     const isOpen = (id: string, items: Row[]) =>
       narrowed ? items.length > 0 : openCards.has(id);
     const toggle = (id: string) => {
@@ -735,6 +739,32 @@ export const ModelLibrary = observer(
               nav.setParams({kinds: kinds.join(',') || undefined})
             }
           />
+        )}
+        {pick && (
+          <Pressable
+            testID="phone-pick"
+            accessibilityRole="checkbox"
+            accessibilityState={{checked: picked}}
+            accessibilityLabel={labels.bestForPhone}
+            accessibilityValue={{text: labels[pick.tier]}}
+            onPress={() => nav.setParams({bestFit: picked ? undefined : '1'})}
+            style={({pressed}) => [
+              styles.button,
+              styles.row,
+              sheet.pick,
+              {borderColor: picked ? c.accent : c.border},
+              pressed && styles.pressed,
+            ]}>
+            <Icon
+              name={picked ? 'checkbox-marked' : 'checkbox-blank-outline'}
+              size={22}
+              color={c.accent}
+              accessible={false}
+            />
+            <Text style={[styles.action, styles.grow, {color: c.text}]}>
+              {labels.bestForPhone} · {labels[pick.tier]}
+            </Text>
+          </Pressable>
         )}
         {children}
         {repo && !rows.length && (
@@ -805,6 +835,7 @@ export const ModelLibrary = observer(
 );
 
 const sheet = StyleSheet.create({
+  pick: {borderWidth: 1},
   categories: {gap: 18},
   categoriesLarge: {flexDirection: 'row', alignItems: 'flex-start', gap: 16},
   categoryLarge: {flex: 1},
