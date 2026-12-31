@@ -10,6 +10,10 @@
 // Every test runs when a file changed that all of them depend on (SHARED), when
 // a file was deleted, and when the base commit cannot be read.
 //
+// Almost every screen loads the app texts (EN_TEXTS). When a change only adds
+// texts, no test can depend on them yet, so rule 1 is left out for that file:
+// the tests of the locales and the tests that name it run instead.
+//
 // Usage: node scripts/ci/pick-tests.js --base <ref> [--run | --text-only]
 //   --base       the commit before the change; HEAD is the commit after it
 //   (no option)  print the picked test files, 1 per line
@@ -40,6 +44,13 @@ const SHARED = [
   /^__mocks__\//,
   /^scripts\/ci\/pick-tests\.js$/,
 ];
+
+const EN_TEXTS = 'src/locales/en.json';
+const LOCALE_TESTS = 'src/locales/__tests__/';
+
+// This script and its test. The test needs no other rule: all it reads is in
+// SHARED.
+const PICKER = /^scripts\/(?:ci|__tests__)\/pick-tests\./;
 
 const TEXT = /\.(?:md|txt)$|^LICENSE$/;
 
@@ -111,19 +122,16 @@ function reasonForAll(changed) {
 
 // The code and scripts that read files from the disk: [{file, text}].
 function diskReaders(root) {
-  return (
-    git(root, 'ls-files', '-z')
-      .split('\0')
-      .filter(f => /\.(?:[jt]sx?|sh)$/.test(f) && !f.startsWith('e2e/'))
-      // Its test needs no other rule: all it reads is in SHARED.
-      .filter(f => !/^scripts\/(?:ci|__tests__)\/pick-tests\./.test(f))
-      .filter(f => fs.existsSync(path.join(root, f)))
-      .map(file => ({
-        file,
-        text: fs.readFileSync(path.join(root, file), 'utf8'),
-      }))
-      .filter(({file, text}) => file.endsWith('.sh') || READS_DISK.test(text))
-  );
+  return git(root, 'ls-files', '-z')
+    .split('\0')
+    .filter(f => /\.(?:[jt]sx?|sh)$/.test(f) && !f.startsWith('e2e/'))
+    .filter(f => !PICKER.test(f))
+    .filter(f => fs.existsSync(path.join(root, f)))
+    .map(file => ({
+      file,
+      text: fs.readFileSync(path.join(root, file), 'utf8'),
+    }))
+    .filter(({file, text}) => file.endsWith('.sh') || READS_DISK.test(text));
 }
 
 // The readers that can read 1 of the files: those that name it, those that list
@@ -149,6 +157,58 @@ function readersOf(files, readers) {
   return [...found];
 }
 
+// How many texts `now` has that `before` does not, or null when a text of
+// `before` was changed or removed.
+function countAdded(before, now) {
+  const isGroup = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (before === undefined) {
+    return isGroup(now)
+      ? Object.values(now).reduce((n, v) => n + countAdded(undefined, v), 0)
+      : 1;
+  }
+  if (!isGroup(before) || !isGroup(now)) {
+    return JSON.stringify(before) === JSON.stringify(now) ? 0 : null;
+  }
+  let added = 0;
+  for (const key of new Set([...Object.keys(before), ...Object.keys(now)])) {
+    // A removed key has no value in `now`, which differs from every old one.
+    const n = countAdded(before[key], now[key]);
+    if (n === null) {
+      return null;
+    }
+    added += n;
+  }
+  return added;
+}
+
+// How many app texts the change adds. 0 when it does not touch them, does
+// anything else to them, or when 1 of the 2 versions cannot be read.
+function addedTexts(root, base, files) {
+  if (!files.includes(EN_TEXTS)) {
+    return 0;
+  }
+  try {
+    const [before, now] = [base, 'HEAD'].map(ref =>
+      JSON.parse(git(root, 'show', `${ref}:${EN_TEXTS}`)),
+    );
+    return countAdded(before, now) ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+// The tests that can notice a new app text: those of the locales and those that
+// name the file.
+function textTests(root, every) {
+  const name = path.posix.basename(EN_TEXTS);
+  return every.filter(
+    f =>
+      f.startsWith(LOCALE_TESTS) ||
+      (!PICKER.test(f) &&
+        fs.readFileSync(path.join(root, f), 'utf8').includes(name)),
+  );
+}
+
 // The test files Jest finds, relative to the root.
 function listTests(root, args = []) {
   const r = spawnSync(
@@ -166,8 +226,9 @@ function listTests(root, args = []) {
     .sort();
 }
 
-// {tests, total, all}: the picked test files, how many there are in total, and
-// why all of them are picked (null when they are not).
+// {tests, total, all, added}: the picked test files, how many there are in
+// total, why all of them are picked (null when they are not), and how many app
+// texts were added when that is all that happened to them (else 0).
 function pick(root, base) {
   const changed = changedFiles(root, base);
   const every = listTests(root);
@@ -176,19 +237,22 @@ function pick(root, base) {
   }
   const all = reasonForAll(changed);
   if (all) {
-    return {tests: every, total: every.length, all};
+    return {tests: every, total: every.length, all, added: 0};
   }
   const files = changed.map(c => c.file);
+  const added = addedTexts(root, base, files);
   const tests = listTests(root, [
     '--findRelatedTests',
-    ...files,
+    ...(added
+      ? [...files.filter(f => f !== EN_TEXTS), ...textTests(root, every)]
+      : files),
     ...readersOf(files, diskReaders(root)),
   ]);
   const missed = files.filter(f => every.includes(f) && !tests.includes(f));
   if (missed.length) {
     throw new Error(`Jest left out the changed test ${missed.join(', ')}`);
   }
-  return {tests, total: every.length, all: null};
+  return {tests, total: every.length, all: null, added};
 }
 
 function runJest({tests, all}) {
@@ -232,7 +296,11 @@ function main(argv) {
       return 0;
     }
     const picked = pick(ROOT, base);
-    const summary = `Unit tests: ${picked.tests.length} of ${picked.total} test files${picked.all ? `, because ${picked.all}` : ''}`;
+    const why = picked.all ? `, because ${picked.all}` : '';
+    const texts = picked.added
+      ? `, en.json: ${picked.added} ${picked.added === 1 ? 'text' : 'texts'} added, none changed`
+      : '';
+    const summary = `Unit tests: ${picked.tests.length} of ${picked.total} test files${why}${texts}`;
     // Not in the list itself, which goes to stdout.
     console.error(summary);
     if (process.env.GITHUB_STEP_SUMMARY) {
@@ -253,4 +321,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = {pick, readersOf, reasonForAll};
+module.exports = {countAdded, pick, readersOf, reasonForAll};

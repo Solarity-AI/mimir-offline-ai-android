@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 
 const {JEST_ENVIRONMENT} = require('../ci/fix-proof');
-const {pick, readersOf, reasonForAll} = require('../ci/pick-tests');
+const {countAdded, pick, readersOf, reasonForAll} = require('../ci/pick-tests');
 
 const ROOT = path.join(__dirname, '..', '..');
 const workflow = name =>
@@ -152,6 +152,61 @@ describe('pick-tests on a sample repository', () => {
     expect(command('--base', first, '--run').code).toBe(0);
   });
 
+  describe('for the app texts', () => {
+    // greet.js loads the texts and greet.test.js reaches them only through it.
+    const TEXTS = {a: {hello: 'Hello', list: ['x', 'y']}};
+    const json = texts => `${JSON.stringify(texts, null, 2)}\n`;
+    const EN = 'src/locales/en.json';
+    const LOCALE = 'src/locales/__tests__/locales.test.js';
+    const NAMES = 'tests/names.test.js';
+    const GREET = 'tests/greet.test.js';
+    let plain;
+
+    beforeAll(() => {
+      plain = first;
+      change({
+        [EN]: json(TEXTS),
+        'src/greet.js': "module.exports = require('./locales/en').a.hello;\n",
+        [GREET]:
+          "const greet = require('../src/greet');\nit('greets', () => expect(greet).toBe('Hello'));\n",
+        [LOCALE]: "it('has texts', () => expect(1).toBe(1));\n",
+        [NAMES]:
+          "const en = require('../src/locales/en.json');\nit('has a text', () => expect(en.a.hello).toBe('Hello'));\n",
+      });
+      first = git('rev-parse', 'HEAD');
+    });
+    afterAll(() => {
+      first = plain;
+    });
+
+    it('runs the tests of the locales, of the name and of the other changes when texts were only added', () => {
+      const more = {a: {...TEXTS.a, bye: 'Bye'}, b: {c: 'C'}};
+      expect(picked({[EN]: json(more)})).toEqual([LOCALE, NAMES]);
+      expect(command('--base', first).log).toContain(
+        'Unit tests: 2 of 7 test files, en.json: 2 texts added, none changed\n',
+      );
+      expect(
+        picked({
+          [EN]: json(more),
+          'src/total.js': `// new\n${FILES['src/total.js']}`,
+        }),
+      ).toEqual([LOCALE, NAMES, 'tests/total.test.js']);
+    });
+
+    it.each([
+      ['changed', json({a: {...TEXTS.a, hello: 'Hi', bye: 'Bye'}})],
+      ['removed', json({a: {hello: 'Hello', bye: 'Bye'}})],
+      ['only laid out anew', JSON.stringify(TEXTS)],
+      ['broken', '{'],
+    ])('runs every test that loads them when they were %s', (_, text) => {
+      expect(picked({[EN]: text})).toEqual(
+        // The locale test of this sample loads nothing.
+        [GREET, NAMES],
+      );
+      expect(command('--base', first).log).not.toContain('en.json');
+    });
+  });
+
   it('runs every test for a shared file, a deleted file or a missing base', () => {
     expect(picked({'jest/helper.js': 'module.exports = 2;\n'})).toEqual(ALL);
     expect(picked({'docs/other.md': null})).toEqual(ALL);
@@ -205,6 +260,19 @@ describe('The rules of the picker', () => {
     const own = [...JEST_ENVIRONMENT].filter(f => !/node_modules/.test(f));
     expect(own.length).toBeGreaterThan(30);
     expect(own.filter(file => !modified(file))).toEqual([]);
+  });
+
+  it('counts new app texts, and none when an old one is not the same', () => {
+    const old = {a: {x: '1', list: ['p', 'q']}, b: '2'};
+    expect(countAdded(old, old)).toBe(0);
+    expect(countAdded(old, {...old, c: {d: '3', e: {f: '4'}}})).toBe(2);
+    expect(countAdded(old, {...old, b: '3', c: '3'})).toBeNull();
+    expect(countAdded(old, {a: old.a, c: '3'})).toBeNull();
+    expect(countAdded(old, {...old, a: '1'})).toBeNull();
+    expect(countAdded(old, {...old, b: {x: '2'}})).toBeNull();
+    expect(
+      countAdded(old, {...old, a: {x: '1', list: ['p', 'q', 'r']}}),
+    ).toBeNull();
   });
 
   it('runs every test when it finds no change', () => {
