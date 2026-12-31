@@ -814,14 +814,18 @@ export class DownloadManager {
           // Android cancel emits no failure event, so nothing consumes the
           // cancelled-id marker — clear it here to avoid leaking entries.
           this.cancelledModelIds.delete(modelId);
-          if (!this.downloadJobs.has(modelId)) {
-            return; // It was complete before the cancel arrived: the file stays.
+          // Completion can remove this job or a retry can replace it while
+          // the native cancellation is still resolving.
+          if (this.downloadJobs.get(modelId) !== job) {
+            return;
           }
         }
 
-        // Clean up the partial download file
+        // Only iOS writes a partial download directly to the destination.
+        // Android cancels its own .part file and can finish before JS hears
+        // about it. Removing the destination here would delete a finished file.
         const destinationPath = job.destination;
-        if (destinationPath) {
+        if (Platform.OS === 'ios' && destinationPath) {
           console.log(
             `${TAG}: Cleaning up partial download file:`,
             destinationPath,

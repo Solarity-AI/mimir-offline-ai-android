@@ -503,7 +503,59 @@ describe('DownloadManager', () => {
     expect(NativeModules.DownloadModule.cancelDownload).toHaveBeenCalledWith(
       'download123',
     );
-    expect(downloadManager.isDownloading('model1')).toBe(false);
+    expect(downloadManager.isDownloading('model-1')).toBe(false);
+  });
+
+  it('leaves the Android destination intact if completion is still queued', async () => {
+    const destination = '/path/to/model.bin';
+    NativeModules.DownloadModule.startDownload.mockResolvedValueOnce({
+      downloadId: 'finished',
+    });
+    await downloadManager.startDownload(basicModel, destination);
+    // Android has already promoted the .part file, but the event has not
+    // reached JS. Native cancellation resolves even for a finished download.
+    (RNFS.exists as jest.Mock).mockResolvedValue(true);
+    NativeModules.DownloadModule.cancelDownload.mockResolvedValueOnce(true);
+
+    await downloadManager.cancelDownload('model-1');
+
+    expect(NativeModules.DownloadModule.cancelDownload).toHaveBeenCalledWith(
+      'finished',
+    );
+    expect(RNFS.unlink).not.toHaveBeenCalled();
+    expect(downloadManager.isDownloading('model-1')).toBe(false);
+  });
+
+  it('keeps a replacement job when the older cancel resolves late', async () => {
+    const destination = '/path/to/model.bin';
+    NativeModules.DownloadModule.startDownload
+      .mockResolvedValueOnce({downloadId: 'first'})
+      .mockResolvedValueOnce({downloadId: 'second'});
+    await downloadManager.startDownload(basicModel, destination);
+    let acknowledgeCancel!: () => void;
+    NativeModules.DownloadModule.cancelDownload.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          acknowledgeCancel = resolve;
+        }),
+    );
+
+    const cancel = downloadManager.cancelDownload('model-1');
+    const [, complete] = mockEventEmitter.addListener.mock.calls.find(
+      ([name]: [string]) => name === 'onDownloadComplete',
+    );
+    complete({downloadId: 'first', filePath: destination});
+    await downloadManager.startDownload(basicModel, destination);
+    acknowledgeCancel();
+    await cancel;
+
+    expect(downloadManager.isDownloading('model-1')).toBe(true);
+    expect(downloadManager.activeJobs.map(job => job.downloadId)).toEqual([
+      'second',
+    ]);
+    expect(RNFS.unlink).not.toHaveBeenCalled();
+    complete({downloadId: 'second', filePath: destination});
+    expect(downloadManager.isDownloading('model-1')).toBe(false);
   });
 
   it('keeps a file that was complete before the cancel arrived', async () => {
