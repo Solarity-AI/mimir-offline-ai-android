@@ -1069,6 +1069,95 @@ describe('ServerStore', () => {
       expect(serverStore.listReads[id].hasModelsKey).toBe(false);
     });
 
+    it('ignores a list started before the server type changed at the same address', async () => {
+      const id = addServer();
+      const request = deferred();
+      const read = serverStore.fetchModelsForServer(id);
+      await Promise.resolve();
+      serverStore.updateServer(id, {serverType: 'LM Studio'});
+      request.resolve(listOf(rows('old')));
+      await read;
+
+      expect(serverStore.serverModels.has(id)).toBe(false);
+      expect(serverStore.listReads[id]).toBeUndefined();
+      expect(
+        serverStore.servers.find(s => s.id === id)?.lastConnected,
+      ).toBeUndefined();
+      expect(serverStore.isLoading).toBe(false);
+    });
+
+    it('ignores a failure after the address changes away and back', async () => {
+      const id = addServer();
+      const request = deferred();
+      const read = serverStore.fetchModelsForServer(id);
+      await Promise.resolve();
+      serverStore.updateServer(id, {url: 'http://localhost:9090'});
+      serverStore.updateServer(id, {url: 'http://localhost:8080'});
+      request.reject(new Error('Old server failure'));
+      await read;
+      expect(serverStore.error).toBeNull();
+      expect(serverStore.isLoading).toBe(false);
+    });
+
+    it('keeps an in-flight list when only the display name changes', async () => {
+      const id = addServer();
+      const request = deferred();
+      const read = serverStore.fetchModelsForServer(id);
+      serverStore.updateServer(id, {name: 'New label'});
+      request.resolve(listOf(rows('valid')));
+      await read;
+      expect(serverStore.serverModels.get(id)).toEqual(rows('valid'));
+      expect(serverStore.listReads[id].stale).toBe(false);
+    });
+
+    it('keeps the last good list stale after a newer read fails', async () => {
+      const id = addServer();
+      mockedFetchList.mockResolvedValueOnce(listOf(rows('known')));
+      await serverStore.fetchModelsForServer(id);
+      const older = deferred();
+      const read = serverStore.fetchModelsForServer(id);
+      mockedFetchList.mockRejectedValueOnce(new Error('Latest failure'));
+      await serverStore.fetchModelsForServer(id);
+      older.resolve(listOf(rows('obsolete')));
+      await read;
+
+      expect(serverStore.serverModels.get(id)).toEqual(rows('known'));
+      expect(serverStore.listReads[id].stale).toBe(true);
+      expect(serverStore.error).toBe('Latest failure');
+      expect(serverStore.isLoading).toBe(false);
+    });
+
+    it('keeps the newer error if an older request then fails', async () => {
+      const id = addServer();
+      const older = deferred();
+      const read = serverStore.fetchModelsForServer(id);
+      mockedFetchList.mockRejectedValueOnce(new Error('Newest'));
+      await serverStore.fetchModelsForServer(id);
+      older.reject(new Error('Older'));
+      await read;
+      expect(serverStore.error).toBe('Newest');
+      expect(serverStore.isLoading).toBe(false);
+    });
+
+    it('keeps superseded rows out while the next read is pending', async () => {
+      const id = addServer();
+      const older = deferred();
+      const newer = deferred();
+      const first = serverStore.fetchModelsForServer(id);
+      const second = serverStore.fetchModelsForServer(id);
+      older.resolve(listOf(rows('obsolete')));
+      await first;
+      const hadOldRows = serverStore.serverModels.has(id);
+      const stillLoading = serverStore.isLoading;
+      newer.resolve(listOf(rows('current')));
+      await second;
+
+      expect(hadOldRows).toBe(false);
+      expect(stillLoading).toBe(true);
+      expect(serverStore.serverModels.get(id)).toEqual(rows('current'));
+      expect(serverStore.isLoading).toBe(false);
+    });
+
     it('keeps the newer read when an older one answers after it', async () => {
       const id = addServer();
       const older = deferred();

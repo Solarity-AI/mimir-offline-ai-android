@@ -81,6 +81,9 @@ class ServerStore {
   appActive = true;
 
   private readCounter = 0;
+  // Only the latest request per server can publish a result. A failed read
+  // must supersede earlier requests too, even when no list was installed.
+  private pendingListReads = new Map<string, number>();
   private inFlightFetches = 0;
   private lastFetchTime = 0;
   private appStateSubscription: any = null;
@@ -188,6 +191,7 @@ class ServerStore {
 
   /** The list and the record of the read that produced it go together. */
   private dropList(id: string): void {
+    this.pendingListReads.delete(id);
     this.serverModels.delete(id);
     delete this.listReads[id];
   }
@@ -316,6 +320,7 @@ class ServerStore {
     }
 
     const seq = ++this.readCounter;
+    this.pendingListReads.set(serverId, seq);
     this.inFlightFetches += 1;
     this.isLoading = true;
     this.error = null;
@@ -330,10 +335,8 @@ class ServerStore {
       );
 
       runInAction(() => {
-        this.inFlightFetches = Math.max(0, this.inFlightFetches - 1);
-        this.isLoading = this.inFlightFetches > 0;
-        const current = this.servers.find(s => s.id === serverId);
-        if (current?.url !== url || this.isOvertaken(serverId, seq)) {
+        const current = this.finishListRead(serverId, seq, url);
+        if (!current) {
           return;
         }
         this.serverModels.set(serverId, models);
@@ -348,10 +351,7 @@ class ServerStore {
     } catch (error: any) {
       const message: string = error.message || 'Failed to fetch models';
       runInAction(() => {
-        this.inFlightFetches = Math.max(0, this.inFlightFetches - 1);
-        this.isLoading = this.inFlightFetches > 0;
-        const current = this.servers.find(s => s.id === serverId);
-        if (current?.url !== url || this.isOvertaken(serverId, seq)) {
+        if (!this.finishListRead(serverId, seq, url)) {
           return;
         }
         this.error = message;
@@ -364,8 +364,14 @@ class ServerStore {
     }
   }
 
-  private isOvertaken(serverId: string, seq: number): boolean {
-    return (this.listReads[serverId]?.seq ?? 0) > seq;
+  private finishListRead(serverId: string, seq: number, url: string) {
+    this.inFlightFetches = Math.max(0, this.inFlightFetches - 1);
+    this.isLoading = this.inFlightFetches > 0;
+    if (this.pendingListReads.get(serverId) !== seq) {
+      return;
+    }
+    this.pendingListReads.delete(serverId);
+    return this.servers.find(s => s.id === serverId && s.url === url);
   }
 
   /**
