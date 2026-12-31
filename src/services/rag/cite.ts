@@ -114,10 +114,56 @@ export async function buildDocumentPrompt({
   return null;
 }
 
-// Code comes first, so `list[1]` in code is no citation. [1](…) is a link, and
-// [2026-12-23] is a date.
-const CODE_OR_MARKER =
-  /```[\s\S]*?(?:```|$)|`[^`\n]*`| ?\[(\d+(?:\s*[–-]\s*\d+)?(?:\s*,\s*\d+(?:\s*[–-]\s*\d+)?)*)\](?!\()/g;
+// A code span ends at a run of exactly as many backticks as opened it.
+// Remember the last run of each length so an unmatched opener stays literal
+// without having to search the rest of the answer for every run.
+const TICK_OR_MARKER =
+  /`+| ?\[(\d+(?:\s*[–-]\s*\d+)?(?:\s*,\s*\d+(?:\s*[–-]\s*\d+)?)*)\](?!\()/g;
+
+function* inlineMarkers(text: string, offset: number) {
+  const last = new Map<number, number>();
+  for (const run of text.matchAll(/`+/g)) {
+    last.set(run[0].length, run.index!);
+  }
+  let ticks = 0;
+  for (const match of text.matchAll(TICK_OR_MARKER)) {
+    const [token, numbers] = match;
+    if (token[0] === '`') {
+      if (token.length === ticks) {
+        ticks = 0;
+      } else if (!ticks && last.get(token.length)! > match.index!) {
+        ticks = token.length;
+      }
+    } else if (!ticks) {
+      const start = offset + match.index!;
+      yield {numbers, start, end: start + token.length};
+    }
+  }
+}
+
+// Fences close only on their own line, with the same character and at least
+// the opening length. While the answer streams, unfinished blocks stay code.
+function* markersIn(answer: string) {
+  let start = 0;
+  let fence = '';
+  for (const line of answer.matchAll(
+    /^ {0,3}(`{3,}|~{3,})(.*)$|\n[ \t]*\r?\n/gm,
+  )) {
+    const [whole, marks, info] = line;
+    if (fence) {
+      if (marks?.startsWith(fence) && !info.trim()) {
+        fence = '';
+        start = line.index! + whole.length;
+      }
+    } else if (!marks || marks[0] === '~' || !info.includes('`')) {
+      // Paragraph breaks also end the search for a closing inline delimiter.
+      yield* inlineMarkers(answer.slice(start, line.index), start);
+      fence = marks ?? '';
+      start = line.index! + whole.length;
+    }
+  }
+  if (!fence) yield* inlineMarkers(answer.slice(start), start);
+}
 
 /**
  * The sources an answer cites with `[1]`, `[1, 2]` or `[1-3]`, each 1 time, in
@@ -128,8 +174,8 @@ export function citationsIn<T extends {index: number}>(
   sources: readonly T[],
 ): T[] {
   const cited = new Set<T>();
-  for (const [, numbers] of answer.matchAll(CODE_OR_MARKER)) {
-    for (const part of numbers?.split(',') ?? []) {
+  for (const {numbers} of markersIn(answer)) {
+    for (const part of numbers.split(',')) {
       const [from, to = from] = part.split(/[–-]/).map(Number);
       sources
         .filter(({index}) => index >= from && index <= to)
@@ -140,5 +186,12 @@ export function citationsIn<T extends {index: number}>(
 }
 
 /** An answer without its markers: in the next prompt the numbers mean other excerpts. */
-export const withoutCitations = (answer: string): string =>
-  answer.replace(CODE_OR_MARKER, (match, numbers) => (numbers ? '' : match));
+export function withoutCitations(answer: string): string {
+  let kept = '';
+  let from = 0;
+  for (const {start, end} of markersIn(answer)) {
+    kept += answer.slice(from, start);
+    from = end;
+  }
+  return kept + answer.slice(from);
+}
