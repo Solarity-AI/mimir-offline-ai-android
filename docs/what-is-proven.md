@@ -47,6 +47,6 @@ Each claim of the [README](https://github.com/Solarity-AI/mimir-offline-ai-andro
 | An update keeps your chats and models | A recorded update from 1 release to the next | not proven |
 | Models stay in the folder after an uninstall | A recorded uninstall | not proven |
 | The model sizes suggested for each amount of memory fit | They are estimates; no measured list exists | not proven |
-| It works on every arm64 phone with Android 7 or newer | No list of tested phones is published | not proven |
+| It works on every arm64 phone with Android 7 or newer | A run on more phones: the [tested phones](tested-phones.md) are few, and their records do not name the Android version | not proven |
 | Document chat works on a phone | A recorded question about a document on a phone ([issue 38](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/38)); the tests use a stand-in for the models | not proven |
 | Local API server | Planned; the released app does not have it | not proven |
