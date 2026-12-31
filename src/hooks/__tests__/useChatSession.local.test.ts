@@ -105,6 +105,34 @@ it('keeps the answer allowance available after thinking and closes the stream at
   expect(context.stopCompletion).toHaveBeenCalledTimes(1);
 });
 
+it('keeps the text and accepts the next message after a reply gets stuck', async () => {
+  jest.useFakeTimers();
+  try {
+    (chatSessionStore.updateMessage as jest.Mock).mockClear();
+    (context.completion as jest.Mock).mockImplementation((_params, onData) => {
+      onData({token: 'Par', content: 'Par'});
+      return new Promise(() => {});
+    });
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, textMessage.author, {id: 'assistant-1'}),
+    );
+    let sent = false;
+    await act(async () => {
+      result.current.handleSendPress(textMessage).then(() => {
+        sent = true;
+      });
+      await jest.advanceTimersByTimeAsync(70_000);
+    });
+
+    expect(context.stopCompletion).toHaveBeenCalled();
+    expect(lastUpdate()).toMatchObject({content: 'Par'});
+    expect(sent).toBe(true);
+    expect(modelStore.isGenerationBusy).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('commits a late authoritative answer even when the stream stopped at reasoning', async () => {
   (context.completion as jest.Mock).mockImplementation(
     async (_params, onData) => {
