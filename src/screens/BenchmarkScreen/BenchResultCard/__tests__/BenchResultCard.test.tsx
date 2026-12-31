@@ -1,7 +1,15 @@
 import React from 'react';
-import {fireEvent, render} from '../../../../../jest/test-utils';
+import {Alert} from 'react-native';
+import Share from 'react-native-share';
+import {fireEvent, render, waitFor} from '../../../../../jest/test-utils';
 import {BenchResultCard} from '../BenchResultCard';
 import {BenchmarkResult, CacheType} from '../../../../utils/types';
+import {l10n} from '../../../../locales';
+
+jest.mock('react-native-share', () => ({
+  __esModule: true,
+  default: {open: jest.fn()},
+}));
 
 describe('BenchResultCard', () => {
   const mockResult: BenchmarkResult = {
@@ -116,6 +124,95 @@ describe('BenchResultCard', () => {
 
     expect(queryByTestId('submit-benchmark-button')).toBeNull();
     expect(queryByText(/Leaderboard/)).toBeNull();
+  });
+
+  describe('sharing', () => {
+    const open = jest.mocked(Share.open);
+
+    const share = async (result: BenchmarkResult) => {
+      const view = render(
+        <BenchResultCard result={result} onDelete={mockOnDelete} />,
+      );
+      fireEvent.press(view.getByTestId('share-result-button'));
+      await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+      return open.mock.calls[0][0].message;
+    };
+
+    beforeEach(() => {
+      open.mockReset();
+      open.mockResolvedValue({success: true, message: ''});
+    });
+
+    it('shares the result, the settings and the phone as plain text', async () => {
+      const text = await share({
+        ...mockResult,
+        timestamp: '2026-01-02T03:04:05.000Z',
+      });
+
+      expect(text).toBe(
+        [
+          'Mimir • Benchmark',
+          'Test Model',
+          'test-model.gguf',
+          '500 MB • 7B params',
+          '',
+          'Prompt Processing: 20.50 t/s',
+          'Token Generation: 30.50 t/s',
+          'Total Time: 5s',
+          'Peak Memory: 50.0% (4 GB / 8 GB)',
+          '',
+          'Benchmark Config: PP: 1 • TG: 1 • PL: 512 • Rep: 3',
+          'Model Settings:',
+          'Context: 2048 • Batch: 512 • UBatch: 128',
+          'CPU Threads: 4 • GPU Layers: 20',
+          'Flash Attention Enabled • Cache Types: f16/f16',
+          '',
+          'Apple iPhone 12 • iOS 14.5',
+          '2026-01-02T03:04:05.000Z',
+        ].join('\n'),
+      );
+      expect(mockOnDelete).not.toHaveBeenCalled();
+    });
+
+    it('leaves out what was not measured', async () => {
+      const text = await share({
+        ...mockResult,
+        initSettings: undefined,
+        peakMemoryUsage: undefined,
+        wallTimeMs: undefined,
+      });
+
+      expect(text).toContain('Token Generation: 30.50 t/s');
+      expect(text).not.toMatch(/Model Settings|Peak Memory|Total Time/);
+      expect(text).not.toContain('undefined');
+    });
+
+    it('names the file without the folders of the phone', async () => {
+      const text = await share({
+        ...mockResult,
+        filename: '/storage/emulated/0/Private/test-model.gguf',
+      });
+
+      expect(text).toContain('test-model.gguf');
+      expect(text).not.toContain('Private');
+    });
+
+    it('says so when the share menu does not open', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+      open.mockRejectedValue(new Error('no share target'));
+
+      await share(mockResult);
+
+      await waitFor(() =>
+        expect(alert).toHaveBeenCalledWith(
+          l10n.en.benchmark.buttons.share,
+          l10n.en.benchmark.messages.shareFailed,
+        ),
+      );
+      alert.mockRestore();
+      log.mockRestore();
+    });
   });
 
   it('renders without initSettings or peakMemoryUsage', () => {
