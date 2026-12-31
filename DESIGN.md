@@ -20,7 +20,7 @@ action and keep the input above the keyboard.
 | Screen | Visible by default | Next action |
 | --- | --- | --- |
 | Chat without a model | The small, medium and large starter models that fit, each with size, memory and fit | Choose 1, Download and start, then progress |
-| Empty chat | 1 welcome line, 3 examples | Tap an example to send |
+| Empty chat | 1 welcome line, 3 examples, then Summarize, Translate and Rewrite | Tap an example to send, or start a message with 1 of the 3 and add the text |
 | Conversation | Model name, messages, Instructions for this chat, New chat, Report this answer; the speed of each answer in small, muted text; the cited pages below an answer about documents | Type or dictate and send, ask the documents, or open a cited page |
 | Instructions for this chat | 1 sentence, 1 text field; the header icon has a check mark while a chat uses them | Save or cancel |
 | Interrupted answer | The text so far and a line that says it was cut | Try again |

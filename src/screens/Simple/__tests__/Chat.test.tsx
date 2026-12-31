@@ -5,6 +5,7 @@ import {createDrawerNavigator} from '@react-navigation/drawer';
 
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {modelsList} from '../../../../jest/fixtures/models';
+import {l10n} from '../../../locales';
 import {DocumentQuestionError} from '../../../services/rag/cite';
 import {
   asrStore,
@@ -20,6 +21,7 @@ import type {MessageType} from '../../../utils/types';
 import {SimpleChat} from '../Chat';
 import {Conversation} from '../Conversation';
 import {isUncensoredModel} from '../library';
+import {applyPreset} from '../promptPresets';
 
 const mockSend = jest.fn().mockResolvedValue(undefined);
 const mockStartMic = jest.fn();
@@ -125,6 +127,54 @@ it('sends any of the 3 examples directly to the offline model', async () => {
       {localChatOnly: true},
     );
   }
+});
+
+it.each([
+  ['Summarize', 'Summarize this text in a few sentences:'],
+  ['Translate', 'Translate this text into English:'],
+  ['Rewrite', 'Rewrite this text so that it is clear and correct:'],
+])(
+  'starts a message with %s, keeps the typed text and sends nothing yet',
+  async (label, prompt) => {
+    const drafts = observable.map<string, string>();
+    const readDraft = jest.mocked(chatSessionStore.getDraft);
+    const saveDraft = jest.mocked(chatSessionStore.saveDraft);
+    readDraft.mockImplementation(id => drafts.get(id) ?? '');
+    saveDraft.mockImplementation((id, text) => {
+      drafts.set(id, text);
+    });
+    try {
+      const view = renderChat();
+      const input = () => view.getByTestId('chat-input');
+      mockSend.mockClear();
+
+      fireEvent.press(view.getByText(label));
+      expect(input().props.value).toBe(`${prompt}\n\n`);
+
+      fireEvent.changeText(input(), 'Rain is expected.');
+      fireEvent.press(view.getByText(label));
+      fireEvent.press(view.getByText(label));
+      expect(input().props.value).toBe(`${prompt}\n\nRain is expected.`);
+      expect(mockSend).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.press(view.getByTestId('send-button')));
+      expect(mockSend).toHaveBeenCalledWith(
+        {text: `${prompt}\n\nRain is expected.`, type: 'text'},
+        {localChatOnly: true},
+      );
+    } finally {
+      readDraft.mockReset().mockReturnValue('');
+      saveDraft.mockReset();
+    }
+  },
+);
+
+it('replaces one preset with another above the same text', () => {
+  const copy = l10n.en.promptPresets;
+  const first = applyPreset(copy, copy.summarizePrompt, 'Rain is expected.');
+  expect(applyPreset(copy, copy.translatePrompt, first)).toBe(
+    'Translate this text into English:\n\nRain is expected.',
+  );
 });
 
 it('recognizes imported uncensored models without matching ordinary names', () => {
