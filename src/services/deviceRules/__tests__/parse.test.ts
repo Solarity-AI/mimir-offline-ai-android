@@ -1,3 +1,4 @@
+import {runtimeDefaultsForSoc} from '../classify';
 import {parseDeviceRules} from '../parse';
 
 const textCandidate = {
@@ -736,4 +737,85 @@ describe('parseDeviceRules min_app_version gates', () => {
       },
     );
   });
+});
+
+describe('per-SoC runtime defaults', () => {
+  // Synthetic parser fixture, unrelated to any measured device.
+  const entry = {
+    backend: 'opencl',
+    threads: 4,
+    n_gpu_layers: 12,
+    flash_attn: true,
+    kv_type: 'q8_0',
+  };
+  const parse = (defaults: unknown) =>
+    parseDeviceRules({...validRaw, soc_defaults: defaults}, '1.17.3');
+
+  it('returns all settings only for an exact Android SoC match', () => {
+    const rules = parse({SM8750: entry});
+    expect(runtimeDefaultsForSoc(rules, 'SM8750')).toEqual({
+      backend: 'opencl',
+      threads: 4,
+      nGpuLayers: 12,
+      flashAttn: true,
+      kvType: 'q8_0',
+    });
+    for (const other of [undefined, '', 'SM8750-AB', 'SM8650', 'constructor']) {
+      expect(runtimeDefaultsForSoc(rules, other)).toBeUndefined();
+    }
+    expect(
+      runtimeDefaultsForSoc({...rules, platform: 'ios'}, 'SM8750'),
+    ).toBeUndefined();
+  });
+
+  it('keeps zero layers and disabled flash attention', () => {
+    const rules = parse({
+      A: {
+        ...entry,
+        backend: 'cpu',
+        n_gpu_layers: 0,
+        flash_attn: false,
+        kv_type: 'f16',
+      },
+      B: {...entry, backend: 'hexagon', kv_type: 'q4_0'},
+    });
+    expect(runtimeDefaultsForSoc(rules, 'A')).toMatchObject({
+      backend: 'cpu',
+      nGpuLayers: 0,
+      flashAttn: false,
+      kvType: 'f16',
+    });
+    expect(runtimeDefaultsForSoc(rules, 'B')?.kvType).toBe('q4_0');
+  });
+
+  it.each([
+    {backend: 'gpu'},
+    {threads: 0},
+    {threads: 1.5},
+    {threads: Infinity},
+    {n_gpu_layers: -1},
+    {n_gpu_layers: NaN},
+    {n_gpu_layers: 0.5},
+    {n_gpu_layers: '12'},
+    {flash_attn: 1},
+    {kv_type: 'unknown'},
+  ])('drops an invalid entry %p without losing its neighbors', invalid => {
+    const rules = parse({
+      bad: {...entry, ...invalid},
+      good: entry,
+      missing: {},
+      none: null,
+    });
+    expect(Object.keys(rules.socDefaults!)).toEqual(['good']);
+    expect(rules.tiers.mid.models).toHaveLength(1);
+  });
+
+  it.each([undefined, null, [], 'invalid', {}, {' ': entry}])(
+    'ignores an absent or unusable section %p',
+    section => {
+      const rules = parse(section);
+      expect(rules.socDefaults).toBeUndefined();
+      expect(runtimeDefaultsForSoc(rules, 'SM8750')).toBeUndefined();
+    },
+  );
 });

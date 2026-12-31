@@ -1,3 +1,5 @@
+import type {BackendId} from '../capability/types';
+
 // Parsed wire shape of `rules.<platform>.json` plus the device signals the
 // classifier consumes. Each tier entry is a thin, flat candidate; the app
 // synthesizes the minimal `{hfModel, modelFile}` pair `hfAsModel` reads at
@@ -84,11 +86,20 @@ export interface RuleCandidate {
   draft?: RuleDraft; // optional speculative-decoding draft model (cross-repo)
 }
 
+export interface SocRuntimeDefaults {
+  backend: BackendId;
+  threads: number;
+  nGpuLayers: number;
+  flashAttn: boolean;
+  kvType: 'f16' | 'q8_0' | 'q4_0';
+}
+
 export interface DeviceRules {
   schemaVersion: string;
   platform: string;
   rulesVersion: string;
   classifier: Classifier;
+  socDefaults?: Record<string, SocRuntimeDefaults>;
   tiers: Record<Tier, {models: RuleCandidate[]}>;
 }
 
