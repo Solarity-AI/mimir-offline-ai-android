@@ -39,6 +39,7 @@ import {openMicSettings} from '../../utils/asrMicPermission';
 import {AnswerWith} from './AnswerWith';
 import {ChatInstructions} from './ChatInstructions';
 import {MimirMark, IconAction, ReadFailure} from './Controls';
+import {ContextBar} from './ContextBar';
 import {Conversation} from './Conversation';
 import {StartModel} from './Models';
 import {documentErrorText} from './documentList';
@@ -680,6 +681,7 @@ export const SimpleChat = observer(() => {
           />
         </View>
       </View>
+      {canSend && !unreadable && <ContextBar messages={messages} />}
       <View
         style={[
           styles.column,
