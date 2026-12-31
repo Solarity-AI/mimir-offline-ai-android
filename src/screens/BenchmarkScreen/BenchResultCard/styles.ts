@@ -88,6 +88,9 @@ export const createStyles = (theme: Theme) =>
       fontSize: 10,
       color: theme.colors.onSurfaceVariant,
     },
+    shareButton: {
+      marginTop: -8,
+    },
     deleteButton: {
       marginTop: -8,
       marginRight: -8,
