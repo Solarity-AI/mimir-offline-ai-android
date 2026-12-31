@@ -198,3 +198,86 @@ describe('Message.toMessageObject', () => {
     });
   });
 });
+
+describe('document sources in a saved answer', () => {
+  const first = {
+    index: 1,
+    docId: 'guide',
+    title: 'Guide',
+    page: 1,
+    pageCount: 4,
+    charStart: 0,
+    charEnd: 14,
+  };
+  const next = {...first, index: 2, page: 3};
+  const steps = [{content: 'Check the guide [1, 2].'}];
+  const read = (sources: unknown) =>
+    makeMessage({
+      type: 'assistant_turn',
+      metadata: JSON.stringify({steps, sources, skippedDocuments: 1}),
+    }).toMessageObject();
+
+  it.each([
+    null,
+    [],
+    {},
+    {...first, docId: ' '},
+    {...first, title: {}},
+    {...first, index: 1.5},
+    {...first, index: '1'},
+    {...first, index: 0},
+    {...first, page: 0},
+    {...first, page: 5},
+    {...first, page: '1'},
+    {...first, pageCount: 1.5},
+    {...first, charStart: -1},
+    {...first, charEnd: 0},
+    {...first, charEnd: undefined},
+  ])(
+    'keeps the second page link and its number after a damaged source %j',
+    source => {
+      const answer = read([source, next]);
+      expect(answer).toMatchObject({
+        steps,
+        metadata: {damaged: true, skippedDocuments: 1},
+      });
+      expect(answer.metadata?.sources).toEqual([next]);
+    },
+  );
+
+  it('keeps the first usable entry for each marker', () => {
+    const sources = [{...first, docId: null}, first, next, {...first, page: 4}];
+    expect(read(sources).metadata).toEqual({
+      damaged: true,
+      skippedDocuments: 1,
+      sources: [first, next],
+    });
+  });
+
+  it('keeps earlier page links without a page count and preserves their order', () => {
+    const sources = [{...next, pageCount: undefined}, first];
+    expect(read(sources).metadata).toEqual({skippedDocuments: 1, sources});
+  });
+
+  it('keeps a page link without a highlighted range', () => {
+    const source = {index: 1, docId: 'guide', title: 'Guide', page: 2};
+    expect(read([source]).metadata).toEqual({
+      skippedDocuments: 1,
+      sources: [source],
+    });
+  });
+
+  it('keeps a readable answer with no usable links', () => {
+    const answer = read([{}]);
+    expect(answer).toMatchObject({steps, metadata: {damaged: true}});
+    expect(answer.metadata?.sources ?? []).toEqual([]);
+  });
+
+  it('still marks a damaged source list and retains the text', () => {
+    expect(read('Guide')).toMatchObject({
+      steps,
+      metadata: {damaged: true, skippedDocuments: 1},
+    });
+    expect(read('Guide').metadata?.sources).toBeUndefined();
+  });
+});
