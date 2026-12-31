@@ -1934,6 +1934,14 @@
     "placeholder": "Answer briefly and in plain words",
     "saveFailed": "The instructions could not be saved. Try again."
   },
+  "promptPresets": {
+    "summarize": "Summarize",
+    "summarizePrompt": "Summarize this text in a few sentences:",
+    "translate": "Translate",
+    "translatePrompt": "Translate this text into English:",
+    "rewrite": "Rewrite",
+    "rewritePrompt": "Rewrite this text so that it is clear and correct:"
+  },
   "documentReader": {
     "title": "Document",
     "back": "Back to chat",

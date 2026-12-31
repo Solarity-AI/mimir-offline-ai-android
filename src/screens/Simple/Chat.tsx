@@ -42,6 +42,7 @@ import {Conversation} from './Conversation';
 import {StartModel} from './Models';
 import {documentErrorText} from './documentList';
 import {isUncensoredModel, labelFor} from './library';
+import {applyPreset, promptPresets} from './promptPresets';
 import {useSimpleColors} from './theme';
 
 const generalExamples = [
@@ -71,13 +72,17 @@ const candidExamples = [
 function Welcome({
   examples,
   onSend,
+  onPreset,
   busy,
 }: {
   examples: typeof generalExamples;
   onSend: (text: string) => void;
+  /** Starts a message with this instruction, for the user to finish. */
+  onPreset: (prompt: string) => void;
   busy: boolean;
 }) {
   const c = useSimpleColors();
+  const {promptPresets: copy} = useContext(L10nContext);
   return (
     <ScrollView
       scrollsChildToFocus={false}
@@ -116,6 +121,23 @@ function Welcome({
                 {text}
               </Text>
               <Icon name="arrow-top-right" size={16} color={c.muted} />
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.presets}>
+          {promptPresets(copy).map(({id, label, prompt}) => (
+            <Pressable
+              key={id}
+              testID={`prompt-preset-${id}`}
+              onPress={() => onPreset(prompt)}
+              accessibilityRole="button"
+              disabled={busy}
+              style={({pressed}) => [
+                styles.preset,
+                {borderColor: c.border},
+                pressed && {backgroundColor: c.raised},
+              ]}>
+              <Text style={[styles.presetText, {color: c.text}]}>{label}</Text>
             </Pressable>
           ))}
         </View>
@@ -164,9 +186,11 @@ const Composer = observer(
     send,
     stop,
     draftKey,
+    inputRef,
     askDocuments,
   }: {
     busy: boolean;
+    inputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
     askDocuments: () => void;
     send: (text: string) => void;
     stop: () => void;
@@ -235,6 +259,7 @@ const Composer = observer(
           {backgroundColor: c.surface, borderColor: c.raised},
         ]}>
         <TextInput
+          ref={inputRef}
           accessibilityLabel="Message input"
           testID="chat-input"
           multiline
@@ -292,6 +317,7 @@ export const SimpleChat = observer(() => {
     documentChat: copy,
     documents: documentCopy,
     savedChats: savedCopy,
+    promptPresets: presetCopy,
   } = useContext(L10nContext);
   const current = useRef<{
     createdAt: number;
@@ -308,6 +334,7 @@ export const SimpleChat = observer(() => {
     Math.floor(Math.random() * candidExamples.length),
   );
   const sendingRef = useRef(false);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const active = modelStore.activeModel;
   const ready = Boolean(
     active &&
@@ -419,6 +446,15 @@ export const SimpleChat = observer(() => {
       sendingRef.current = false;
       setSending(false);
     }
+  };
+
+  const startPreset = (prompt: string) => {
+    const draft = chatSessionStore.getDraft(draftKey);
+    chatSessionStore.saveDraft(
+      draftKey,
+      applyPreset(presetCopy, prompt, draft),
+    );
+    inputRef.current?.focus();
   };
 
   const readAgain = () => {
@@ -537,6 +573,7 @@ export const SimpleChat = observer(() => {
                 : generalExamples
             }
             onSend={send}
+            onPreset={startPreset}
             busy={busy}
           />
         ) : null}
@@ -549,6 +586,7 @@ export const SimpleChat = observer(() => {
               send={send}
               stop={handleStopPress}
               draftKey={draftKey}
+              inputRef={inputRef}
               askDocuments={askDocuments}
             />
           </>
@@ -629,6 +667,21 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   exampleText: {flex: 1, fontSize: 16, lineHeight: 23},
+  presets: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 16,
+  },
+  preset: {
+    minHeight: 48,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 24,
+    paddingHorizontal: 16,
+  },
+  presetText: {fontSize: 15, lineHeight: 21},
   asked: {
     flexDirection: 'row',
     alignItems: 'center',
