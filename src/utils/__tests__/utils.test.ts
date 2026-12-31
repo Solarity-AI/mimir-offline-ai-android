@@ -245,6 +245,17 @@ describe('safeParseJSON', () => {
 
   // Additional tests for extractModelPrecision function
   describe('extractModelPrecision', () => {
+    it.each<[string, string | null]>([
+      ['vision_Q4_K_M.gguf', 'q4'],
+      ['mmproj_BF16_model.gguf', 'bf16'],
+      ['FP/F16/model_IQ3_XS.gguf', 'q3'],
+      ['Q8_0\\vision-F16.gguf', 'f16'],
+      ['Q8_0/vision.gguf', null],
+      ['nameq4.gguf', null],
+    ])('reads the precision token from %s', (filename, precision) => {
+      expect(extractModelPrecision(filename)).toBe(precision);
+    });
+
     it('extracts standard quantization levels correctly', () => {
       expect(extractModelPrecision('model-q1_M.gguf')).toBe('q1');
       expect(extractModelPrecision('model-q2_M.gguf')).toBe('q2');

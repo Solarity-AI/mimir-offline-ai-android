@@ -838,7 +838,10 @@ export const getModelSkills = (model: {
  * @returns The quantization level string (e.g., 'q4_0', 'q5_k_m', etc.) or null if not found
  */
 export function extractModelPrecision(filename: string): string | null {
-  const lower = filename.toLowerCase();
+  // A directory can name another precision. Treat underscores in the
+  // filename like hyphens so they also delimit a precision token.
+  const basename = filename.split(/[\\/]/).pop() ?? '';
+  const lower = basename.toLowerCase().replace(/_/g, '-');
 
   // Match and return full-precision types
   const fpMatch = lower.match(/\b(f16|bf16|f32)\b/);
