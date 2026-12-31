@@ -1,4 +1,5 @@
-import {renderHook, waitFor} from '@testing-library/react-native';
+import DeviceInfo from 'react-native-device-info';
+import {act, renderHook, waitFor} from '@testing-library/react-native';
 
 import {largeDiskModel, basicModel} from '../../../jest/fixtures/models';
 
@@ -27,6 +28,56 @@ describe('useStorageCheck', () => {
         message: expect.stringContaining('Storage low!'),
       }),
     );
+  });
+
+  it('tracks completion and removal when the model store updates the same object', async () => {
+    const model = {...largeDiskModel};
+    const {result, rerender} = renderHook(
+      (props: {model: typeof model}) => useStorageCheck(props.model),
+      {initialProps: {model}},
+    );
+    await waitFor(() => expect(result.current.isOk).toBe(false));
+    model.isDownloaded = true;
+    rerender({model});
+    expect(result.current).toEqual({isOk: true, message: ''});
+    model.isDownloaded = false;
+    rerender({model});
+    await waitFor(() => expect(result.current.isOk).toBe(false));
+  });
+
+  it('checks again when a downloaded file is removed in place', async () => {
+    const model = {...largeDiskModel, isDownloaded: true};
+    const {result, rerender} = renderHook(
+      (props: {model: typeof model}) => useStorageCheck(props.model),
+      {initialProps: {model}},
+    );
+    model.isDownloaded = false;
+    rerender({model});
+    await waitFor(() => expect(result.current.isOk).toBe(false));
+  });
+
+  it('ignores a slow free-space check after a newer low-space reading', async () => {
+    const interval = jest.spyOn(global, 'setInterval');
+    try {
+      let finish!: (value: number) => void;
+      const earlier = new Promise<number>(resolve => (finish = resolve));
+      jest.mocked(DeviceInfo.getFreeDiskStorage).mockReturnValueOnce(earlier);
+      const {result} = renderHook(() => useStorageCheck(largeDiskModel));
+      const check = interval.mock.calls.find(
+        ([, delay]) => delay === 10000,
+      )![0];
+      await act(async () => {
+        await check();
+      });
+      expect(result.current.isOk).toBe(false);
+      await act(async () => {
+        finish(largeDiskModel.size * 3);
+        await earlier;
+      });
+      expect(result.current.isOk).toBe(false);
+    } finally {
+      interval.mockRestore();
+    }
   });
 
   it('does not update state when unmounted (cleanup test)', async () => {
