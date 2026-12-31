@@ -1,6 +1,7 @@
 import {
   createStateLayer,
   getContrastColor,
+  mixColors,
   hexToRGBA,
   isLightColor,
   stateLayerOpacity,
@@ -114,6 +115,18 @@ describe('colorUtils', () => {
     it('defaults to white for empty or non-string backgroundColor', () => {
       expect(getContrastColor('')).toBe('#FFFFFF');
       expect(getContrastColor(undefined as unknown as string)).toBe('#FFFFFF');
+    });
+  });
+
+  describe('mixColors', () => {
+    it('returns the color halfway between two colors', () => {
+      expect(mixColors('#000000', '#FFFFFF')).toBe('rgb(128, 128, 128)');
+      expect(mixColors('#102030', 'rgb(48, 64, 80)')).toBe('rgb(32, 48, 64)');
+    });
+
+    it('keeps the first color when either one is unknown', () => {
+      expect(mixColors('#102030', 'blue')).toBe('#102030');
+      expect(mixColors('blue', '#102030')).toBe('blue');
     });
   });
 

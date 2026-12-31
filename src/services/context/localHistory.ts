@@ -6,7 +6,7 @@ import type {
   HistoryEntry,
   SummaryRequest,
 } from './compactHistory';
-import {DEFAULT_CONTEXT_POLICY} from './policy';
+import {DEFAULT_CONTEXT_POLICY, LOCAL_HISTORY_SHARE} from './policy';
 import {
   cleanSummary,
   SUMMARY_REQUEST_OVERHEAD_TOKENS,
@@ -87,7 +87,7 @@ export async function localHistory({
   fixedTokens,
 }: Window & {fixedTokens: number}): Promise<CompactHistoryResult> {
   const {end, previous, first} = checkpoint(rows);
-  const budget = Math.floor(nCtx * 0.67);
+  const budget = Math.floor(nCtx * LOCAL_HISTORY_SHARE);
   let promptTokens = fixedTokens;
   let summary = '';
   async function addSummary() {

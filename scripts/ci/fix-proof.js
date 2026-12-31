@@ -20,6 +20,10 @@
 //                skips the proof
 //   --enforce    exit 1 when the proof is missing; without it only report
 //
+// Before the proof it refuses commits whose author or committer email is not a
+// noreply address (check-author-emails.js). It is here because this check has
+// the history of the pull request; no exemption skips it.
+//
 // The old side runs in a temporary git worktree that shares the head's
 // node_modules, so a change of dependencies is judged with the new ones.
 // Writes a Markdown verdict to $GITHUB_STEP_SUMMARY when set. Exit 0: proved,
@@ -35,6 +39,7 @@ const os = require('os');
 const path = require('path');
 
 const jestConfig = require('../../jest.config.js');
+const {HELP, badCommits} = require('./check-author-emails');
 
 // ---- This repository's tests ----
 
@@ -320,6 +325,27 @@ function main(
     }
     return v.ok || !opts.enforce ? 0 : 1;
   };
+
+  let refused;
+  try {
+    refused = badCommits(opts.base, opts.head, root);
+  } catch (e) {
+    log(`fix-proof: ${e.message}`);
+    return 2;
+  }
+  if (refused.length) {
+    const list = refused
+      .map(c => `${c.sha.slice(0, 8)} (${c.roles.join(' and ')})`)
+      .join(', ');
+    const code = report({
+      ok: false,
+      kind: 'personal-email',
+      text: `Commits without a noreply email: ${list}. This repository is public. ${HELP}, then write these commits again.`,
+    });
+    if (code !== 0) {
+      return code;
+    }
+  }
 
   const exempt =
     opts.bodyFile && fs.existsSync(opts.bodyFile)

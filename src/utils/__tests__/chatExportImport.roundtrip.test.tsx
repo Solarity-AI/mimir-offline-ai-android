@@ -10,7 +10,11 @@ import {TalentSurface} from '../../components/TalentSurface/TalentSurface';
 import {registerDefaultTalentUIs} from '../../services/talents/registerTalentUIs';
 import Message from '../../database/models/Message';
 import {chatSessionRepository} from '../../repositories/ChatSessionRepository';
-import {exportAllChatSessions, exportChatSession} from '../exportUtils';
+import {
+  exportAllChatSessions,
+  exportChatSession,
+  exportMimirBackup,
+} from '../exportUtils';
 import {importBackupBundleData, importChatSessions} from '../importUtils';
 import {buildBackupBundle} from '../backupBundle';
 import {convertToChatMessages, derivedText} from '../chat';
@@ -247,6 +251,30 @@ describe('chat export -> import round trip', () => {
     expect(count).toBe(2);
     const imported = await Promise.all(created.map(s => openSession(s.id)));
     expect(imported.map(contentView)).toEqual(originals.map(contentView));
+  });
+
+  it('keeps the instructions of a chat in an export and in a backup', async () => {
+    const id = seedSession('tone', [['user', 'Hello']]);
+    mockTables.chat_sessions[0].systemPrompt = 'Answer briefly';
+
+    await exportChatSession(id);
+    const single = await importJson(lastWrittenJson());
+    expect(single.created[0].systemPrompt).toBe('Answer briefly');
+
+    await exportAllChatSessions();
+    const all = await importJson(lastWrittenJson());
+    expect(all.created.map(s => s.systemPrompt)).toEqual([
+      'Answer briefly',
+      'Answer briefly',
+    ]);
+
+    await exportMimirBackup();
+    mockTables.chat_sessions.splice(0);
+    const backup = await importJson(lastWrittenJson());
+    expect(backup.created.length).toBeGreaterThan(0);
+    for (const session of backup.created) {
+      expect(session.systemPrompt).toBe('Answer briefly');
+    }
   });
 
   it('keeps every exported message field and metadata key', async () => {

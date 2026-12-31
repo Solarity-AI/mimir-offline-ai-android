@@ -88,6 +88,7 @@ export interface ErrorState {
     | 'network'
     | 'storage'
     | 'server'
+    | 'rateLimit'
     | 'multimodal'
     | 'systemStop'
     | 'unknown';
@@ -174,6 +175,9 @@ export function createErrorState(
         errorService === 'huggingface'
           ? l10nObject.errors.hfAuthorizationError
           : l10nObject.errors.authorizationError;
+    } else if (statusCode === 429 && errorService === 'huggingface') {
+      code = 'rateLimit';
+      message = l10nObject.errors.hfRateLimitError;
     } else if (statusCode && statusCode >= 500) {
       code = 'server';
       message =
@@ -233,6 +237,9 @@ export function createErrorState(
             errorService === 'huggingface'
               ? l10nObject.errors.hfAuthorizationError
               : l10nObject.errors.authorizationError;
+        } else if (statusCode === 429 && errorService === 'huggingface') {
+          code = 'rateLimit';
+          message = l10nObject.errors.hfRateLimitError;
         } else if (statusCode >= 500) {
           code = 'server';
           message =

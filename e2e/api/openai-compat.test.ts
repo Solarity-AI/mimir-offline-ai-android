@@ -21,8 +21,11 @@ import {
   LocalApiHarness,
   startLocalApiHarness,
   STUB_CHUNKS,
+  STUB_EMBEDDING_MODEL_ID,
+  STUB_EMBEDDING_TOKENS,
   STUB_MODEL_ID,
   STUB_USAGE,
+  STUB_VECTOR,
 } from './localApiHarness';
 
 const phoneURL = process.env.MIMIR_API_BASE_URL;
@@ -115,6 +118,32 @@ test('completes a chat without streaming', async () => {
     assert.equal(usage.prompt_tokens, STUB_USAGE.prompt);
     assert.equal(usage.completion_tokens, STUB_USAGE.completion);
   }
+});
+
+// The client asks for base64 by itself and decodes it. A phone can be without
+// the search model.
+test('embeds texts in order', {skip: onPhone}, async () => {
+  const result = await client.embeddings.create({
+    model: STUB_EMBEDDING_MODEL_ID,
+    input: ['query: a', 'passage: b'],
+  });
+
+  assert.equal(result.model, STUB_EMBEDDING_MODEL_ID);
+  assert.deepEqual(
+    result.data.map(({index, embedding}) => ({index, embedding})),
+    [0, 1].map(index => ({index, embedding: STUB_VECTOR})),
+  );
+  assert.equal(result.usage.total_tokens, 2 * STUB_EMBEDDING_TOKENS);
+});
+
+test('embeds a text as plain numbers', {skip: onPhone}, async () => {
+  const {data} = await client.embeddings.create({
+    model: STUB_EMBEDDING_MODEL_ID,
+    input: 'query: a',
+    encoding_format: 'float',
+  });
+
+  assert.deepEqual(data[0].embedding, STUB_VECTOR);
 });
 
 test('streams a chat and ends with a finish reason and usage', async () => {

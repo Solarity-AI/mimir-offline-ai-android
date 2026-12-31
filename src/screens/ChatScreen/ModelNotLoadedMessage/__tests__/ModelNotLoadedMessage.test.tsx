@@ -76,28 +76,28 @@ describe('ModelNotLoadedMessage', () => {
     expect(modelStore.selectModel).toHaveBeenCalledWith(basicModel);
   });
 
-  it('handles model loading error correctly', async () => {
+  it('offers the model again after a failed load', async () => {
     modelStore.lastUsedModelId = basicModel.id;
+    (modelStore.selectModel as jest.Mock)
+      .mockRejectedValueOnce(new Error('Failed to load model'))
+      .mockResolvedValueOnce(undefined);
 
-    const mockError = new Error('Failed to load model');
-    (modelStore.selectModel as jest.Mock).mockRejectedValue(mockError);
-
-    // TODO: is there a better way to test this that relying on console.log?
-    const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+    const failed = customRender(<ModelNotLoadedMessage />);
+    fireEvent.press(failed.getByText(l10n.en.chat.load));
+    // Jest fails the test here if the message leaves the rejection unhandled.
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
+    expect(mockNavigate).not.toHaveBeenCalled();
+    failed.unmount();
 
     const {getByText} = customRender(<ModelNotLoadedMessage />);
+    expect(getByText(l10n.en.chat.readyToChat)).toBeTruthy();
+    fireEvent.press(getByText(l10n.en.chat.load));
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
 
-    act(() => {
-      fireEvent.press(getByText(l10n.en.chat.load));
-    });
-
-    // Wait for the promise to resolve/reject
-    await new Promise(resolve => setTimeout(resolve, 0));
-
-    expect(modelStore.selectModel).toHaveBeenCalledWith(basicModel);
-    expect(consoleSpy).toHaveBeenCalledWith(`Error: ${mockError}`);
-
-    consoleSpy.mockRestore();
+    expect((modelStore.selectModel as jest.Mock).mock.calls).toEqual([
+      [basicModel],
+      [basicModel],
+    ]);
   });
 
   it('updates last used model state on mount', async () => {

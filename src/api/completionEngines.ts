@@ -2,6 +2,7 @@ import {LlamaContext} from 'llama.rn';
 
 import {streamChatCompletion} from './openai';
 import type {RemoteEndpoint} from './servers';
+import {endWhenStalled} from './stalledStream';
 import type {InferenceEngine} from '../services/engine/types';
 import {pickSamplers} from '../utils/samplerParams';
 import {
@@ -37,23 +38,27 @@ export class LocalCompletionEngine implements CompletionEngine {
     params: ApiCompletionParams,
     callback?: (data: CompletionStreamData) => void,
   ): Promise<CompletionResult> {
-    const result = await this.context.completion(
-      params,
-      callback
-        ? data => {
-            if (data.token) {
-              this.noteOutput();
-            }
-            callback({
-              token: data.token,
-              content: data.content,
-              reasoning_content: data.reasoning_content,
-              tool_calls: data.tool_calls,
-              accumulated_text: data.accumulated_text,
-            });
-          }
-        : undefined,
-    );
+    const result = callback
+      ? await endWhenStalled(
+          onToken =>
+            this.context.completion(params, data => {
+              if (!onToken()) {
+                return;
+              }
+              if (data.token) {
+                this.noteOutput();
+              }
+              callback({
+                token: data.token,
+                content: data.content,
+                reasoning_content: data.reasoning_content,
+                tool_calls: data.tool_calls,
+                accumulated_text: data.accumulated_text,
+              });
+            }),
+          () => this.context.stopCompletion(),
+        )
+      : await this.context.completion(params, undefined);
     this.noteOutput();
     return {
       text: result.text,
@@ -142,6 +147,9 @@ export class OpenAICompletionEngine implements CompletionEngine {
     } catch (error) {
       if (streamed || !isModelNotLoaded(error)) {
         throw error;
+      }
+      if (controller.signal.aborted) {
+        throw new RemoteModelRequestWithdrawnError();
       }
       const ready = await ensureReady(controller.signal, {reread: true});
       if (controller.signal.aborted) {

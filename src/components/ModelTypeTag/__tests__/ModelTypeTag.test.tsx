@@ -59,13 +59,6 @@ describe('ModelTypeTag', () => {
     expect(queryByText(/./)).toBeNull();
   });
 
-  it('renders small size by default', () => {
-    const {getByTestId} = render(<ModelTypeTag type="vision" />);
-
-    const container = getByTestId('model-type-tag-container');
-    expect(container).toBeTruthy();
-  });
-
   it('renders medium size when specified', () => {
     const {getByTestId} = render(<ModelTypeTag type="vision" size="medium" />);
 

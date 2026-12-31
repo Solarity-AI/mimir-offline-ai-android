@@ -40,6 +40,7 @@ export interface ImportedChatSession {
   messages: ImportedMessage[];
   completionSettings: CompletionParams;
   activePalId?: string;
+  systemPrompt?: string;
 }
 
 /**
@@ -176,6 +177,10 @@ const validateSingleSession = (session: any): ImportedChatSession => {
 
     return msg;
   });
+
+  if (typeof session.systemPrompt !== 'string') {
+    delete session.systemPrompt;
+  }
 
   // Ensure completionSettings exists
   if (!session.completionSettings) {
@@ -366,11 +371,14 @@ const importSingleSession = async (
       session.completionSettings,
       session.activePalId,
       undefined,
-      preserveIds
+      preserveIds || session.systemPrompt
         ? {
-            id: session.id,
-            date: session.date,
-            preserveMessageIds: true,
+            ...(preserveIds && {
+              id: session.id,
+              date: session.date,
+              preserveMessageIds: true,
+            }),
+            ...(session.systemPrompt && {systemPrompt: session.systemPrompt}),
           }
         : undefined,
     );

@@ -11,6 +11,7 @@ import {
 import {observer} from 'mobx-react';
 import {
   NavigationRouteContext,
+  useFocusEffect,
   useNavigation,
   type ParamListBase,
 } from '@react-navigation/native';
@@ -47,6 +48,7 @@ import {
   isReady,
   onPhone,
   labelFor,
+  repoLicense,
   hasUncensoredMarker,
   isUncensoredModel,
 } from './library';
@@ -62,7 +64,7 @@ import {
 import {badgesFor, kindsOf, type ModelKind} from '../../utils/modelKinds';
 import {KindBadges} from './KindBadges';
 import {KindFilter} from './KindFilter';
-import {TestedLines} from './TestedLines';
+import {PhoneLines, TestedLines} from './TestedLines';
 import {useSimpleColors} from './theme';
 
 type Entry = LibraryEntry;
@@ -88,6 +90,22 @@ function kindsOfRow({entry, model}: Row): ModelKind[] {
   if (entry) return kindsOf(entry);
   const projector = model && modelStore.getProjectionModelStatus(model).state;
   return projector === 'downloaded' ? ['text', 'image'] : ['text'];
+}
+
+/**
+ * The licence of a catalog file or of the repository a file comes from. Only a
+ * search result can say that none is stated: a file on the phone may have been
+ * saved without its tags.
+ */
+function licenseLine(
+  {entry, model, remote}: Row,
+  labels: {license: string; licenseOther: string; licenseMissing: string},
+) {
+  const license =
+    entry?.license ?? repoLicense(remote?.hfModel ?? model?.hfModel);
+  if (license === 'other') return labels.licenseOther;
+  if (license) return t(labels.license, {license});
+  return remote && labels.licenseMissing;
 }
 
 const ram = {small: 6, medium: 8, large: 12};
@@ -156,13 +174,14 @@ const ModelCard = observer(
     row,
     free,
     firstDownload,
+    chatForCurrentVisit,
   }: {
     row: Row;
     free?: number | null;
     firstDownload: boolean;
+    chatForCurrentVisit: () => () => void;
   }) => {
     const c = useSimpleColors();
-    const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
     const lang = useContext(L10nContext);
     const copy = lang.models.library;
     const {notVerified} = lang.models;
@@ -208,8 +227,9 @@ const ModelCard = observer(
           row.remote ??
           (entry && toRecommendedDownloadPair(entry, free ?? undefined));
         if (!pair) return;
+        const openChat = firstDownload ? chatForCurrentVisit() : undefined;
         await download(pair.hfModel, pair.modelFile);
-        if (firstDownload) nav.navigate(ROUTES.CHAT);
+        openChat?.();
       } finally {
         setStarting(false);
       }
@@ -217,7 +237,12 @@ const ModelCard = observer(
     const askDownload = () =>
       Alert.alert(
         tooLarge ? lang.models.verified.tooLarge : name,
-        [space, notice, tooLarge && lang.models.verified.confirm]
+        [
+          space,
+          licenseLine(row, lang.models.verified),
+          notice,
+          tooLarge && lang.models.verified.confirm,
+        ]
           .filter(Boolean)
           .join('\n\n'),
         [
@@ -353,7 +378,8 @@ const ModelCard = observer(
                 filled
                 disabled={locked || tooLarge || waiting}
                 onPress={async () => {
-                  if (await activate(model)) nav.navigate(ROUTES.CHAT);
+                  const openChat = chatForCurrentVisit();
+                  if (await activate(model)) openChat();
                 }}
               />
             )
@@ -440,6 +466,7 @@ const Details = observer(
         ? candidate.cardUrl.replace('https://huggingface.co/', '')
         : undefined);
     const page = entry?.cardUrl ?? (source && urls.modelWebPage(source));
+    const license = licenseLine(row, labels);
     const meta = [styles.meta, {color: c.muted}];
     return (
       <View style={sheet.details}>
@@ -451,7 +478,9 @@ const Details = observer(
         <Text style={meta}>
           {t(copy.source, {source: source ?? copy.local})}
         </Text>
+        {license && <Text style={meta}>{license}</Text>}
         <TestedLines records={testedOn} />
+        {model && <PhoneLines modelId={model.id} />}
         {proof ? (
           <>
             <Text style={meta}>
@@ -478,9 +507,6 @@ const Details = observer(
             <Text style={meta}>{t(labels.base, {base: proof.baseModel})}</Text>
             <Text style={meta}>
               {t(labels.maker, {maker: proof.uncensoredBy})}
-            </Text>
-            <Text style={meta}>
-              {t(labels.license, {license: proof.license})}
             </Text>
             {proof.checkedOn.map(check => (
               <Text style={meta} key={check.emulatorRamGb}>
@@ -591,6 +617,25 @@ export const ModelLibrary = observer(
       descriptions,
     } = useContext(L10nContext).models;
     const nav = useNavigation<DrawerNavigationProp<ParamListBase>>();
+
+    // A load may finish after the user leaves Models and comes back.
+    // Track the screen visit, since the card itself can move during a load.
+    const visit = React.useRef(0);
+    useFocusEffect(
+      React.useCallback(
+        () => () => {
+          visit.current += 1;
+        },
+        [],
+      ),
+    );
+    const chatForCurrentVisit = React.useCallback(() => {
+      const started = visit.current;
+      return () => {
+        if (visit.current === started) nav.navigate(ROUTES.CHAT);
+      };
+    }, [nav]);
+
     // The filter lives in the page's address. useRoute throws without a screen.
     const params = useContext(NavigationRouteContext)?.params;
     const [query, setQuery] = useState('');
@@ -765,6 +810,7 @@ export const ModelLibrary = observer(
                               row={row}
                               free={free}
                               firstDownload={!repo && !installed.length}
+                              chatForCurrentVisit={chatForCurrentVisit}
                             />
                           ))}
                       </View>

@@ -2,7 +2,7 @@ import {MessageType, Size, User} from '../src/utils/types';
 
 export const defaultDerivedMessageProps = {
   nextMessageInGroup: false,
-  offset: 12,
+  groupSpacing: 12,
   showName: false,
   showStatus: true,
 };

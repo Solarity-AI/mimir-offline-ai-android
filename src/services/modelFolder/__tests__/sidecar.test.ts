@@ -86,4 +86,48 @@ describe('modelFolder sidecar', () => {
     expect(json.endsWith('\n')).toBe(true);
     expect(JSON.parse(json)).toEqual(sidecar);
   });
+
+  it('does not duplicate author when repo already includes author/repo', () => {
+    const sidecar = buildSidecar(
+      baseModel({author: 'org', repo: 'org/repo'}),
+      'model.gguf',
+      1024,
+      undefined,
+      fixedNow,
+    );
+
+    expect(sidecar.sourceRepo).toBe('org/repo');
+  });
+
+  it('uses a qualified author/repo from repo even when author is empty', () => {
+    const sidecar = buildSidecar(
+      baseModel({id: 'custom-id', author: '', repo: 'org/repo'}),
+      'model.gguf',
+      1024,
+      undefined,
+      fixedNow,
+    );
+
+    expect(sidecar.sourceRepo).toBe('org/repo');
+  });
+
+  it('omits sourceRepo when inferred id segments are empty', () => {
+    const leadingSlash = buildSidecar(
+      baseModel({id: '/repo/model.gguf', author: '', repo: undefined}),
+      'model.gguf',
+      1024,
+      undefined,
+      fixedNow,
+    );
+    const emptyRepo = buildSidecar(
+      baseModel({id: 'org//model.gguf', author: '', repo: undefined}),
+      'model.gguf',
+      1024,
+      undefined,
+      fixedNow,
+    );
+
+    expect(leadingSlash.sourceRepo).toBeUndefined();
+    expect(emptyRepo.sourceRepo).toBeUndefined();
+  });
 });

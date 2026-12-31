@@ -364,6 +364,9 @@ export class PhononEngine implements NeuralEngine {
     if (!(await this.isInstalled())) {
       throw new Error('Phonon model is not installed');
     }
+    if (isStopped()) {
+      return;
+    }
     await ttsRuntime.acquire(this, async () => {
       if (!isStopped()) {
         await Speech.speak(text, voice.id);

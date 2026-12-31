@@ -183,11 +183,12 @@ export const SettingsScreen: React.FC = observer(() => {
     updateBackend();
   }, [devicesKey]);
 
+  // A context increase from chat supersedes any pending edit here.
   useEffect(() => {
     return () => {
       debouncedUpdateStore.cancel();
     };
-  }, [debouncedUpdateStore]);
+  }, [debouncedUpdateStore, configuredNCtx]);
 
   const saveHfBaseUrl = () => {
     const error = hfStore.setHfBaseUrl(hfBaseUrlInput);
@@ -204,6 +205,7 @@ export const SettingsScreen: React.FC = observer(() => {
   };
 
   const handleOutsidePress = () => {
+    debouncedUpdateStore.cancel();
     Keyboard.dismiss();
     inputRef.current?.blur();
     setContextSize(modelStore.contextInitParams.n_ctx.toString());
@@ -222,6 +224,7 @@ export const SettingsScreen: React.FC = observer(() => {
       setIsValidInput(true);
       debouncedUpdateStore(value);
     } else {
+      debouncedUpdateStore.cancel();
       setIsValidInput(false);
     }
   };

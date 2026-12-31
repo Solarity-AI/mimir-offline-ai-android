@@ -26,7 +26,20 @@ const tables: Record<string, any> = (schema as any).tables;
 function openVersion8(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
   const version8Tables = Object.fromEntries(
-    Object.entries(tables).filter(([name]) => !NEW_TABLES.includes(name)),
+    Object.entries(tables)
+      .filter(([name]) => !NEW_TABLES.includes(name))
+      .map(([name, table]) => [
+        name,
+        {
+          ...table,
+          columns: Object.fromEntries(
+            Object.entries(table.columns).filter(
+              ([column]) =>
+                name !== 'chat_sessions' || column !== 'system_prompt',
+            ),
+          ),
+        },
+      ]),
   );
   db.exec(encodeSchema({tables: version8Tables}));
   db.exec(`
@@ -42,7 +55,11 @@ function openVersion8(): DatabaseSync {
 const migrate = (db: DatabaseSync) =>
   db.exec(
     encodeMigrationSteps(
-      stepsForMigration({migrations, fromVersion: 8, toVersion: 9}),
+      stepsForMigration({
+        migrations,
+        fromVersion: 8,
+        toVersion: schema.version,
+      }),
     ),
   );
 
@@ -53,7 +70,7 @@ const layout = (db: DatabaseSync) =>
     .all()
     .map(row => ({...row}));
 
-describe('migration from database version 8 to 9', () => {
+describe('migration from database version 8 to the current one', () => {
   it('keeps every chat and message as it was', () => {
     const db = openVersion8();
     const read = () => ({
@@ -66,7 +83,10 @@ describe('migration from database version 8 to 9', () => {
 
     migrate(db);
 
-    expect(read()).toEqual(before);
+    expect(read()).toEqual({
+      ...before,
+      sessions: before.sessions.map(row => ({...row, system_prompt: null})),
+    });
     db.close();
   });
 

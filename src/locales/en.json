@@ -281,6 +281,9 @@
       "hideApiKey": "Hide",
       "apiKeyShownOnce": "Shown once. Copy this bearer token now; rotate it anytime if lost.",
       "apiKeyPlaceholder": "Enter an API key",
+      "embeddings": "Text search for other apps",
+      "embeddingsDescription": "Lets apps that use this server compare texts by meaning. This needs a small search model, which runs on this phone.",
+      "embeddingsDelete": "Apps can't use text search until you download it again ({{size}}).",
       "stopToEdit": "Turn the server off to change these settings.",
       "lockedHint": "Plus feature. Opens details.",
       "teaserTitle": "Local API server is a Plus feature",
@@ -310,13 +313,17 @@
       "combinedWarningTitle": "Performance Warning",
       "combinedWarningMessage": "This model may exceed available memory and this device may not have sufficient resources for multimodal models. Loading may cause instability. Continue anyway?",
       "loadRejectedMessage": "This model needs about {{needed}} of memory, but only {{available}} is available right now — close other apps or choose a smaller model.",
+      "criticallyLowMessage": "Memory is critically low right now: only {{available}} is free. Close other apps or choose a smaller model.",
+      "freeMemoryNow": "This model needs about {{needed}} of memory, and {{available}} is free right now.",
       "cancel": "Cancel",
       "continue": "Continue"
     }
   },
   "storage": {
     "checkFailed": "Failed to check storage",
-    "lowStorage": "Storage low! Model {{modelSize}} > {{freeSpace}} free"
+    "lowStorage": "Storage low! Model {{modelSize}} > {{freeSpace}} free",
+    "lowAtLoadTitle": "Storage almost full",
+    "lowAtLoadMessage": "Only {{freeSpace}} of storage is free, so new messages may not be saved. Free up some space first, or continue anyway?"
   },
   "generation": {
     "modelNotInitialized": "Model context not initialized",
@@ -539,6 +546,8 @@
       "base": "Base model · {{base}}",
       "maker": "Modified by {{maker}}",
       "license": "License · {{license}}",
+      "licenseOther": "License · the maker's own terms, see the model page",
+      "licenseMissing": "License · not stated, see the model page",
       "modelPage": "Model page",
       "noMatches": "No matching models in this size.",
       "more": "Show more"
@@ -549,6 +558,10 @@
     },
     "tested": {
       "line": "Tested on {{device}} · {{date}} · {{speed}} tokens/s"
+    },
+    "onThisPhone": {
+      "load": "Last load on this phone: {{seconds}} s",
+      "speed": "Average speed on this phone: {{speed}} tokens/s"
     },
     "kinds": {
       "text": "Text",
@@ -1101,6 +1114,13 @@
       "assistantType": "Assistant",
       "roleplayType": "Roleplay",
       "videoType": "Video",
+      "imagesType": "Images",
+      "audioType": "Audio",
+      "realtimeType": "Real time",
+      "webType": "Web",
+      "codeType": "Code",
+      "memoryType": "Memory",
+      "toolsType": "Tools",
       "confirmationTitle": "Confirmation",
       "modelSwitchMessage": "This pal has a different default model ({{modelName}}). Would you like to switch to the pal's default model?",
       "keepButton": "Keep",
@@ -1700,7 +1720,8 @@
       "keepScreenOpen": "Please keep this screen open.",
       "initializingModel": "Initializing model...",
       "modelMaxValue": "(max: {{maxValue}})",
-      "testFailed": "Couldn't run the test. Wait for any reply to finish, then try again."
+      "testFailed": "Couldn't run the test. Wait for any reply to finish, then try again.",
+      "shareFailed": "Couldn't open the share menu. Try again."
     },
     "dialogs": {
       "advancedSettings": {
@@ -1815,6 +1836,7 @@
     "authenticationError": "Authentication error: Token is missing or invalid",
     "hfAuthorizationError": "Hugging Face authorization error: No permission to access this resource",
     "authorizationError": "Authorization error: No permission to access this resource",
+    "hfRateLimitError": "Too many requests to Hugging Face. Wait a few minutes, then try again.",
     "hfServerError": "Hugging Face server error: API server issue",
     "serverError": "Server error: API server issue",
     "hfNetworkTimeout": "Network timeout: Request to Hugging Face took too long to complete",
@@ -1898,6 +1920,9 @@
   },
   "savedChats": {
     "listFailed": "Your saved chats could not be read.",
+    "searching": "Searching messages…",
+    "searchFailed": "Some messages could not be searched.",
+    "count": "{{shown}} of {{total}}",
     "chatFailed": "This chat could not be read. Its messages are not shown.",
     "messageDamaged": "This message is damaged and could not be read in full."
   },
@@ -1917,6 +1942,47 @@
     "noText": "No text was found for this question. Open Documents to check that they are ready.",
     "noRoom": "This chat model has too little room for text from a document. Pick a larger model.",
     "failed": "Could not search your documents. Try again."
+  },
+  "chatInstructions": {
+    "open": "Instructions for this chat",
+    "openSet": "Instructions for this chat, in use",
+    "title": "Instructions for this chat",
+    "hint": "Tell the model how to answer in this chat. This replaces any instructions set for the model.",
+    "placeholder": "Answer briefly and in plain words",
+    "saveFailed": "The instructions could not be saved. Try again."
+  },
+  "chatThinking": {
+    "turnOff": "Thinking is on in this chat. Turn it off",
+    "turnOn": "Thinking is off in this chat. Turn it on",
+    "saveFailed": "The thinking setting could not be saved. Try again."
+  },
+  "editQuestion": {
+    "edit": "Edit",
+    "editLabel": "Edit your last message",
+    "notice": "Sending replaces your last message and its answer",
+    "cancel": "Cancel editing",
+    "failedTitle": "Message could not be changed",
+    "failed": "Your changes are still in the message field. Try sending them again."
+  },
+  "answerWith": {
+    "action": "Answer with another model",
+    "title": "Answer with another model",
+    "hint": "The model loads first. Then its answer replaces the last one.",
+    "failedTitle": "Answer could not be replaced",
+    "failed": "The last answer may still be in the chat. Try again."
+  },
+  "contextBar": {
+    "label": "Chat memory",
+    "used": "{{percent}}% used",
+    "hint": "This chat is long. The model may now get a shortened version of older messages. You still see all of them."
+  },
+  "promptPresets": {
+    "summarize": "Summarize",
+    "summarizePrompt": "Summarize this text in a few sentences:",
+    "translate": "Translate",
+    "translatePrompt": "Translate this text into English:",
+    "rewrite": "Rewrite",
+    "rewritePrompt": "Rewrite this text so that it is clear and correct:"
   },
   "documentReader": {
     "title": "Document",

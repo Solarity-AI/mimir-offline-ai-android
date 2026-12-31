@@ -34,8 +34,14 @@ export const searchModelFile = {
   },
 } as Model;
 
+/** How many numbers a vector of it has. */
+export const searchModelDimensions = CANDIDATE.dimensions;
+
 /** Read it for each use: an app update can move the folder. */
 export const getSearchModel = (): SearchModel => ({
   candidateId: CANDIDATE.id,
   modelPath: `${RNFS.DocumentDirectoryPath}/models/search/${CANDIDATE.recommendedFileName}`,
 });
+
+export const isSearchModelOnPhone = (): Promise<boolean> =>
+  RNFS.exists(getSearchModel().modelPath);

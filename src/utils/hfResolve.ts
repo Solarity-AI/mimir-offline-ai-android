@@ -92,7 +92,7 @@ const assembleHFModel = (
         createdAt: knownTimestamp(modelInfo.createdAt),
         model_id: modelInfo.model_id || repoId,
         url: modelInfo.url || `${HF_DOMAIN}/${repoId}`,
-        specs: modelInfo.specs,
+        gguf: modelInfo.gguf,
         siblings,
       }
     : {
@@ -112,7 +112,7 @@ const assembleHFModel = (
         createdAt: '',
         model_id: repoId,
         url: `${HF_DOMAIN}/${repoId}`,
-        specs: undefined,
+        gguf: undefined,
         siblings,
       };
 

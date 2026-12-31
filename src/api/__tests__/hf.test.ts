@@ -42,6 +42,54 @@ describe('fetchModels', () => {
     const result = await fetchModels({});
     expect(result.nextLink).toBeNull();
   });
+
+  it('picks rel="next" when other link relations precede it', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: [{id: 'model2'}],
+      headers: {
+        link: '<https://huggingface.co/api/models?cursor=prev>; rel="prev", <https://huggingface.co/api/models?cursor=next,2>; rel="next"',
+      },
+    });
+
+    const result = await fetchModels({});
+    expect(result.nextLink).toBe(
+      'https://huggingface.co/api/models?cursor=next,2',
+    );
+  });
+
+  it('returns null when Link header has only non-next relations', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: [{id: 'model3'}],
+      headers: {
+        link: '<https://huggingface.co/api/models?cursor=prev>; rel="prev"',
+      },
+    });
+
+    const result = await fetchModels({});
+    expect(result.nextLink).toBeNull();
+  });
+
+  it('parses capitalized Link header, unquoted rel, and multi-token rel values', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: [],
+      headers: {
+        Link: '<https://huggingface.co/api/models?cursor=c2>; REL=NEXT',
+      },
+    });
+    expect((await fetchModels({})).nextLink).toBe(
+      'https://huggingface.co/api/models?cursor=c2',
+    );
+
+    mockedAxios.get.mockResolvedValueOnce({
+      data: [],
+      headers: {
+        link: '<https://huggingface.co/api/models?cursor=c3>; title="a; rel=prev"; rel="prefetch next"',
+      },
+    });
+    expect((await fetchModels({})).nextLink).toBe(
+      'https://huggingface.co/api/models?cursor=c3',
+    );
+  });
 });
 
 describe('API error handling', () => {
@@ -99,6 +147,22 @@ describe('fetchGGUFSpecs', () => {
 
     const result = await fetchGGUFSpecs('model1');
     expect(result).toEqual(mockSpecs);
+  });
+});
+
+describe('fetchModelInfo', () => {
+  it('returns the GGUF details in the structure of the hub', async () => {
+    const gguf = {total: 7e9, architecture: 'llama', context_length: 4096};
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {_id: 'a', id: 'org/repo', config: {}, gguf},
+      headers: {},
+    });
+
+    expect(await fetchModelInfo({repoId: 'org/repo'})).toEqual({
+      _id: 'a',
+      id: 'org/repo',
+      gguf,
+    });
   });
 });
 

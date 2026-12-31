@@ -60,6 +60,21 @@ export type ProofRequest = {
   threads?: number;
 };
 
+const parseFiniteExtra = (value: unknown): number | undefined => {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+};
+
 /** Reads the service's extras; null when no model is named. */
 export function parseProofRequest(data: unknown): ProofRequest | null {
   const raw = (data ?? {}) as Record<string, unknown>;
@@ -70,9 +85,9 @@ export function parseProofRequest(data: unknown): ProofRequest | null {
   if (models.length === 0) {
     return null;
   }
-  const asked = Number(raw.runs);
+  const asked = parseFiniteExtra(raw.runs);
   const runs =
-    raw.runs != null && Number.isFinite(asked)
+    asked !== undefined
       ? Math.min(MAX_PROOF_RUNS, Math.max(0, Math.round(asked)))
       : 3;
   const prompt =
@@ -83,9 +98,9 @@ export function parseProofRequest(data: unknown): ProofRequest | null {
     typeof raw.import === 'string' && raw.import.trim()
       ? raw.import.trim()
       : undefined;
-  const threadsAsked = Number(raw.threads);
+  const threadsAsked = parseFiniteExtra(raw.threads);
   const threads =
-    raw.threads != null && Number.isFinite(threadsAsked) && threadsAsked >= 1
+    threadsAsked !== undefined && threadsAsked >= 1
       ? Math.min(MAX_PROOF_THREADS, Math.round(threadsAsked))
       : undefined;
   return {

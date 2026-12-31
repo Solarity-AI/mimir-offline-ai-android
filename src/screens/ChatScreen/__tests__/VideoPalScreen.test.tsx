@@ -11,7 +11,7 @@ import {
 
 import {VideoPalScreen} from '../VideoPalScreen';
 import {palStore, chatSessionStore, modelStore} from '../../../store';
-import type {Pal} from '../../../types/pal';
+import type {VideoPal} from '../../../utils/pal-capabilities';
 import {LlamaContext} from 'llama.rn';
 import {ModelOrigin} from '../../../utils/types';
 import {mockLlamaContextParams} from '../../../../jest/fixtures/models';
@@ -24,7 +24,7 @@ const render = (ui: React.ReactElement, options: any = {}) =>
     ...options,
   });
 
-function makeVideoPal(overrides: Partial<Pal> = {}): Pal {
+function makeVideoPal(overrides: Partial<VideoPal> = {}): VideoPal {
   return {
     type: 'local',
     id: 'pal-video-1',
@@ -38,7 +38,7 @@ function makeVideoPal(overrides: Partial<Pal> = {}): Pal {
     source: 'local',
     capabilities: {video: true, multimodal: true},
     ...overrides,
-  } as Pal;
+  } as VideoPal;
 }
 
 describe('VideoPalScreen', () => {
@@ -195,6 +195,40 @@ describe('VideoPalScreen', () => {
     await waitFor(() => {
       expect(queryByTestId('close-button')).toBeNull();
       expect(getByLabelText('Start video analysis')).toBeTruthy();
+    });
+  });
+
+  it('never uses another Pal than the one it was given', async () => {
+    const otherVideoPal = makeVideoPal({id: 'pal-video-other'});
+    const givenPal = {
+      ...makeVideoPal({id: 'pal-given', parameters: {captureInterval: 3000}}),
+      capabilities: {},
+    } as unknown as VideoPal;
+    (palStore as any).pals = [otherVideoPal, givenPal];
+    // The start button shows while the chat store points at a video Pal
+    Object.defineProperty(chatSessionStore, 'activePalId', {
+      get: jest.fn(() => otherVideoPal.id),
+      configurable: true,
+    });
+    modelStore.context = new LlamaContext(mockLlamaContextParams);
+    runInAction(() => {
+      modelStore.models = [
+        {id: 'model-1', origin: ModelOrigin.PRESET, supportsMultimodal: true},
+      ] as any;
+      modelStore.activeModelId = 'model-1';
+      modelStore.isMultimodalActive = true;
+    });
+
+    const {getByLabelText, getByTestId} = render(
+      <VideoPalScreen activePal={givenPal} />,
+    );
+    fireEvent.press(getByLabelText('Start video analysis'));
+    await waitFor(() => expect(getByTestId('close-button')).toBeTruthy());
+    fireEvent.press(getByTestId('increase-interval-button'));
+
+    expect(palStore.updatePal).toHaveBeenCalledTimes(1);
+    expect(palStore.updatePal).toHaveBeenCalledWith('pal-given', {
+      parameters: {captureInterval: 3500},
     });
   });
 

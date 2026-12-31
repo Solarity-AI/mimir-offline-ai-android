@@ -14,7 +14,7 @@ import {runsCard, TEST_DEVICES} from './devices.ts';
 type Candidate = (typeof models)[number];
 // The Galaxy S25 Ultra gave the 1st results. The test refuses it since then,
 // but a complete record of it still counts.
-const RECORD_DEVICES = [
+export const RECORD_DEVICES = [
   ...TEST_DEVICES,
   {kind: 'phone', slug: 'galaxy-s25-ultra-sm8750', name: 'Galaxy S25 Ultra'},
 ] as const;

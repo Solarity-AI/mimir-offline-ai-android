@@ -413,6 +413,75 @@ describe('Report this answer', () => {
   });
 });
 
+describe('the speed of an answer', () => {
+  const timings = {predicted_n: 40, predicted_per_second: 7.46};
+  const timed = {...turn, metadata: {timings}};
+  const legacy: MessageType.Text = {
+    id: 'legacy',
+    author: assistant,
+    type: 'text',
+    text: 'Paris.',
+    metadata: {timings},
+  };
+
+  it.each<[string, MessageType.Any]>([
+    ['an answer', timed],
+    ['a saved text reply', legacy],
+  ])('is below %s', (_, message) => {
+    const view = render(
+      <Conversation messages={[message]} generating={false} />,
+    );
+    expect(view.getByTestId('answer-speed')).toHaveTextContent(
+      '7.5 tokens/sec',
+    );
+  });
+
+  it('is below each answer of a chat', () => {
+    const view = render(
+      <Conversation
+        messages={[{...timed, id: 'second'}, prompt, timed]}
+        generating={false}
+      />,
+    );
+    expect(view.getAllByTestId('answer-speed')).toHaveLength(2);
+  });
+
+  it('waits until the answer is finished', () => {
+    const view = render(<Conversation messages={[timed]} generating />);
+    expect(view.queryByTestId('answer-speed')).toBeNull();
+    view.rerender(<Conversation messages={[timed]} generating={false} />);
+    expect(view.getByTestId('answer-speed')).toBeTruthy();
+  });
+
+  it.each<[string, object | undefined]>([
+    ['was not measured', undefined],
+    ['is missing from the timings', {predicted_n: 40}],
+    ['is not a number', {predicted_per_second: 'NaN'}],
+    ['is 0', {predicted_per_second: 0}],
+    ['comes from 1 token', {predicted_n: 1, predicted_per_second: 1000000}],
+  ])('is left out when it %s', (_, measured) => {
+    const view = render(
+      <Conversation
+        messages={[{...turn, metadata: {timings: measured}}]}
+        generating={false}
+      />,
+    );
+    expect(view.getByText('Paris.')).toBeTruthy();
+    expect(view.queryByTestId('answer-speed')).toBeNull();
+  });
+
+  it('is left out when the model wrote no answer', () => {
+    const view = render(
+      <Conversation
+        messages={[{...timed, steps: [{reasoningContent: 'Hm.'}]}]}
+        generating={false}
+      />,
+    );
+    expect(view.getByText(EMPTY_REPLY)).toBeTruthy();
+    expect(view.queryByTestId('answer-speed')).toBeNull();
+  });
+});
+
 describe('sources of an answer about documents', () => {
   const source = (index: number, page: number) => ({
     index,

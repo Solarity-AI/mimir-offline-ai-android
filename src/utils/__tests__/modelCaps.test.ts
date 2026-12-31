@@ -261,7 +261,7 @@ describe('resolveModelCaps', () => {
     it('prefers the hf window over gguf metadata', () => {
       const caps = resolveModelCaps(
         localModel({
-          hfModel: {specs: {gguf: {context_length: 32768}}},
+          hfModel: {gguf: {context_length: 32768}},
           ggufMetadata: {context_length: 8192},
         } as unknown as Partial<Model>),
         env(),
@@ -272,7 +272,7 @@ describe('resolveModelCaps', () => {
     it('falls through to gguf metadata when the hf window is zero', () => {
       const caps = resolveModelCaps(
         localModel({
-          hfModel: {specs: {gguf: {context_length: 0}}},
+          hfModel: {gguf: {context_length: 0}},
           ggufMetadata: {context_length: 8192},
         } as unknown as Partial<Model>),
         env(),

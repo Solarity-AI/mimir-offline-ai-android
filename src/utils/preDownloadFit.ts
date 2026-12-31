@@ -183,7 +183,7 @@ export function estimateMetadataForPreDownload(
  */
 export function evaluatePreDownloadFit(
   modelFile: ModelFile,
-  hfModel: Pick<HuggingFaceModel, 'siblings' | 'specs'>,
+  hfModel: Pick<HuggingFaceModel, 'siblings' | 'gguf'>,
   options: PreDownloadFitOptions = {},
 ): PreDownloadFitAssessment {
   // A split with a part of unknown size has no real total yet: judging the
@@ -246,7 +246,7 @@ export function evaluatePreDownloadFit(
   const metadata = estimateMetadataForPreDownload(
     weightsBytes,
     modelFile.ggufMetadata,
-    hfModel.specs?.gguf?.total,
+    hfModel.gguf?.total,
   );
 
   const planInput: MemoryPlanInput = {
@@ -337,7 +337,7 @@ export function evaluatePreDownloadFit(
  */
 export function sortModelFilesByFit(
   files: ModelFile[],
-  hfModel: Pick<HuggingFaceModel, 'siblings' | 'specs'>,
+  hfModel: Pick<HuggingFaceModel, 'siblings' | 'gguf'>,
   options: PreDownloadFitOptions = {},
 ): Array<{file: ModelFile; fit: PreDownloadFitAssessment}> {
   return files

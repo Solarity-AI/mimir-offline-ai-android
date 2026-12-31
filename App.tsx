@@ -42,22 +42,28 @@ import {
   DownloadOverlay,
   HubRunSheetHost,
 } from './src/components';
-import {AutomationBridge, BenchmarkRunnerScreen} from './src/__automation__';
 import {
   ChatScreen,
   ModelsScreen,
   SettingsScreen,
   BenchmarkScreen,
   AboutScreen,
-
-  // Dev tools screen. Only available in debug mode.
-  DevToolsScreen,
 } from './src/screens';
 import PalsScreen from './src/screens/PalsScreen';
 import {OnboardingStack} from './src/screens/OnboardingScreens';
 
-// Check if app is in debug mode
-const isDebugMode = __DEV__;
+// Debug builds only. Keep `__DEV__` and the require in 1 expression: Metro then
+// leaves the screen out of a release bundle, which an import would not do.
+const DevToolsScreen = __DEV__
+  ? (
+      require('./src/screens/DevToolsScreen') as typeof import('./src/screens/DevToolsScreen')
+    ).DevToolsScreen
+  : null;
+
+// E2E builds only, for the same reason.
+const automation = __E2E__
+  ? (require('./src/__automation__') as typeof import('./src/__automation__'))
+  : null;
 
 const Drawer = createDrawerNavigator();
 
@@ -115,7 +121,7 @@ const App = observer(() => {
   return (
     <GestureHandlerRootView style={styles.root}>
       <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
-      {__E2E__ ? <AutomationBridge /> : null}
+      {automation ? <automation.AutomationBridge /> : null}
       <SafeAreaProvider>
         <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
           <PaperProvider theme={theme}>
@@ -194,7 +200,7 @@ const App = observer(() => {
                             />
 
                             {/* Only show Dev Tools screen in debug mode */}
-                            {isDebugMode && (
+                            {DevToolsScreen && (
                               <Drawer.Screen
                                 name={ROUTES.DEV_TOOLS}
                                 component={gestureHandlerRootHOC(
@@ -215,11 +221,11 @@ const App = observer(() => {
                       flavor build (see useDeepLinking cold-launch effect
                       and android/app/src/e2e/AndroidManifest.xml).
                     */}
-                            {__E2E__ && (
+                            {automation && (
                               <Drawer.Screen
                                 name={ROUTES.BENCHMARK_RUNNER}
                                 component={gestureHandlerRootHOC(
-                                  BenchmarkRunnerScreen,
+                                  automation.BenchmarkRunnerScreen,
                                 )}
                                 options={{
                                   headerStyle: styles.headerWithoutDivider,
@@ -237,7 +243,7 @@ const App = observer(() => {
                     </>
                   ) : (
                     <SimpleNavigation
-                      testRunner={__E2E__ ? BenchmarkRunnerScreen : undefined}
+                      testRunner={automation?.BenchmarkRunnerScreen}
                     />
                   )}
                 </BottomSheetModalProvider>

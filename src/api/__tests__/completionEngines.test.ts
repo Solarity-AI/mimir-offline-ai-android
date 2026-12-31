@@ -228,6 +228,95 @@ describe('LocalCompletionEngine', () => {
       expect(onFirstOutput).not.toHaveBeenCalled();
     });
   });
+
+  describe('a reply that stops producing tokens', () => {
+    let emit: (data: any) => void;
+    let finish: (result: any) => void;
+    let onData: jest.Mock;
+    let onResult: jest.Mock;
+    let onError: jest.Mock;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      onData = jest.fn();
+      onResult = jest.fn();
+      onError = jest.fn();
+      (mockContext.completion as jest.Mock).mockImplementation(
+        (_params: any, cb: any) => {
+          emit = cb;
+          return new Promise(resolve => {
+            finish = resolve;
+          });
+        },
+      );
+      engine.completion({} as any, onData).then(onResult, onError);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('is stopped after 60 seconds and fails even if the native call never returns', async () => {
+      emit({token: 'a'});
+      await jest.advanceTimersByTimeAsync(59_000);
+      expect(mockContext.stopCompletion).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(mockContext.stopCompletion).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({name: 'GenerationStalledError'}),
+      );
+
+      emit({token: 'late'});
+      expect(onData).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('fails as soon as the stopped native call returns', async () => {
+      emit({token: 'a'});
+      await jest.advanceTimersByTimeAsync(60_000);
+      finish({text: 'a', content: 'a', interrupted: true});
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(onResult).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({name: 'GenerationStalledError'}),
+      );
+    });
+
+    it('is left alone while slow tokens keep coming', async () => {
+      for (let i = 0; i < 5; i++) {
+        emit({token: 'a'});
+        await jest.advanceTimersByTimeAsync(50_000);
+      }
+      finish({text: 'aaaaa', content: 'aaaaa'});
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(mockContext.stopCompletion).not.toHaveBeenCalled();
+      expect(onResult).toHaveBeenCalledWith(
+        expect.objectContaining({text: 'aaaaa'}),
+      );
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('is left alone while it still reads a long prompt', async () => {
+      await jest.advanceTimersByTimeAsync(600_000);
+
+      expect(mockContext.stopCompletion).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('does not count the time a frozen app spent in the background', async () => {
+      emit({token: 'a'});
+      jest.setSystemTime(Date.now() + 3_600_000);
+      await jest.advanceTimersByTimeAsync(5_000);
+
+      expect(mockContext.stopCompletion).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('OpenAICompletionEngine', () => {
@@ -700,6 +789,32 @@ describe('OpenAICompletionEngine when the router has unloaded the model', () => 
     await expect(pending).rejects.toBeInstanceOf(
       RemoteModelRequestWithdrawnError,
     );
+    expect(mockedStreamChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('withdraws without calling ensureReady reread when stopped during the first request', async () => {
+    const ensureReady = jest.fn().mockResolvedValue(true);
+    let rejectFirst!: (err: unknown) => void;
+    mockedStreamChat.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+    );
+    const engine = new OpenAICompletionEngine(ENDPOINT, {ensureReady});
+
+    const pending = engine.completion(params);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(ensureReady).toHaveBeenCalledTimes(1);
+    expect(mockedStreamChat).toHaveBeenCalledTimes(1);
+
+    await engine.stopCompletion();
+    rejectFirst(notLoaded());
+
+    await expect(pending).rejects.toBeInstanceOf(
+      RemoteModelRequestWithdrawnError,
+    );
+    expect(ensureReady).toHaveBeenCalledTimes(1);
     expect(mockedStreamChat).toHaveBeenCalledTimes(1);
   });
 });

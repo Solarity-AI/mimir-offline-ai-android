@@ -3,6 +3,7 @@ const {
   nextTag,
   versionFor,
   newestRelease,
+  previousApk,
   decide,
   buildNotes,
 } = require('../release/nightly');
@@ -139,5 +140,38 @@ describe('nightly versions and notes', () => {
       '## Fixed\n\n- Stop false memory, date and file-size displays (#287)',
     );
     expect(notes).toContain('## Changed\n\n- Nightly release (#295)');
+  });
+
+  it('links the previous APK and warns that going back deletes chats', () => {
+    const apk =
+      'https://github.com/o/r/releases/download/v0.1.21/mimir-v0.1.21-arm64.apk';
+    const notes = buildNotes('v0.1.22', [], {tag: 'v0.1.21', apk});
+    expect(notes).toContain('## Go back to the previous version');
+    expect(notes).toContain(`[Mimir v0.1.21](${apk})`);
+    expect(notes).toMatch(
+      /Uninstall Mimir first\. \*\*This deletes your chats/,
+    );
+  });
+
+  it('leaves the way back out when no earlier APK exists', () => {
+    expect(buildNotes('v0.1.0', [])).not.toContain('Go back');
+  });
+
+  it('goes back to the newest earlier release that phones were offered', () => {
+    const release = (tag, extra) => ({
+      tag,
+      prerelease: false,
+      apk: `${tag}.apk`,
+      ...extra,
+    });
+    const list = [
+      release('v0.1.9'),
+      release('v0.1.22'),
+      release('v0.1.21', {prerelease: true}),
+      release('v0.1.20', {apk: null}),
+      release('v0.1.19'),
+    ];
+    expect(previousApk(list, 'v0.1.22').tag).toBe('v0.1.19');
+    expect(previousApk(list, 'v0.1.9')).toBeUndefined();
   });
 });

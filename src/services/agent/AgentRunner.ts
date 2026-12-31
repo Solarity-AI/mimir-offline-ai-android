@@ -373,22 +373,26 @@ export async function* runAgent(
               }
               toolCallTokenCount += 1;
             }
-            if (delta.content) {
-              accumulatedText += delta.content;
-              // Forced final has no tools, so a marker-shaped string in the
-              // answer must not flip the UI into tool-call mode.
-              if (
-                !isForcedFinal &&
-                !markerSeenThisStep &&
-                triggerMarkers.length > 0
-              ) {
-                const matched = triggerMarkers.find(m =>
-                  accumulatedText.includes(m),
-                );
-                if (matched) {
-                  queue.push({type: 'marker_seen', marker: matched});
-                  markerSeenThisStep = true;
-                }
+            // Forced final has no tools, so a marker-shaped string in the
+            // answer must not flip the UI into tool-call mode. Skip text
+            // accumulation entirely once scanning is inactive.
+            if (
+              delta.content &&
+              !isForcedFinal &&
+              !markerSeenThisStep &&
+              triggerMarkers.length > 0
+            ) {
+              accumulatedText =
+                accumulatedText.length > 0 &&
+                delta.content.startsWith(accumulatedText)
+                  ? delta.content
+                  : accumulatedText + delta.content;
+              const matched = triggerMarkers.find(m =>
+                accumulatedText.includes(m),
+              );
+              if (matched) {
+                queue.push({type: 'marker_seen', marker: matched});
+                markerSeenThisStep = true;
               }
             }
           }

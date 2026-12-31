@@ -105,6 +105,34 @@ it('keeps the answer allowance available after thinking and closes the stream at
   expect(context.stopCompletion).toHaveBeenCalledTimes(1);
 });
 
+it('keeps the text and accepts the next message after a reply gets stuck', async () => {
+  jest.useFakeTimers();
+  try {
+    (chatSessionStore.updateMessage as jest.Mock).mockClear();
+    (context.completion as jest.Mock).mockImplementation((_params, onData) => {
+      onData({token: 'Par', content: 'Par'});
+      return new Promise(() => {});
+    });
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, textMessage.author, {id: 'assistant-1'}),
+    );
+    let sent = false;
+    await act(async () => {
+      result.current.handleSendPress(textMessage).then(() => {
+        sent = true;
+      });
+      await jest.advanceTimersByTimeAsync(70_000);
+    });
+
+    expect(context.stopCompletion).toHaveBeenCalled();
+    expect(lastUpdate()).toMatchObject({content: 'Par'});
+    expect(sent).toBe(true);
+    expect(modelStore.isGenerationBusy).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('commits a late authoritative answer even when the stream stopped at reasoning', async () => {
   (context.completion as jest.Mock).mockImplementation(
     async (_params, onData) => {
@@ -134,6 +162,26 @@ it('uses the embedded template and ignores hidden settings, tools and voice in a
   expect(params.stop).toEqual(['<end>']);
   expect(JSON.stringify(params.messages)).not.toContain('hidden prompt');
   expect(ttsStore.onAssistantMessageComplete).not.toHaveBeenCalled();
+});
+
+it('sends the instructions of the chat as the only system message', async () => {
+  const [model] = modelStore.models;
+  modelStore.models = [
+    {
+      ...model,
+      chatTemplate: {...model.chatTemplate, systemPrompt: 'Preset prompt'},
+    },
+  ] as any;
+  chatSessionStore.sessions[0].systemPrompt = 'Answer like a pirate';
+  (context.completion as jest.Mock).mockResolvedValue({
+    text: 'Hi',
+    content: 'Hi',
+  });
+  await send();
+  const {messages} = (context.completion as jest.Mock).mock.calls[0][0];
+  expect(messages.filter((m: any) => m.role === 'system')).toEqual([
+    {role: 'system', content: 'Answer like a pirate'},
+  ]);
 });
 
 // Loads the listed file of the catalog file with this id.

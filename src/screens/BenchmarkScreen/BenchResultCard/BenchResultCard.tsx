@@ -1,16 +1,25 @@
 import React, {useContext} from 'react';
-import {View} from 'react-native';
+import {Alert, Platform, View} from 'react-native';
 
+import RNDeviceInfo from 'react-native-device-info';
 import {Card, Text, Button} from 'react-native-paper';
+import Share from 'react-native-share';
 
 import {useTheme} from '../../../hooks';
 import {L10nContext} from '../../../utils';
-import {t} from '../../../locales';
 
 import {createStyles} from './styles';
 
 import {BenchmarkResult} from '../../../utils/types';
-import {formatBytes, formatNumber} from '../../../utils';
+import {formatBytes} from '../../../utils';
+import {
+  benchmarkConfigLine,
+  benchmarkModelLine,
+  benchmarkSettingsLines,
+  formatBenchmarkDuration,
+  formatBenchmarkResultText,
+} from '../../../utils/benchmarkResultText';
+import {getChipsetInfo} from '../../../utils/deviceCapabilities';
 
 type Props = {
   result: BenchmarkResult;
@@ -22,17 +31,31 @@ export const BenchResultCard = ({result, onDelete}: Props) => {
   const styles = createStyles(theme);
   const l10n = useContext(L10nContext);
 
-  const formatDuration = (ms: number) => {
-    if (ms < 1000) {
-      return `${ms}ms`;
+  const settingsLines = benchmarkSettingsLines(result, l10n);
+
+  const handleShare = async () => {
+    try {
+      await Share.open({
+        message: formatBenchmarkResultText(
+          result,
+          {
+            brand: RNDeviceInfo.getBrand(),
+            model: RNDeviceInfo.getModel(),
+            systemName: Platform.OS === 'ios' ? 'iOS' : 'Android',
+            systemVersion: RNDeviceInfo.getSystemVersion(),
+            chipset: await getChipsetInfo(),
+          },
+          l10n,
+        ),
+        failOnCancel: false,
+      });
+    } catch (error) {
+      console.error('Failed to share benchmark result:', error);
+      Alert.alert(
+        l10n.benchmark.buttons.share,
+        l10n.benchmark.messages.shareFailed,
+      );
     }
-    const seconds = Math.floor(ms / 1000);
-    const minutes = Math.floor(seconds / 60);
-    if (minutes > 0) {
-      const remainingSeconds = seconds % 60;
-      return `${minutes}m ${remainingSeconds}s`;
-    }
-    return `${seconds}s`;
   };
 
   return (
@@ -44,11 +67,18 @@ export const BenchResultCard = ({result, onDelete}: Props) => {
               {result.modelName}
             </Text>
             <Text style={styles.modelMeta}>
-              {formatBytes(result.modelSize)} •{' '}
-              {formatNumber(result.modelNParams, 2, true, false)}{' '}
-              {l10n.benchmark.benchmarkResultCard.modelMeta.params}
+              {benchmarkModelLine(result, l10n)}
             </Text>
           </View>
+          <Button
+            testID="share-result-button"
+            mode="text"
+            onPress={handleShare}
+            icon="share-variant"
+            compact
+            style={styles.shareButton}>
+            {l10n.benchmark.buttons.share}
+          </Button>
           <Button
             testID="delete-result-button"
             mode="text"
@@ -66,100 +96,21 @@ export const BenchResultCard = ({result, onDelete}: Props) => {
               {l10n.benchmark.benchmarkResultCard.config.title}
             </Text>
             <Text style={styles.configText}>
-              {t(l10n.benchmark.benchmarkResultCard.config.format, {
-                pp: result.config.pp.toString(),
-                tg: result.config.tg.toString(),
-                pl: result.config.pl.toString(),
-                nr: result.config.nr.toString(),
-              })}
+              {benchmarkConfigLine(result, l10n)}
             </Text>
           </View>
 
-          {result.initSettings && (
+          {settingsLines.length > 0 && (
             <View style={styles.configBar}>
               <Text variant="labelSmall">
                 {l10n.benchmark.benchmarkResultCard.modelSettings.title}
               </Text>
               <View style={styles.configTextContainer}>
-                <Text style={styles.configText}>
-                  {t(l10n.benchmark.benchmarkResultCard.modelSettings.context, {
-                    context: (result.initSettings.n_ctx || 0).toString(),
-                  })}{' '}
-                  •{' '}
-                  {t(l10n.benchmark.benchmarkResultCard.modelSettings.batch, {
-                    batch: (result.initSettings.n_batch || 0).toString(),
-                  })}{' '}
-                  •{' '}
-                  {t(l10n.benchmark.benchmarkResultCard.modelSettings.ubatch, {
-                    ubatch: (result.initSettings.n_ubatch || 0).toString(),
-                  })}
-                </Text>
-                <Text style={styles.configText}>
-                  {t(
-                    l10n.benchmark.benchmarkResultCard.modelSettings.cpuThreads,
-                    {
-                      threads: (result.initSettings.n_threads || 0).toString(),
-                    },
-                  )}{' '}
-                  •{' '}
-                  {t(
-                    l10n.benchmark.benchmarkResultCard.modelSettings.gpuLayers,
-                    {
-                      layers: (
-                        result.initSettings.n_gpu_layers || 0
-                      ).toString(),
-                    },
-                  )}
-                  {(result.initSettings as any).devices &&
-                    (result.initSettings as any).devices.length > 0 && (
-                      <>
-                        {' '}
-                        •{' '}
-                        {t(
-                          l10n.benchmark.benchmarkResultCard.modelSettings
-                            .device,
-                          {
-                            device: (result.initSettings as any).devices.join(
-                              ', ',
-                            ),
-                          },
-                        )}
-                      </>
-                    )}
-                </Text>
-                <Text style={styles.configText}>
-                  {/* Flash Attention Type */}
-                  {(() => {
-                    // Handle both legacy flash_attn (boolean) and new flash_attn_type (string)
-                    const flashAttnType =
-                      (result.initSettings as any).flash_attn_type ??
-                      ((result.initSettings as any).flash_attn ? 'on' : 'off');
-
-                    if (flashAttnType === 'off') {
-                      return l10n.benchmark.benchmarkResultCard.modelSettings
-                        .flashAttentionDisabled;
-                    } else if (flashAttnType === 'on') {
-                      return l10n.benchmark.benchmarkResultCard.modelSettings
-                        .flashAttentionEnabled;
-                    } else {
-                      // 'auto'
-                      return l10n.benchmark.benchmarkResultCard.modelSettings
-                        .flashAttentionEnabled;
-                    }
-                  })()}{' '}
-                  •{' '}
-                  {t(
-                    l10n.benchmark.benchmarkResultCard.modelSettings.cacheTypes,
-                    {
-                      cacheK: (
-                        result.initSettings.cache_type_k || 'unknown'
-                      ).toString(),
-                      cacheV: (
-                        result.initSettings.cache_type_v || 'unknown'
-                      ).toString(),
-                    },
-                  )}
-                </Text>
+                {settingsLines.map(line => (
+                  <Text key={line} style={styles.configText}>
+                    {line}
+                  </Text>
+                ))}
               </View>
             </View>
           )}
@@ -198,7 +149,7 @@ export const BenchResultCard = ({result, onDelete}: Props) => {
               {result.wallTimeMs && (
                 <View style={styles.resultItem}>
                   <Text style={styles.resultValue}>
-                    {formatDuration(result.wallTimeMs)}
+                    {formatBenchmarkDuration(result.wallTimeMs)}
                   </Text>
                   <Text style={styles.resultLabel}>
                     {l10n.benchmark.benchmarkResultCard.results.totalTime}

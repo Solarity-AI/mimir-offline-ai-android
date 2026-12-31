@@ -45,7 +45,7 @@ jest.mock('../../services/DeepLinkService', () => ({
 }));
 
 const VALID_URL =
-  'pocketpal://hub/run?repo_id=author/model&filename=model.Q4_K_M.gguf&source=hf';
+  'mimir://hub/run?repo_id=author/model&filename=model.Q4_K_M.gguf&source=hf';
 
 describe('useDeepLinking — hub/run dispatch', () => {
   let getInitialURLSpy: jest.SpyInstance;
@@ -77,7 +77,11 @@ describe('useDeepLinking — hub/run dispatch', () => {
     await Promise.resolve();
 
     expect(registeredHandler).toBeDefined();
-    await registeredHandler!({host: 'hub', url: VALID_URL});
+    // The iOS project keeps upstream's scheme.
+    await registeredHandler!({
+      host: 'hub',
+      url: VALID_URL.replace('mimir:', 'pocketpal:'),
+    });
 
     expect(deepLinkStore.setPendingHubRun).toHaveBeenCalledWith({
       repoId: 'author/model',
@@ -207,6 +211,72 @@ describe('useDeepLinking — hub/run dispatch', () => {
 
     expect(alertSpy).toHaveBeenCalled();
     expect(deepLinkStore.setPendingHubRun).not.toHaveBeenCalled();
+  });
+
+  describe('when the launch URL arrives late', () => {
+    const NEWER_URL = VALID_URL.replace('author/model', 'author/newer');
+    const LATEST_URL = VALID_URL.replace('author/model', 'author/latest');
+    let resolveLaunchUrl: (url: string | null) => void;
+    let emitUrl: (url: string) => void;
+
+    beforeEach(() => {
+      getInitialURLSpy.mockReturnValue(
+        new Promise<string | null>(resolve => {
+          resolveLaunchUrl = resolve;
+        }),
+      );
+      const handlers: Array<(evt: {url: string}) => void> = [];
+      addEventListenerSpy.mockImplementation((event: string, cb: any) => {
+        if (event === 'url') {
+          handlers.push(cb);
+        }
+        return {remove: jest.fn()} as any;
+      });
+      emitUrl = url => handlers.forEach(h => h({url}));
+    });
+
+    const deliverLaunchUrl = async () => {
+      resolveLaunchUrl(VALID_URL);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    it('keeps a newer model request and still accepts later links', async () => {
+      renderHook(() => useDeepLinking());
+      emitUrl(NEWER_URL);
+      await deliverLaunchUrl();
+
+      expect(deepLinkStore.pendingHubRun?.repoId).toBe('author/newer');
+
+      emitUrl(LATEST_URL);
+      expect(deepLinkStore.pendingHubRun?.repoId).toBe('author/latest');
+    });
+
+    it('does not reopen the sheet after a newer request was dismissed', async () => {
+      renderHook(() => useDeepLinking());
+      emitUrl(NEWER_URL);
+      expect(deepLinkStore.pendingHubRun?.repoId).toBe('author/newer');
+      deepLinkStore.pendingHubRun = null;
+      await deliverLaunchUrl();
+
+      expect(deepLinkStore.pendingHubRun).toBeNull();
+    });
+
+    it('ignores the launch URL after unmount', async () => {
+      const {unmount} = renderHook(() => useDeepLinking());
+      unmount();
+      await deliverLaunchUrl();
+
+      expect(deepLinkStore.setPendingHubRun).not.toHaveBeenCalled();
+    });
+
+    it('keeps the launch request when an unrelated route arrives', async () => {
+      renderHook(() => useDeepLinking());
+      emitUrl('pocketpal://chat?palId=foo');
+      await deliverLaunchUrl();
+
+      expect(deepLinkStore.pendingHubRun?.repoId).toBe('author/model');
+    });
   });
 
   it('skips the RN Linking hub/run effect on iOS when native DeepLinkModule is present', async () => {

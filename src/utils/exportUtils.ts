@@ -71,6 +71,7 @@ export const exportChatSession = async (sessionId: string): Promise<void> => {
         ? safeParseJsonObject(completionSettings.settings)
         : {},
       activePalId: session.activePalId,
+      systemPrompt: session.systemPrompt || undefined,
     };
 
     // Create a filename with the session title and date
@@ -123,6 +124,7 @@ export const exportAllChatSessions = async (): Promise<void> => {
             ? safeParseJsonObject(completionSettings.settings)
             : {},
           activePalId: sessionInfo.activePalId,
+          systemPrompt: sessionInfo.systemPrompt || undefined,
         });
       }
     }
@@ -169,6 +171,7 @@ export const exportMimirBackup = async (): Promise<void> => {
             ? safeParseJsonObject(completionSettings.settings)
             : {},
           activePalId: sessionInfo.activePalId,
+          systemPrompt: sessionInfo.systemPrompt || undefined,
         });
       }
     }

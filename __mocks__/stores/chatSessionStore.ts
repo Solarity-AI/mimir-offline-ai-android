@@ -80,6 +80,10 @@ export const mockChatSessionStore = {
   duplicateSession: jest.fn().mockResolvedValue(undefined),
   setNewChatCompletionSettings: jest.fn().mockResolvedValue(undefined),
   resetNewChatCompletionSettings: jest.fn().mockResolvedValue(undefined),
+  thinkingEnabled: true,
+  setThinkingEnabled: jest.fn().mockResolvedValue(undefined),
+  systemPrompt: '',
+  setSystemPrompt: jest.fn().mockResolvedValue(undefined),
   setActivePal: jest.fn().mockResolvedValue(undefined),
   resolveCompletionSettings: jest
     .fn()
@@ -95,6 +99,7 @@ export const mockChatSessionStore = {
   deselectAllSessions: jest.fn(),
   bulkDeleteSessions: jest.fn().mockResolvedValue(undefined),
   bulkExportSessions: jest.fn().mockResolvedValue(undefined),
+  findInMessages: jest.fn().mockResolvedValue(new Map()),
   togglePinSession: jest.fn().mockResolvedValue(undefined),
   dateGroupNames: {
     pinned: 'Pinned',

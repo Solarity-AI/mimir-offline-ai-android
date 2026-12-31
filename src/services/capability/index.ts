@@ -44,6 +44,8 @@ export {
 } from './probe';
 export type {OpenClDenyRule, ProbeDeps} from './probe';
 export {Quarantine, QUARANTINE_STORAGE_KEY} from './quarantine';
+export {latestLoadStats, withAnswer, withLoad} from './loadStats';
+export type {LoadSettings, LoadStats} from './loadStats';
 export {LoadSentinel, classifyLeftover, EXIT_REASON} from './sentinel';
 export type {CrashRecovery, ExitRecord, SentinelRecord} from './sentinel';
 export * from './types';

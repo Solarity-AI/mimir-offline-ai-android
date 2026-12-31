@@ -192,6 +192,9 @@ function validateBackupSession(raw: unknown): ImportedChatSession {
     ...(typeof raw.activePalId === 'string'
       ? {activePalId: raw.activePalId}
       : {}),
+    ...(typeof raw.systemPrompt === 'string' && raw.systemPrompt
+      ? {systemPrompt: raw.systemPrompt}
+      : {}),
   };
 }
 

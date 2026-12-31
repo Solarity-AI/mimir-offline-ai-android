@@ -95,7 +95,7 @@ export function resolveModelCaps(
     vision: triState(model.supportsMultimodal),
     visionActive: isActiveModel && env.isMultimodalActive,
     contextLength:
-      positive(model.hfModel?.specs?.gguf?.context_length) ??
+      positive(model.hfModel?.gguf?.context_length) ??
       positive(model.ggufMetadata?.context_length),
     effectiveContextLength: isActiveModel
       ? positive(env.activeContextSettings?.n_ctx)

@@ -1,7 +1,13 @@
 import React from 'react';
 import {Alert, Platform} from 'react-native';
 import {runInAction} from 'mobx';
-import {fireEvent, render, waitFor, within} from '../../../../jest/test-utils';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '../../../../jest/test-utils';
 import {createModel} from '../../../../jest/fixtures/models';
 import {modelStore, uiStore} from '../../../store';
 import NativeHardwareInfo from '../../../specs/NativeHardwareInfo';
@@ -98,6 +104,7 @@ beforeEach(() => {
     modelStore.lastLoadCrash = false;
     modelStore.modelLoadError = null;
     modelStore.activeModelId = undefined;
+    modelStore.loadStats = [];
     modelStore.modelFolder.busy = false;
     modelStore.modelFolder.progress = undefined;
   });
@@ -145,6 +152,38 @@ it('keeps the unverified text on a file outside the catalog', async () => {
   const {card, lines} = await openDetails('local-card-mine', [local({})]);
   expect(lines).toEqual([]);
   expect(card.getByText(NOT_VERIFIED)).toBeTruthy();
+});
+
+it('shows how the model did on this phone, the way the app language writes it', async () => {
+  const stats = {
+    modelId: 'mine',
+    backend: 'cpu' as const,
+    nGpuLayers: 0,
+    nCtx: 4096,
+    loadMs: 2340,
+    answers: 0,
+  };
+  runInAction(() => {
+    modelStore.loadStats = [stats];
+  });
+  const {card} = await openDetails('local-card-mine', [local({})]);
+  expect(card.getByText('Last load on this phone: 2.3 s')).toBeTruthy();
+  expect(card.queryByTestId('phone-speed')).toBeNull();
+
+  act(() =>
+    runInAction(() => {
+      setLanguage('es');
+      modelStore.loadStats = [{...stats, tokensPerSecond: 12.46, answers: 3}];
+    }),
+  );
+  expect(
+    card.getByText('Average speed on this phone: 12,5 tokens/s'),
+  ).toBeTruthy();
+});
+
+it('shows no numbers of this phone before the first load', async () => {
+  const {card} = await openDetails('local-card-mine', [local({})]);
+  expect(card.queryByTestId('phone-load')).toBeNull();
 });
 
 it('counts a downloaded file as tested only when its hash proves it', async () => {

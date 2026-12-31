@@ -18,6 +18,7 @@ jest.mock('../../store/UIStore', () => ({
         authenticationError: 'Authentication error',
         hfAuthorizationError: 'HF authorization error',
         authorizationError: 'Authorization error',
+        hfRateLimitError: 'HF rate limit',
         hfServerError: 'HF server error',
         serverError: 'Server error',
         hfNetworkTimeout: 'HF network timeout',
@@ -82,6 +83,15 @@ describe('errors.ts', () => {
       expect(errorState.code).toBe('authorization');
       expect(errorState.message).toBe('Authorization error');
       expect(errorState.context).toBe('download');
+    });
+
+    it.each([
+      ['axios', {isAxiosError: true, response: {status: 429}}],
+      ['fetch', new Error('Error fetching model files (status: 429): ')],
+    ])('names a Hugging Face rate limit from %s', (_name, error) => {
+      expect(createErrorState(error, 'search', 'huggingface')).toEqual(
+        expect.objectContaining({code: 'rateLimit', message: 'HF rate limit'}),
+      );
     });
 
     it('should handle axios 500+ errors', () => {

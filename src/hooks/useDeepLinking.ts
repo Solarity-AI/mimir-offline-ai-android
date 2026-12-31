@@ -12,10 +12,6 @@ import {deepLinkService, DeepLinkParams} from '../services/DeepLinkService';
 import {isHubLink, parseHubRunURL} from '../services/hubRunLink';
 import {chatSessionStore, palStore, deepLinkStore, uiStore} from '../store';
 import {ROUTES} from '../utils/navigationConstants';
-import {
-  isBenchmarkRunnerUrl,
-  parseBenchmarkAutostart,
-} from '../__automation__/benchmarkRoute';
 
 /**
  * Hook for handling deep link navigation
@@ -126,12 +122,17 @@ export const useDeepLinking = () => {
   //      link), so Android routes it as a warm 'url' event. Without the
   //      addEventListener path, the spec's `bench-run-button` wait would
   //      hang because the runner screen never mounts.
-  // The whole effect is gated by __E2E__; in prod, the body is unreachable
-  // and DCE-stripped by Hermes.
+  // The whole effect is gated by __E2E__. Keep the flag and the require in 1
+  // expression: Metro then leaves the module out of a release bundle, which an
+  // import or an early return would not do.
   useEffect(() => {
-    if (!__E2E__) {
+    const benchmarkRoute = __E2E__
+      ? (require('../__automation__/benchmarkRoute') as typeof import('../__automation__/benchmarkRoute'))
+      : null;
+    if (!benchmarkRoute) {
       return;
     }
+    const {isBenchmarkRunnerUrl, parseBenchmarkAutostart} = benchmarkRoute;
     const routeE2eScreen = (url: string | null | undefined) => {
       if (isBenchmarkRunnerUrl(url)) {
         // Resolve autostart from the same raw URL the gate matched, via the
@@ -191,9 +192,12 @@ export const useDeepLinking = () => {
     if (Platform.OS === 'ios' && NativeModules.DeepLinkModule) {
       return;
     }
+    // The launch URL can resolve after a newer link or after cleanup. Checking
+    // the parked request instead would reopen a sheet the user dismissed.
+    let ignoreLaunchUrl = false;
     Linking.getInitialURL()
       .then(url => {
-        if (url && isHubLink(url)) {
+        if (!ignoreLaunchUrl && url && isHubLink(url)) {
           handleHubRunLink(url);
         }
       })
@@ -207,6 +211,7 @@ export const useDeepLinking = () => {
     try {
       sub = Linking.addEventListener('url', ({url}) => {
         if (url && isHubLink(url)) {
+          ignoreLaunchUrl = true;
           handleHubRunLink(url);
         }
       });
@@ -215,6 +220,7 @@ export const useDeepLinking = () => {
     }
 
     return () => {
+      ignoreLaunchUrl = true;
       sub?.remove();
     };
   }, [handleHubRunLink]);

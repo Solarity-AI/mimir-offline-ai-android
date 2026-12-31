@@ -46,6 +46,12 @@ const EXPECTED_SECTIONS = [
   'documentReader',
   'documentChat',
   'savedChats',
+  'chatInstructions',
+  'chatThinking',
+  'promptPresets',
+  'editQuestion',
+  'answerWith',
+  'contextBar',
 ];
 
 const ALL_LANGUAGES: AvailableLanguage[] = [

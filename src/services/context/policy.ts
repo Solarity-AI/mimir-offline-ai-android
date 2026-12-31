@@ -33,6 +33,12 @@ export const DEFAULT_CONTEXT_POLICY: Readonly<ContextPolicy> = Object.freeze({
   summaryMaxTokens: 256,
 });
 
+/**
+ * The share of the window that the prompt may fill in the default interface.
+ * Beyond it, older messages are shortened for the model.
+ */
+export const LOCAL_HISTORY_SHARE = 0.67;
+
 /** Models below this parameter count slide: their summaries are too weak. */
 export const MIN_SUMMARIZE_PARAMS = 1_000_000_000;
 

@@ -76,6 +76,10 @@ describe('useChatSession — AssistantTurn integration', () => {
       await result.current.handleSendPress(textMessage);
     });
 
+    // The speed also goes to the model's stats on this phone.
+    expect(modelStore.recordAnswerSpeed).toHaveBeenCalledWith({
+      predicted_per_second: 100,
+    });
     // The hook adds the user message AND the empty assistant turn.
     expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalled();
     // The empty assistant turn is added WITHOUT metadata.copyable so
@@ -104,6 +108,38 @@ describe('useChatSession — AssistantTurn integration', () => {
         }),
       }),
     );
+  });
+
+  it('stores the file name and SHA-256 of the model with its answer', async () => {
+    const sha256 = 'a'.repeat(64);
+    const model = {
+      ...modelsList[0],
+      origin: ModelOrigin.HF,
+      filename: 'tiny-q4.gguf',
+      hash: undefined,
+      hfModelFile: {
+        rfilename: 'tiny-q4.gguf',
+        lfs: {oid: sha256, size: 1, pointerSize: 1},
+      },
+    };
+    modelStore.models = [model] as any;
+    modelStore.activeModelId = model.id;
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, textMessage.author, mockAssistant),
+    );
+
+    await act(async () => {
+      await result.current.handleSendPress(textMessage);
+    });
+
+    const turn = (
+      chatSessionStore.addMessageToCurrentSession as jest.Mock
+    ).mock.calls.find(([row]) => row.type === 'assistant_turn')![0];
+    expect(turn.metadata.modelFile).toEqual({
+      filename: 'tiny-q4.gguf',
+      sha256,
+      sha256From: 'listing',
+    });
   });
 
   it('#2 run_finished with hitMaxTurns:true → metadata.hitMaxTurns written, console.warn emitted, no run_failed surfacing', async () => {

@@ -1,8 +1,9 @@
 name: CI
 
-# Lint, typecheck and unit tests on the repository's own self-hosted runner.
-# Pull requests from forks never run here: a self-hosted runner must not run
-# untrusted code. Maintainers can re-run a fork's change on a branch instead.
+# Lint, typecheck and unit tests on a GitHub-hosted runner: a fresh machine per
+# job, so no pull request waits for a machine of ours that is off. Pull requests
+# from forks never run here. Maintainers can re-run a fork's change on a branch
+# instead.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -19,14 +20,22 @@ jobs:
   checks:
     name: Lint, typecheck and unit tests
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, pocketpal-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Check out code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # The merge of the pull request into main, and main before it: the
+          # picker of the unit tests compares the two.
+          fetch-depth: 2
           # No job step needs to push, so no token stays in .git/config.
           persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
 
       - name: Install dependencies
         env:
@@ -59,9 +68,16 @@ jobs:
         if: github.event.pull_request.draft == false
         working-directory: e2e
         run: |
+          text_only="$(node ../scripts/ci/pick-tests.js --base HEAD^1 --text-only)"
+          if [ "$text_only" = yes ]; then
+            echo "Only text files changed, and no test in e2e/ reads them."
+            exit 0
+          fi
           yarn test:run-e2e
           yarn test:analyze-tts-audio
 
+      # Only the tests this change can reach, or all of them when it changes
+      # something they all depend on. nightly-tests.yml runs all of them.
       - name: Unit tests
         if: github.event.pull_request.draft == false
-        run: yarn test --silent
+        run: node scripts/ci/pick-tests.js --base HEAD^1 --run
