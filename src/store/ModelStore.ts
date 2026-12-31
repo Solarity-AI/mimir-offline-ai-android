@@ -65,6 +65,7 @@ import {
   type ActiveDownload,
 } from '../utils/recommendedModels';
 import {migrateHubRecord} from '../utils/hf';
+import {STORAGE_RESERVE_BYTES} from '../utils/modelStorage';
 import {isModelFilePath} from '../utils/pathGuard';
 import {excludeModelsFromBackup} from '../utils/backupExclusion';
 import {isDraftOnlyModel, isDraftVerdictPending} from '../utils/mtp';
@@ -3073,6 +3074,45 @@ class ModelStore {
     });
   };
 
+  /**
+   * Ask before loading on a nearly full phone, where the chat database may fail
+   * to save the answer. Returns false only when the user cancels; an unreadable
+   * free space never blocks a load.
+   */
+  private checkStorageAndConfirm = async (): Promise<boolean> => {
+    let freeBytes: number;
+    try {
+      freeBytes = await DeviceInfo.getFreeDiskStorage('important');
+    } catch (error) {
+      console.error('Storage check failed:', error);
+      return true;
+    }
+    // Android reports -1 when it cannot read the free space.
+    if (!(freeBytes >= 0 && freeBytes < STORAGE_RESERVE_BYTES)) {
+      return true;
+    }
+
+    return new Promise<boolean>(resolve => {
+      Alert.alert(
+        uiStore.l10n.storage.lowAtLoadTitle,
+        t(uiStore.l10n.storage.lowAtLoadMessage, {
+          freeSpace: formatBytes(freeBytes, 0),
+        }),
+        [
+          {
+            text: uiStore.l10n.memory.alerts.cancel,
+            style: 'cancel',
+            onPress: () => resolve(false),
+          },
+          {
+            text: uiStore.l10n.memory.alerts.continue,
+            onPress: () => resolve(true),
+          },
+        ],
+      );
+    });
+  };
+
   /** The estimate settings with a memory plan's context, KV and mmap/repack changes. */
   private plannedEstimateSettings = (
     changes: MemoryChange[],
@@ -3420,6 +3460,11 @@ class ModelStore {
           `[ModelStore] Skipping "${model.name}" - user switched to "${this.pendingModelId}" during confirmation`,
         );
         return null;
+      }
+
+      const alreadyLoaded = this.activeModelId === model.id && this.context;
+      if (!alreadyLoaded && !(await this.checkStorageAndConfirm())) {
+        throw new Error('Model loading cancelled by user');
       }
 
       // === Phase 2: Execute context operations WITH mutex ===

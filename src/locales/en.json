@@ -318,7 +318,9 @@
   },
   "storage": {
     "checkFailed": "Failed to check storage",
-    "lowStorage": "Storage low! Model {{modelSize}} > {{freeSpace}} free"
+    "lowStorage": "Storage low! Model {{modelSize}} > {{freeSpace}} free",
+    "lowAtLoadTitle": "Storage almost full",
+    "lowAtLoadMessage": "Only {{freeSpace}} of storage is free, so new messages may not be saved. Free up some space first, or continue anyway?"
   },
   "generation": {
     "modelNotInitialized": "Model context not initialized",
