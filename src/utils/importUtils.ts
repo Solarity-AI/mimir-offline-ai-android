@@ -343,6 +343,22 @@ const toMessage = (msg: ImportedMessage): MessageType.Any => {
   } as MessageType.Any;
 };
 
+// Keep the first copy of each message in file order, ignoring any
+// messages already present on this phone.
+const missingBackupMessages = (
+  messages: ImportedMessage[],
+  existingIds: string[] = [],
+): ImportedMessage[] => {
+  const seen = new Set(existingIds);
+  return messages.filter(msg => {
+    if (seen.has(msg.id)) {
+      return false;
+    }
+    seen.add(msg.id);
+    return true;
+  });
+};
+
 /**
  * Import a single chat session
  */
@@ -351,17 +367,9 @@ const importSingleSession = async (
   preserveIds = false,
 ): Promise<void> => {
   try {
-    let importedMessages = session.messages;
-    if (preserveIds) {
-      const seenIds = new Set<string>();
-      importedMessages = session.messages.filter(msg => {
-        if (seenIds.has(msg.id)) {
-          return false;
-        }
-        seenIds.add(msg.id);
-        return true;
-      });
-    }
+    const importedMessages = preserveIds
+      ? missingBackupMessages(session.messages)
+      : session.messages;
     const messages = importedMessages.map(toMessage);
 
     // Create a new session in the database
@@ -403,20 +411,20 @@ export const importBackupBundleData = async (raw: unknown): Promise<number> => {
       importedCount++;
       continue;
     }
-    const existingMsgIds = new Set(existing.messages.map(msg => msg.id));
-    let addedMessages = 0;
-    for (const msg of session.messages) {
-      if (!existingMsgIds.has(msg.id)) {
-        existingMsgIds.add(msg.id);
-        await chatSessionRepository.addMessageToSession(
-          session.id,
-          toMessage(msg),
-          {preserveId: true},
-        );
-        addedMessages++;
-      }
+    const missing = missingBackupMessages(
+      session.messages,
+      existing.messages.map(msg => msg.id),
+    );
+    // Exports use descending position. Append oldest first because
+    // each insert becomes the newest message.
+    for (const msg of missing.reverse()) {
+      await chatSessionRepository.addMessageToSession(
+        session.id,
+        toMessage(msg),
+        {preserveId: true},
+      );
     }
-    if (addedMessages > 0) {
+    if (missing.length > 0) {
       importedCount++;
     }
   }

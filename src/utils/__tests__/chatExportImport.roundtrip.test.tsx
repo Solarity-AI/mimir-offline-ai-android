@@ -953,6 +953,29 @@ describe('chat export -> import round trip', () => {
   });
 
   describe('backup bundle idempotent merge by id', () => {
+    it('keeps a new question before its reply when restoring a newer backup', async () => {
+      const id = seedSession('incremental', [
+        ['user', 'First question'],
+        ['assistant', reasoningTurn],
+        ['user', 'Second question'],
+        ['assistant', singleStepTurn],
+      ]);
+      // A timestamp sort cannot reconstruct positions for tied messages.
+      mockTables.messages[3].createdAt = mockTables.messages[2].createdAt;
+      const original = await openSession(id);
+      await exportMimirBackup();
+      const backup = JSON.parse(lastWrittenJson());
+
+      // The receiving phone has only the first exchange.
+      mockTables.messages.splice(2);
+      expect(await importBackupBundleData(backup)).toBe(1);
+      expect((await openSession(id)).map(m => m.id)).toEqual(
+        original.map(m => m.id),
+      );
+      expect(await importBackupBundleData(backup)).toBe(0);
+      expect(mockTables.messages).toHaveLength(4);
+    });
+
     it('preserves session and message ids, avoids duplicates on re-import, and merges only new messages', async () => {
       const bundle = buildBackupBundle({
         sessions: [
@@ -1038,6 +1061,8 @@ describe('chat export -> import round trip', () => {
         'backup-msg-1',
         'backup-msg-2',
       ]);
+
+      expect(mockTables.messages[1].text).toBe('Second message');
 
       // Importing the updated bundle again is also idempotent
       const fourthCount = await importBackupBundleData(updatedBundle);
