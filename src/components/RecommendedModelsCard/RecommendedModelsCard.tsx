@@ -6,6 +6,7 @@ import {Button, Text} from 'react-native-paper';
 import {useTheme} from '../../hooks';
 import {modelStore} from '../../store';
 import {useDownloadMemory} from '../../hooks/useDownloadMemory';
+import {matchesCatalogModel} from '../../utils/catalogMatch';
 import {evaluatePreDownloadFit} from '../../utils/preDownloadFit';
 import {formatBytes, L10nContext} from '../../utils';
 import {
@@ -93,13 +94,13 @@ export const RecommendedModelsCard: React.FC<RecommendedModelsCardProps> =
           </Text>
         </View>
         {recommended.map((entry, idx) => {
-          const existing = modelStore.models.find(
-            m => m.id === entry.id || m.filename === entry.hfFilename,
+          const matches = modelStore.models.filter(model =>
+            matchesCatalogModel(model, entry),
           );
-          const isDownloaded = Boolean(existing?.isDownloaded);
-          const isDownloading = existing
-            ? modelStore.isDownloading(existing.id)
-            : false;
+          const isDownloaded = matches.some(model => model.isDownloaded);
+          const isDownloading =
+            !isDownloaded &&
+            matches.some(model => modelStore.isDownloading(model.id));
 
           return (
             <View
