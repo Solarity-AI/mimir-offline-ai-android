@@ -1,4 +1,5 @@
 import {ResponseChannel, serveChatCompletion} from './chatCompletion';
+import {serveEmbeddings} from './embeddings';
 import {
   createRequestReader,
   decodeUtf8,
@@ -39,7 +40,7 @@ export interface ConnectionContext {
   getServedModelId(): string | undefined;
   /** Unix seconds. */
   listenerStartedAt: number;
-  /** False when the chat requests in flight are at their cap. */
+  /** False when the chat and embedding requests in flight are at their cap. */
   admit(): boolean;
   release(): void;
 }
@@ -47,6 +48,7 @@ export interface ConnectionContext {
 const ROUTES: ReadonlyMap<string, string> = new Map([
   ['/v1/models', 'GET'],
   ['/v1/chat/completions', 'POST'],
+  ['/v1/embeddings', 'POST'],
 ]);
 
 const PREFLIGHT_HEADERS = {
@@ -191,7 +193,9 @@ async function route(
     return;
   }
   try {
-    await serveChatCompletion(body, channel);
+    await (request.path === '/v1/embeddings'
+      ? serveEmbeddings(body, channel)
+      : serveChatCompletion(body, channel));
   } finally {
     ctx.release();
   }

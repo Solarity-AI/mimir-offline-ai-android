@@ -93,6 +93,12 @@ function requireMemory(
   }
 }
 
+export interface EmbeddedText {
+  vector: Float32Array;
+  /** With the start and the end token. */
+  tokenCount: number;
+}
+
 /** The start and the end token, for example `[CLS]` and `[SEP]`. */
 const SPECIAL_TOKENS = 2;
 
@@ -257,6 +263,17 @@ export class LocalEmbedder {
     return (await this.excessOf(input)) > 1 ? null : this.embed(input);
   }
 
+  /**
+   * The vector of a text as it is, without the prefix for a question or a
+   * passage. Null when the text is too long for the model.
+   */
+  async embedText(text: string): Promise<EmbeddedText | null> {
+    const count = await this.countTokens(text);
+    return this.excess(count) > 1
+      ? null
+      : {vector: await this.embed(text), tokenCount: count + SPECIAL_TOKENS};
+  }
+
   async release(): Promise<void> {
     this.loadEpoch += 1;
     const ctx = this.context;
@@ -276,9 +293,17 @@ export class LocalEmbedder {
    * of the text before.
    */
   private async excessOf(input: string): Promise<number> {
-    const {tokens} = await this.loadedContext().tokenize(input);
+    return this.excess(await this.countTokens(input));
+  }
+
+  private excess(tokenCount: number): number {
     // The engine wants 1 place more than the input has tokens.
-    return tokens.length / (this.maxTokens - SPECIAL_TOKENS - 1);
+    return tokenCount / (this.maxTokens - SPECIAL_TOKENS - 1);
+  }
+
+  private async countTokens(input: string): Promise<number> {
+    const {tokens} = await this.loadedContext().tokenize(input);
+    return tokens.length;
   }
 
   private async embed(input: string): Promise<Float32Array> {

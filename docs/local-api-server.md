@@ -8,6 +8,7 @@ Mimir can serve the loaded model over an OpenAI-compatible HTTP API. By default 
 |---|---|---|
 | `GET` | `/v1/models` | The loaded model. |
 | `POST` | `/v1/chat/completions` | Chat completion, streamed or not. |
+| `POST` | `/v1/embeddings` | Vectors of texts, from the search model. |
 
 Any other path returns `404`, and a wrong method returns `405`.
 
@@ -65,7 +66,28 @@ Sampling, penalty and thinking fields you leave out use the app's **Chat Generat
 
 With thinking on, reasoning counts against `max_tokens` and is returned in `reasoning_content`, separate from `content`. If reasoning uses the whole budget, `finish_reason` is `"length"` and `content` can be empty.
 
-## Not supported
+## Embeddings request
+
+The vectors come from the search model that Mimir uses for documents (`multilingual-e5-small`, 384 numbers per text, length 1). Download it once under **Text search for other apps** in the settings of the server; without it, requests get `503` `no_embedding_model`. No chat model has to be loaded. The search model is loaded for the request and freed after it, and `503` `not_enough_memory` says that it does not fit now.
+
+| Field | Notes |
+|---|---|
+| `input` | Required. A non-empty string, or an array of 1 to 2048 of them. Tokens instead of text are rejected with `400`. |
+| `encoding_format` | `float` (default) or `base64` (little-endian float32). |
+| `dimensions` | Only 384. |
+| `model` | Ignored: there is 1 search model. `/v1/models` lists only the chat model. |
+
+A text can have about 500 tokens. A longer one is rejected with `400` `input_too_long` instead of being cut.
+
+This model expects a prefix, and the server adds none: start a search text with `query: ` and a text to be found with `passage: `.
+
+```json
+{
+  "input": ["query: battery life", "passage: The battery lasts 2 days."]
+}
+```
+
+## Not supported in chat completions
 
 These are rejected with `400` instead of being silently ignored:
 
