@@ -47,6 +47,7 @@ const EXPECTED_SECTIONS = [
   'documentChat',
   'savedChats',
   'chatInstructions',
+  'chatThinking',
   'promptPresets',
   'editQuestion',
   'answerWith',

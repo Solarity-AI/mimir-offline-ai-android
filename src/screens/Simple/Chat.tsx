@@ -38,6 +38,7 @@ import {openMicSettings} from '../../utils/asrMicPermission';
 
 import {AnswerWith} from './AnswerWith';
 import {ChatInstructions} from './ChatInstructions';
+import {ChatThinking} from './ChatThinking';
 import {MimirMark, IconAction, ReadFailure} from './Controls';
 import {ContextBar} from './ContextBar';
 import {Conversation} from './Conversation';
@@ -670,7 +671,14 @@ export const SimpleChat = observer(() => {
             <Icon name="chevron-down" size={16} color={c.muted} />
           </Pressable>
           {canSend && !unreadable && (
-            <ChatInstructions key={draftKey} disabled={busy} />
+            <>
+              <ChatThinking
+                key={`thinking-${draftKey}`}
+                model={headerModel}
+                disabled={busy}
+              />
+              <ChatInstructions key={draftKey} disabled={busy} />
+            </>
           )}
           <IconAction
             name="square-edit-outline"

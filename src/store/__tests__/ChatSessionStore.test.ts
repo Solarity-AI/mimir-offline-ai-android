@@ -1923,6 +1923,105 @@ describe('chatSessionStore', () => {
     });
   });
 
+  describe('thinking switch of a chat', () => {
+    const chat = (id: string, settings = {}) => ({
+      id,
+      title: id,
+      date: new Date().toISOString(),
+      messages: [mockMessage],
+      messagesLoaded: true,
+      completionSettings: {...defaultCompletionSettings, ...settings},
+      settingsSource: 'custom' as const,
+    });
+
+    beforeEach(() => {
+      chatSessionStore.resetActiveSession();
+      chatSessionStore.newChatCompletionSettings = defaultCompletionSettings;
+      jest
+        .mocked(chatSessionRepository.updateSessionCompletionSettings)
+        .mockReset()
+        .mockResolvedValue(undefined);
+      jest
+        .mocked(chatSessionRepository.setSessionSettingsSource)
+        .mockReset()
+        .mockResolvedValue(undefined);
+    });
+
+    it('changes only the open chat and keeps its other settings', async () => {
+      chatSessionStore.sessions = [chat('a', {temperature: 0.2}), chat('b')];
+      await chatSessionStore.setActiveSession('a');
+      expect(chatSessionStore.thinkingEnabled).toBe(true);
+
+      await chatSessionStore.setThinkingEnabled(false);
+
+      expect(chatSessionStore.thinkingEnabled).toBe(false);
+      expect(
+        chatSessionRepository.updateSessionCompletionSettings,
+      ).toHaveBeenCalledWith(
+        'a',
+        expect.objectContaining({
+          temperature: 0.2,
+          enable_thinking: false,
+          reasoning: {enabled: false},
+        }),
+      );
+      expect(await chatSessionStore.getCurrentCompletionSettings()).toEqual(
+        expect.objectContaining({temperature: 0.2, enable_thinking: false}),
+      );
+
+      await chatSessionStore.setActiveSession('b');
+      expect(chatSessionStore.thinkingEnabled).toBe(true);
+      chatSessionStore.resetActiveSession();
+      expect(chatSessionStore.thinkingEnabled).toBe(true);
+    });
+
+    it('stays on its chat when another one is opened during the save', async () => {
+      chatSessionStore.sessions = [chat('a'), chat('b')];
+      await chatSessionStore.setActiveSession('a');
+      let saved = () => {};
+      jest
+        .mocked(chatSessionRepository.updateSessionCompletionSettings)
+        .mockReturnValueOnce(new Promise(resolve => (saved = resolve)));
+
+      const saving = chatSessionStore.setThinkingEnabled(false);
+      await chatSessionStore.setActiveSession('b');
+      saved();
+      await saving;
+
+      expect(
+        chatSessionRepository.setSessionSettingsSource,
+      ).toHaveBeenCalledWith('a', 'custom');
+      expect(chatSessionStore.thinkingEnabled).toBe(true);
+      await chatSessionStore.setActiveSession('a');
+      expect(chatSessionStore.thinkingEnabled).toBe(false);
+    });
+
+    it('keeps the old choice and rejects when it cannot be saved', async () => {
+      chatSessionStore.sessions = [chat('a')];
+      await chatSessionStore.setActiveSession('a');
+      jest
+        .mocked(chatSessionRepository.updateSessionCompletionSettings)
+        .mockRejectedValueOnce(new Error('disk full'));
+      await expect(chatSessionStore.setThinkingEnabled(false)).rejects.toThrow(
+        'disk full',
+      );
+      expect(chatSessionStore.thinkingEnabled).toBe(true);
+    });
+
+    it('applies to a new chat from its first message, and only to that chat', async () => {
+      await chatSessionStore.setThinkingEnabled(false);
+      expect(chatSessionStore.thinkingEnabled).toBe(false);
+      expect(
+        (await chatSessionStore.getCurrentCompletionSettings()).enable_thinking,
+      ).toBe(false);
+      expect(
+        chatSessionRepository.updateSessionCompletionSettings,
+      ).not.toHaveBeenCalled();
+      chatSessionStore.resetActiveSession();
+      expect(chatSessionStore.thinkingEnabled).toBe(true);
+    });
+  });
+
   describe('newChatThinkingOverride — session-creation handoff & clears', () => {
     beforeEach(() => {
       chatSessionStore.newChatPalId = undefined;

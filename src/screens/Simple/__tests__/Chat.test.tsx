@@ -112,6 +112,24 @@ it('offers instructions for the chat only while a model can answer', () => {
   expect(view.queryByTestId('chat-instructions')).toBeNull();
 });
 
+it('offers the thinking switch only for a model that can think', () => {
+  runInAction(() => {
+    modelStore.models = [
+      {...testModel, reasoning: undefined, supportsThinking: true},
+    ];
+  });
+  const view = renderChat();
+  expect(view.getByTestId('chat-thinking')).toBeTruthy();
+  act(() => {
+    runInAction(() => {
+      modelStore.models = [
+        {...testModel, reasoning: undefined, supportsThinking: false},
+      ];
+    });
+  });
+  expect(view.queryByTestId('chat-thinking')).toBeNull();
+});
+
 it('sends any of the 3 examples directly to the offline model', async () => {
   const view = renderChat();
   for (const prompt of [
