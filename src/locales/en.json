@@ -554,6 +554,10 @@
     "tested": {
       "line": "Tested on {{device}} · {{date}} · {{speed}} tokens/s"
     },
+    "onThisPhone": {
+      "load": "Last load on this phone: {{seconds}} s",
+      "speed": "Average speed on this phone: {{speed}} tokens/s"
+    },
     "kinds": {
       "text": "Text",
       "image": "Image",

@@ -23,6 +23,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {ContextParams, LlamaContext, initLlama} from 'llama.rn';
 import {
   CompletionParams,
+  type CompletionTimings,
   CompletionEngine,
   toApiCompletionParams,
 } from '../utils/completionTypes';
@@ -115,7 +116,10 @@ import {
   CrashRecovery,
   initWithFallback,
   loadSentinel,
+  type LoadStats,
   modelQuarantineKey,
+  withAnswer,
+  withLoad,
 } from '../services/capability';
 import {
   DeviceRules,
@@ -425,6 +429,8 @@ class ModelStore {
   availableMemoryCeiling: number | undefined = undefined;
   // Updated after successful model load using GGUF estimator
   largestSuccessfulLoad: number | undefined = undefined;
+  // Load time and answer speed of each model on this phone.
+  loadStats: LoadStats[] = [];
   // Estimated memory of the loaded local context; undefined when none.
   loadedModelBytes: number | undefined = undefined;
   // Projection models orphaned by the vision heal, awaiting deletion; drained
@@ -506,6 +512,7 @@ class ModelStore {
         'lastAutoReleasedModelId',
         'availableMemoryCeiling',
         'largestSuccessfulLoad',
+        'loadStats',
         'pendingProjectionCleanupIds',
       ],
       storage: AsyncStorage,
@@ -2673,6 +2680,7 @@ class ModelStore {
       // Remove model from list first
       runInAction(() => {
         this.models.splice(modelIndex, 1);
+        this.forgetLoadStats(_model.id);
       });
 
       // Release context if needed - this will handle all state cleanup
@@ -2709,6 +2717,7 @@ class ModelStore {
           runInAction(() => {
             _model.progress = 0;
             _model.isDownloaded = false; // Mark as not downloaded after successful deletion
+            this.forgetLoadStats(_model.id);
           });
 
           // Release context if needed - this will handle all state cleanup
@@ -2740,6 +2749,19 @@ class ModelStore {
     if (this.contextInitParams.selectedDraftModelId === _model.id) {
       this.setSelectedDraftModel(undefined);
     }
+  };
+
+  private forgetLoadStats(modelId: string) {
+    this.loadStats = this.loadStats.filter(entry => entry.modelId !== modelId);
+  }
+
+  /** Keep the speed of a finished answer with the loaded model's settings. */
+  recordAnswerSpeed = (timings: CompletionTimings | undefined): void => {
+    // A server's speed says nothing about this phone.
+    if (!this.activeModelId || !this.context || this.activeRemoteBinding) {
+      return;
+    }
+    this.loadStats = withAnswer(this.loadStats, this.activeModelId, timings);
   };
 
   prepareMetadataForCheck = async (model: Model): Promise<Model> => {
@@ -3672,14 +3694,20 @@ class ModelStore {
 
     let loadedCtx: LlamaContext | undefined;
     try {
-      const t0 = Date.now();
+      let t0 = Date.now();
       // The broker loads the user's selection first; on a typed llama.rn init
       // error it retries down the backend ladder to CPU (Android only).
-      const {ctx, params: loadedSettings} = await initWithFallback({
+      const {
+        ctx,
+        params: loadedSettings,
+        backend,
+      } = await initWithFallback({
         params: effectiveSettings,
         model: {filename: model.filename, key: modelQuarantineKey(model)},
-        init: settings =>
-          initLlama(
+        init: settings => {
+          // Time the attempt that loads, not the backends that failed before.
+          t0 = Date.now();
+          return initLlama(
             {
               model: filePath,
               ...settings, // Use effectiveSettings without version for llama.rn
@@ -3688,7 +3716,8 @@ class ModelStore {
             (_progress: number) => {
               //console.log('progress: ', _progress);
             },
-          ),
+          );
+        },
         deps: capabilityDeps,
       });
       loadedCtx = ctx;
@@ -3776,6 +3805,14 @@ class ModelStore {
         });
         this.activeRemoteBinding = undefined;
         this.activeContextSettings = contextInitParams;
+        this.loadStats = withLoad(this.loadStats, {
+          modelId: model.id,
+          backend,
+          nGpuLayers: loadedSettings.n_gpu_layers ?? 0,
+          nCtx: loadedSettings.n_ctx ?? 0,
+          nThreads: loadedSettings.n_threads,
+          loadMs: t1 - t0,
+        });
         this.setActiveModel(model.id);
         if (this.pendingModelId === model.id) {
           this.pendingModelId = null;
