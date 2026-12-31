@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 
 const {JEST_ENVIRONMENT} = require('../ci/fix-proof');
+const {realModules, replacedModules} = require('../ci/mocked-modules');
 const {countAdded, pick, readersOf, reasonForAll} = require('../ci/pick-tests');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -102,10 +103,12 @@ describe('pick-tests on a sample repository', () => {
       fs.writeFileSync(path.join(dir, file), text);
     }
     fs.mkdirSync(path.join(dir, 'scripts', 'ci'), {recursive: true});
-    fs.copyFileSync(
-      path.join(ROOT, 'scripts', 'ci', 'pick-tests.js'),
-      path.join(dir, 'scripts', 'ci', 'pick-tests.js'),
-    );
+    for (const name of ['pick-tests.js', 'mocked-modules.js']) {
+      fs.copyFileSync(
+        path.join(ROOT, 'scripts', 'ci', name),
+        path.join(dir, 'scripts', 'ci', name),
+      );
+    }
     git('add', '-A');
     git('commit', '-qm', 'first');
     first = git('rev-parse', 'HEAD');
@@ -207,6 +210,77 @@ describe('pick-tests on a sample repository', () => {
     });
   });
 
+  describe('for a module that the setup of Jest replaces', () => {
+    // screen.js loads store/index.js, which loads store/model.js. The setup puts
+    // a mock in the place of store/index.js. The mock and model.js load label.js.
+    const STORE_TESTS = {
+      // Keeps the mock.
+      'tests/screen.test.js':
+        "const screen = require('../src/screen');\nit('shows', () => expect(screen).toBe('mock'));\n",
+      // Removes the mock.
+      'tests/unmocked.test.js':
+        "jest.unmock('../src/store');\nconst screen = require('../src/screen');\nit('shows', () => expect(screen).toBe('real'));\n",
+      // Loads the real module, but only through a helper.
+      'tests/helped.test.js':
+        "const real = require('./helper');\nit('is real', () => expect(real.model).toBe('real'));\n",
+      // Never meets the replaced module.
+      'tests/model.test.js':
+        "const model = require('../src/store/model');\nit('is real', () => expect(model).toBe('real'));\n",
+    };
+    const MODEL = 'src/store/model.js';
+    const MODEL_TEXT = "module.exports = require('../label') && 'real';\n";
+    const SETUP = 'jest/setup.js';
+    const setup = (call = '') =>
+      `const mockLabel = require('../src/label');\n${call}`;
+    const mock = "jest.mock('../src/store', () => ({model: mockLabel}));\n";
+    let plain;
+
+    const start = setupText => {
+      first = plain;
+      change({
+        'jest.config.js':
+          "module.exports = {transform: {}, setupFiles: ['./jest/setup.js']};\n",
+        [SETUP]: setupText,
+        [MODEL]: MODEL_TEXT,
+        'src/store/index.js': "module.exports = {model: require('./model')};\n",
+        'src/label.js': "module.exports = 'mock';\n",
+        'src/screen.js': "module.exports = require('./store').model;\n",
+        'tests/helper.js':
+          "module.exports = jest.requireActual('../src/store');\n",
+        ...STORE_TESTS,
+      });
+      first = git('rev-parse', 'HEAD');
+    };
+    const newModel = {[MODEL]: `// new\n${MODEL_TEXT}`};
+
+    beforeAll(() => {
+      plain = first;
+      start(setup(mock));
+    });
+    afterAll(() => {
+      first = plain;
+    });
+
+    it('leaves out the test that keeps the mock, and runs those that load the real module', () => {
+      expect(picked(newModel)).toEqual([
+        'tests/helped.test.js',
+        'tests/model.test.js',
+        'tests/unmocked.test.js',
+      ]);
+    });
+
+    it('runs the test that keeps the mock when the mock itself loads the changed file', () => {
+      expect(
+        picked({'src/label.js': "// new\nmodule.exports = 'mock';\n"}),
+      ).toEqual(Object.keys(STORE_TESTS).sort());
+    });
+
+    it('runs every test that imports the file when the setup replaces nothing', () => {
+      start(setup());
+      expect(picked(newModel)).toEqual(Object.keys(STORE_TESTS).sort());
+    });
+  });
+
   it('runs every test for a shared file, a deleted file or a missing base', () => {
     expect(picked({'jest/helper.js': 'module.exports = 2;\n'})).toEqual(ALL);
     expect(picked({'docs/other.md': null})).toEqual(ALL);
@@ -249,6 +323,7 @@ describe('The rules of the picker', () => {
     'jest/test-utils.tsx',
     'package.json',
     'patches/a.patch',
+    'scripts/ci/mocked-modules.js',
     'scripts/ci/pick-tests.js',
     'tsconfig.json',
     'yarn.lock',
@@ -296,6 +371,53 @@ describe('The rules of the picker', () => {
       'lists.test.js',
     ]);
     expect(readersOf(['docs/a.md'], readers)).toEqual([]);
+  });
+});
+
+describe('The modules the setup of Jest replaces', () => {
+  it('are found in the real setup file', () => {
+    const names = replacedModules(
+      fs.readFileSync(path.join(ROOT, 'jest', 'setup.ts'), 'utf8'),
+    );
+    expect(names).toEqual(
+      expect.arrayContaining([
+        '../src/store',
+        '../src/database',
+        '../src/services/downloads',
+      ]),
+    );
+  });
+
+  it('do not count without a factory, inside a comment or as a package', () => {
+    expect(
+      replacedModules(
+        [
+          "jest.mock('../src/a', () => ({}));",
+          "jest.mock(\n  '../src/b',\n  () => ({}),\n);",
+          "jest.mock('../src/c');",
+          "// jest.mock('../src/d', () => ({}));",
+          "/*\njest.mock('../src/e', () => ({}));\n*/",
+          "jest.mock('package', () => ({}));",
+        ].join('\n'),
+      ),
+    ).toEqual(['../src/a', '../src/b']);
+  });
+
+  it('are real for a test that asks for them, in each way to write it', () => {
+    expect(
+      realModules(
+        [
+          "jest.unmock('../a');",
+          "jest\n  .dontMock('../b');",
+          "jest.requireActual<typeof import('../c')>(\n  '../c',\n);",
+        ].join('\n'),
+      ),
+    ).toEqual({names: ['../a', '../b', '../c'], unclear: false});
+    expect(realModules('jest.requireActual(name)').unclear).toBe(true);
+    expect(realModules("jest.mock('../a', () => ({}));")).toEqual({
+      names: [],
+      unclear: false,
+    });
   });
 });
 
