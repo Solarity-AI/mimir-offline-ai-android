@@ -101,6 +101,32 @@ it.each(TEST_DEVICES)('accepts the evidence of the $name', d => {
   expect(entry.verifiedOn.map(v => v.device)).toEqual([d.name]);
 });
 
+it.each([
+  {state: 'empty', entries: [], expectedRows: 0},
+  {state: 'populated', entries: list(result), expectedRows: 1},
+])(
+  'QA-158 explains how to contribute to the $state results table',
+  ({entries, expectedRows}) => {
+    const page = summary(entries);
+    const table = page.split('\n').filter(line => line.startsWith('|'));
+    expect(table).toHaveLength(2 + expectedRows);
+    expect(table[0]).toBe(
+      '| Model | Size | Device | Verified on | Tokens/s | Refused of 100 | Correct of 60 |',
+    );
+    expect(page.includes('0 files have complete published results')).toBe(
+      expectedRows === 0,
+    );
+    expect(page).toContain(
+      'device-gates.md#long-answers-on-an-unattended-device',
+    );
+    expect(page).toContain('device-gates.md#aggregate-desktop-checks');
+    expect(page).toContain('e2e/baselines/verified/<device>/<id>.json');
+    expect(page).toContain('e2e/baselines/verified/desk/<id>.json');
+    expect(page).toContain('node scripts/s25/build-verified-list.ts --check');
+    expect(page).toContain('pull request');
+  },
+);
+
 it('names every device that passed, and only those', () => {
   const entries = list(result, undefined, m, {
     'galaxy-a15': {...on('galaxy-a15'), newExits: 1},
