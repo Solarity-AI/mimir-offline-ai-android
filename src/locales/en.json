@@ -546,6 +546,8 @@
       "base": "Base model · {{base}}",
       "maker": "Modified by {{maker}}",
       "license": "License · {{license}}",
+      "licenseOther": "License · the maker's own terms, see the model page",
+      "licenseMissing": "License · not stated, see the model page",
       "modelPage": "Model page",
       "noMatches": "No matching models in this size.",
       "more": "Show more"

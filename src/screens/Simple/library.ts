@@ -86,6 +86,13 @@ export function hasUncensoredMarker(
   ].some(value => typeof value === 'string' && marker.test(value));
 }
 
+/** The licence a hub repository names in its tags, such as `license:mit`. */
+export const repoLicense = (repo?: Pick<HuggingFaceModel, 'tags'>) =>
+  repo?.tags
+    ?.find(tag => tag.startsWith('license:'))
+    ?.slice('license:'.length)
+    .trim() || undefined;
+
 export const labelFor = (model: Model) =>
   findRecommended(model)?.entry.displayName ??
   model.name.replace(/\.gguf$/i, '');
