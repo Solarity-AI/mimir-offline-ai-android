@@ -15,6 +15,27 @@ describe('formatBytes', () => {
     expect(formatBytes(1048576)).toBe('1.05 MB');
   });
 
+  it.each([
+    [9_990_000, '9.99 MB'],
+    [9_999_000, '10.0 MB'],
+    [99_940_000, '99.9 MB'],
+    [99_990_000, '100 MB'],
+    [999_490_000, '999 MB'],
+    [999_500_000, '1.00 GB'],
+    [999_999_999, '1.00 GB'],
+    [1_000_000_000, '1.00 GB'],
+  ] as const)(
+    'rounds the model size label for %s bytes to %s',
+    (bytes, label) => {
+      expect(formatBytes(bytes, 2, false, true)).toBe(label);
+    },
+  );
+
+  it('uses 1024 as the carry boundary for binary labels', () => {
+    expect(formatBytes(1000 * 1024, 2, true, true)).toBe('1000 KiB');
+    expect(formatBytes(1024 * 1024 - 1, 2, true, true)).toBe('1.00 MiB');
+  });
+
   it('returns 0 B for negative and non-finite inputs', () => {
     expect(formatBytes(-512)).toBe('0 B');
     expect(formatBytes(NaN)).toBe('0 B');
