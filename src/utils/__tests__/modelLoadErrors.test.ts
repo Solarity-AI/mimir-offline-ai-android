@@ -65,6 +65,31 @@ describe('diagnoseModelLoadError (plain sentence + next step)', () => {
     expect(d.provenCause).toContain('35.8 GB');
   });
 
+  it.each([0, -1, Number.NaN])(
+    'reports the engine failure without comparing against unavailable memory %p',
+    deviceMemoryBytes => {
+      const d = diagnoseModelLoadError({
+        error: new Error('Out of memory'),
+        model: {name: 'Test', filename: 'Test.gguf', size: 2 * GB},
+        deviceMemoryBytes,
+      });
+      expect(d.category).toBe('too_big');
+      expect(d.provenCause).toMatch(/engine ran out of memory/i);
+    },
+  );
+
+  it('distinguishes matching the entire memory from exceeding it', () => {
+    const input = {
+      error: new Error('Failed to load model'),
+      model: {name: 'Test', filename: 'Test.gguf', size: 8 * GB},
+    };
+    const exact = diagnoseModelLoadError({...input, deviceMemoryBytes: 8 * GB});
+    const over = diagnoseModelLoadError({...input, deviceMemoryBytes: 4 * GB});
+    expect(exact.category).toBe('too_big');
+    expect(exact.provenCause).toContain('equals phone memory');
+    expect(over.provenCause).toContain('exceeds phone memory');
+  });
+
   it('explains broken or incomplete download clearly', () => {
     const d = diagnoseModelLoadError({
       error: new Error('not a GGUF file (bad magic)'),
@@ -115,6 +140,29 @@ describe('diagnoseModelLoadError (plain sentence + next step)', () => {
 });
 
 describe('buildModelLoadReport (6 answers filled from app facts, offline)', () => {
+  it('keeps model names and multiline engine errors inside their table cells', () => {
+    const raw = 'unsupported format | part 1\r\ncheck header';
+    const diagnosis = diagnoseModelLoadError({error: new Error(raw)});
+    const report = buildModelLoadReport({
+      screen: 'Models',
+      modelName: 'Demo | Q4\nLocal',
+      filename: 'model|q4.gguf',
+      diagnosis,
+    });
+    const text = formatModelLoadReportText(report);
+    const table = text.split('\n\n')[1].split('\n');
+    expect(table).toHaveLength(8);
+    expect(table[2]).toBe(
+      '| What | Model failed to load (Demo \\| Q4 Local) |',
+    );
+    expect(table[4]).toBe(
+      '| Why | unsupported format \\| part 1 check header |',
+    );
+    expect(table[5]).toContain('model\\|q4.gguf');
+    expect(text).toContain(`Engine error: ${raw}`);
+    expect(report.why).toBe(raw);
+  });
+
   it('fills What, How, Why, Where, When, Who and formats copyable Markdown without absolute paths or old app name', () => {
     const diagnosis = diagnoseModelLoadError({
       error: new Error('Failed to load model'),
