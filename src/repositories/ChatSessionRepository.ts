@@ -447,84 +447,39 @@ class ChatSessionRepository {
     return newSession as unknown as ChatSession;
   }
 
-  // Delete a session
-  async deleteSession(id: string): Promise<void> {
-    const session = await database.collections
-      .get('chat_sessions')
-      .find(id)
-      .catch(() => null);
-
-    if (!session) {
-      return;
-    }
-
-    await database.write(async () => {
-      // Delete associated messages
-      const messages = await database.collections
-        .get('messages')
-        .query(Q.where('session_id', id))
-        .fetch();
-
-      for (const message of messages) {
-        await message.destroyPermanently();
-      }
-
-      // Delete associated completion settings
-      const settings = await database.collections
-        .get('completion_settings')
-        .query(Q.where('session_id', id))
-        .fetch();
-
-      for (const setting of settings) {
-        await setting.destroyPermanently();
-      }
-
-      // Delete the session itself
-      await session.destroyPermanently();
-    });
+  deleteSession(id: string): Promise<void> {
+    return this.deleteSessions([id]);
   }
 
-  // Delete multiple sessions in a single transaction
   async deleteSessions(ids: string[]): Promise<void> {
-    if (ids.length === 0) {
-      return;
-    }
+    if (!ids.length) return;
 
     await database.write(async () => {
-      for (const id of ids) {
-        const session = await database.collections
-          .get('chat_sessions')
-          .find(id)
-          .catch(() => null);
+      // An empty query result means the chat already went away. A failed
+      // read must reach the caller so it keeps the chat and its draft.
+      const sessions = await database.collections
+        .get('chat_sessions')
+        .query(Q.where('id', Q.oneOf([...new Set(ids)])))
+        .fetch();
+      if (!sessions.length) return;
 
-        if (!session) {
-          console.warn(`Session ${id} not found during bulk delete, skipping`);
-          continue;
-        }
+      const sessionIds = sessions.map(session => session.id);
+      const messages = await database.collections
+        .get('messages')
+        .query(Q.where('session_id', Q.oneOf(sessionIds)))
+        .fetch();
+      const settings = await database.collections
+        .get('completion_settings')
+        .query(Q.where('session_id', Q.oneOf(sessionIds)))
+        .fetch();
 
-        // Delete associated messages
-        const messages = await database.collections
-          .get('messages')
-          .query(Q.where('session_id', id))
-          .fetch();
-
-        for (const message of messages) {
-          await message.destroyPermanently();
-        }
-
-        // Delete associated completion settings
-        const settings = await database.collections
-          .get('completion_settings')
-          .query(Q.where('session_id', id))
-          .fetch();
-
-        for (const setting of settings) {
-          await setting.destroyPermanently();
-        }
-
-        // Delete the session itself
-        await session.destroyPermanently();
-      }
+      // The writer serializes operations. Only the batch commits atomically.
+      // Prepare after all reads, since preparation mutates the cached rows.
+      await database.batch(
+        [...messages, ...settings, ...sessions].map(row =>
+          row.prepareDestroyPermanently(),
+        ),
+      );
     });
   }
 
