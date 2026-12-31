@@ -2,6 +2,7 @@ import axios from 'axios';
 
 import {hfRequestUrl, hfTokenFor, urls} from '../config';
 
+import {retryAfterMs, waitOrCancel} from '../services/search/providers/http';
 import {hfUserAgent} from '../utils/hfUserAgent';
 import {
   GGUFSpecs,
@@ -80,6 +81,58 @@ const parseNextLink = (
   return sawAnyRel ? null : firstBareUrl;
 };
 
+// Back-off before each retry of a rate-limited search.
+const RATE_LIMIT_WAITS_MS = [1000, 3000];
+
+// A longer wait than this is the user's to decide, not a spinner's.
+const MAX_RATE_LIMIT_WAIT_MS = 5000;
+
+/**
+ * The wait the hub asks for: `Retry-After`, or the seconds until the window
+ * resets in `RateLimit: "api";r=0;t=42`. Null when it names none.
+ */
+const requestedWaitMs = (headers: unknown): number | null => {
+  const values = new Map(
+    Object.entries((headers ?? {}) as Record<string, unknown>).map(
+      ([name, value]) => [name.toLowerCase(), String(value)],
+    ),
+  );
+  const retryAfter = values.get('retry-after');
+  const reset = values.get('ratelimit')?.match(/;\s*t=(\d+)/)?.[1];
+  const wait =
+    (retryAfter !== undefined ? retryAfterMs(retryAfter) : null) ??
+    (reset !== undefined ? Number(reset) * 1000 : null);
+  return wait !== null && wait >= 0 ? wait : null;
+};
+
+/** Runs a hub request again after a 429, unless the wait would be long. */
+const withRateLimitRetry = async <T>(
+  request: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      if (
+        attempt >= RATE_LIMIT_WAITS_MS.length ||
+        !axios.isAxiosError(error) ||
+        error.response?.status !== 429
+      ) {
+        throw error;
+      }
+      const wait = Math.max(
+        RATE_LIMIT_WAITS_MS[attempt],
+        requestedWaitMs(error.response.headers) ?? 0,
+      );
+      if (wait > MAX_RATE_LIMIT_WAIT_MS) {
+        throw error;
+      }
+      await waitOrCancel(wait, signal);
+    }
+  }
+};
+
 /**
  * Get information from all models in the Hub.
  * The response is paginated, use the Link header to get the next pages.
@@ -92,6 +145,7 @@ const parseNextLink = (
  * limit: Limit the number of models fetched.
  * full: Whether to fetch most model data, such as all tags, the files, etc.
  * config: Whether to also fetch the repo config.
+ * signal: Stops the request and any retry after a rate limit.
  *
  * @see https://huggingface.co/docs/api-reference/api-endpoints#get-models
  */
@@ -106,6 +160,7 @@ export async function fetchModels({
   config,
   nextPageUrl,
   authToken,
+  signal,
 }: {
   search?: string;
   author?: string;
@@ -117,6 +172,7 @@ export async function fetchModels({
   config?: boolean;
   nextPageUrl?: string;
   authToken?: string | null;
+  signal?: AbortSignal;
 }): Promise<HuggingFaceModelsResponse> {
   try {
     // A Link header from the server may name the official site; keep paging
@@ -124,19 +180,24 @@ export async function fetchModels({
     const url = nextPageUrl ? hfRequestUrl(nextPageUrl) : urls.modelsList();
     const headers = hfHeaders(url, authToken);
 
-    const response = await axios.get(url, {
-      params: {
-        search,
-        author,
-        filter,
-        sort,
-        direction,
-        limit,
-        full,
-        config,
-      },
-      headers,
-    });
+    const response = await withRateLimitRetry(
+      () =>
+        axios.get(url, {
+          params: {
+            search,
+            author,
+            filter,
+            sort,
+            direction,
+            limit,
+            full,
+            config,
+          },
+          headers,
+          signal,
+        }),
+      signal,
+    );
 
     const nextLink = parseNextLink(
       response.headers as Record<string, unknown> | undefined,
@@ -147,7 +208,9 @@ export async function fetchModels({
       nextLink,
     };
   } catch (error) {
-    console.error('Error fetching models:', error);
+    if (!signal?.aborted) {
+      console.error('Error fetching models:', error);
+    }
     throw error;
   }
 }

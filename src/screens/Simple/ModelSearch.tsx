@@ -164,7 +164,9 @@ export const ModelSearch = observer((props: SearchProps) => {
         <>
           {hfStore.error ? (
             <Text style={[styles.meta, {color: c.text}]}>
-              Could not reach these models. Try the search again.
+              {hfStore.error.code === 'rateLimit'
+                ? hfStore.error.message
+                : 'Could not reach these models. Try the search again.'}
             </Text>
           ) : repo ? (
             <View

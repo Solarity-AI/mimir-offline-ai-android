@@ -101,7 +101,7 @@ const MAX_RETRY_WAIT_MS = 2000;
 const parseSecondsMs = (value: string): number | null =>
   /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) * 1000 : null;
 
-const retryAfterMs = (value: string): number | null => {
+export const retryAfterMs = (value: string): number | null => {
   const seconds = parseSecondsMs(value);
   if (seconds !== null) {
     return seconds;
@@ -133,7 +133,7 @@ const rateLimitRetryWaitMs = (res: Response): number | null => {
   return hint <= MAX_RETRY_WAIT_MS ? hint : null;
 };
 
-const waitOrCancel = (ms: number, signal?: AbortSignal | null) =>
+export const waitOrCancel = (ms: number, signal?: AbortSignal | null) =>
   new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error('cancelled'));
