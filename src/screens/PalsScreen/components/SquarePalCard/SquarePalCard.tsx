@@ -1,8 +1,9 @@
 import React, {useContext} from 'react';
-import {View, TouchableOpacity, Image, Alert} from 'react-native';
+import {View, TouchableOpacity, Image, Alert, StyleSheet} from 'react-native';
 
 import {observer} from 'mobx-react-lite';
 import {useNavigation} from '@react-navigation/native';
+import LinearGradient from 'react-native-linear-gradient';
 import {Text, Card, Chip, IconButton} from 'react-native-paper';
 
 import {
@@ -28,7 +29,7 @@ import {L10nContext} from '../../../../utils';
 import {t} from '../../../../locales';
 import {exportPal} from '../../../../utils/exportUtils';
 import {activatePalWithModel} from '../../../../utils/activatePal';
-import {getContrastColor} from '../../../../utils/colorUtils';
+import {getContrastColor, mixColors} from '../../../../utils/colorUtils';
 import {getFullThumbnailUri} from '../../../../utils/imageUtils';
 import {getPalDisplayLabel} from '../../../../utils/palshub-display';
 import {hasVideoCapability} from '../../../../utils/pal-capabilities';
@@ -157,23 +158,21 @@ const PalThumbnail: React.FC<{
     return <ChatIcon stroke={theme.colors.primary} width={18} height={18} />;
   };
 
-  // TODO: Create gradient style, or remove gradients
-  const gradientStyle = palColors
-    ? {
-        backgroundColor: gradientColors[0],
-        // Note: For true gradients, we'd need react-native-linear-gradient
-        // For now, using solid color with the first color
-      }
-    : {};
-
-  const thumbnailStyle = [styles.thumbnail, gradientStyle];
-
+  // The letter sits in the middle of the gradient, where both colors meet.
   const textColor = palColors
-    ? getContrastColor(gradientColors[0])
+    ? getContrastColor(mixColors(gradientColors[0], gradientColors[1]))
     : theme.colors.onPrimaryContainer;
 
   return (
-    <View style={thumbnailStyle}>
+    <View style={styles.thumbnail}>
+      {palColors && (
+        <LinearGradient
+          colors={gradientColors}
+          start={{x: 0, y: 0}}
+          end={{x: 1, y: 1}}
+          style={StyleSheet.absoluteFill}
+        />
+      )}
       {thumbnailUrl ? (
         <Image
           source={{uri: thumbnailUrl}}

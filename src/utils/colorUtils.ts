@@ -29,6 +29,9 @@ const parseRgb = (raw: string): [number, number, number] | null => {
   return [Number(matches[1]), Number(matches[2]), Number(matches[3])];
 };
 
+const parseColor = (raw: string): [number, number, number] | null =>
+  /^\s*rgba?\(/i.test(raw) ? parseRgb(raw) : parseHex(raw);
+
 /**
  * Converts a hex color to RGBA
  */
@@ -72,8 +75,7 @@ export const isLightColor = (color: string): boolean => {
     return true; // Default to light for undefined colors
   }
 
-  const trimmed = color.trim();
-  const rgb = /^rgba?\(/i.test(trimmed) ? parseRgb(trimmed) : parseHex(trimmed);
+  const rgb = parseColor(color);
   if (!rgb) {
     return true; // Default to light for unknown or invalid formats
   }
@@ -92,6 +94,19 @@ export const getContrastColor = (backgroundColor: string): string => {
     return '#FFFFFF'; // Default to white for undefined backgrounds
   }
   return isLightColor(backgroundColor) ? '#000000' : '#FFFFFF';
+};
+
+/**
+ * The color halfway between 2 colors; the first one when either is unknown
+ */
+export const mixColors = (first: string, second: string): string => {
+  const a = parseColor(first);
+  const b = parseColor(second);
+  if (!a || !b) {
+    return first;
+  }
+  const [red, green, blue] = a.map((part, i) => Math.round((part + b[i]) / 2));
+  return `rgb(${red}, ${green}, ${blue})`;
 };
 
 /**

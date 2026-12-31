@@ -1,5 +1,7 @@
 import React from 'react';
-import {Alert} from 'react-native';
+import {Alert, StyleSheet} from 'react-native';
+
+import LinearGradient from 'react-native-linear-gradient';
 
 import {
   render,
@@ -112,6 +114,55 @@ describe('SquarePalCard', () => {
 
       expect(getByText('Test Pal')).toBeTruthy();
       expect(getByText('A helpful test assistant')).toBeTruthy();
+    });
+
+    it('draws both colors of a pal as a gradient', () => {
+      const pal = createLocalPal({color: ['#2444DA', '#70A6F5']});
+      const {UNSAFE_getByType} = render(
+        <SquarePalCard pal={pal} onPress={mockOnPress} isLocal={true} />,
+      );
+
+      expect(UNSAFE_getByType(LinearGradient).props.colors).toEqual([
+        '#2444DA',
+        '#70A6F5',
+      ]);
+    });
+
+    it.each([
+      ['dark on a gradient that is light in the middle', '#9E204F', '#F6E1EA'],
+      ['dark on a light gradient', '#A2D29E', '#CBFFDC'],
+    ])('keeps the letter %s', (_name, first, second) => {
+      const pal = createLocalPal({color: [first, second]});
+      const {getByText} = render(
+        <SquarePalCard pal={pal} onPress={mockOnPress} isLocal={true} />,
+      );
+
+      expect(StyleSheet.flatten(getByText('T').props.style).color).toBe(
+        '#000000',
+      );
+    });
+
+    it('keeps the letter light on a dark gradient', () => {
+      const pal = createLocalPal({color: ['#253375', '#8B94C1']});
+      const {getByText} = render(
+        <SquarePalCard pal={pal} onPress={mockOnPress} isLocal={true} />,
+      );
+
+      expect(StyleSheet.flatten(getByText('T').props.style).color).toBe(
+        '#FFFFFF',
+      );
+    });
+
+    it('draws no gradient for a pal without colors', () => {
+      const {UNSAFE_queryByType} = render(
+        <SquarePalCard
+          pal={createLocalPal()}
+          onPress={mockOnPress}
+          isLocal={true}
+        />,
+      );
+
+      expect(UNSAFE_queryByType(LinearGradient)).toBeNull();
     });
 
     it('renders PalsHub pal correctly', () => {
