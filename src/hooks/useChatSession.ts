@@ -57,6 +57,7 @@ import {
   visibleStepContent,
 } from '../utils/chat';
 import {acquireKeepAwake} from '../utils/keepAwake';
+import {answerModelFile} from '../utils/modelHash';
 import {vtrace} from '../utils/voiceTrace';
 import {LLAMARN_ERROR_PATTERNS} from '../utils/llamaRnErrors';
 import {withMakerSampling} from '../utils/makerSampling';
@@ -423,6 +424,7 @@ const prepareCompletion = async ({
   // predicate (last message AND status in active set) sees a coherent
   // state from the very first frame.
   const createdAt = Date.now();
+  const modelFile = answerModelFile(model);
   const emptyTurn: MessageType.AssistantTurn = {
     author: assistant,
     createdAt,
@@ -438,6 +440,7 @@ const prepareCompletion = async ({
       // run_finished (success/maxTurns) or at the abort catch path with
       // partial content.
       multimodal: hasImages,
+      ...(modelFile ? {modelFile} : {}),
       ...(spoken ? {spoken: true} : {}),
       ...turn?.metadata,
     },

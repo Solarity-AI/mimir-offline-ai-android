@@ -110,6 +110,38 @@ describe('useChatSession — AssistantTurn integration', () => {
     );
   });
 
+  it('stores the file name and SHA-256 of the model with its answer', async () => {
+    const sha256 = 'a'.repeat(64);
+    const model = {
+      ...modelsList[0],
+      origin: ModelOrigin.HF,
+      filename: 'tiny-q4.gguf',
+      hash: undefined,
+      hfModelFile: {
+        rfilename: 'tiny-q4.gguf',
+        lfs: {oid: sha256, size: 1, pointerSize: 1},
+      },
+    };
+    modelStore.models = [model] as any;
+    modelStore.activeModelId = model.id;
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, textMessage.author, mockAssistant),
+    );
+
+    await act(async () => {
+      await result.current.handleSendPress(textMessage);
+    });
+
+    const turn = (
+      chatSessionStore.addMessageToCurrentSession as jest.Mock
+    ).mock.calls.find(([row]) => row.type === 'assistant_turn')![0];
+    expect(turn.metadata.modelFile).toEqual({
+      filename: 'tiny-q4.gguf',
+      sha256,
+      sha256From: 'listing',
+    });
+  });
+
   it('#2 run_finished with hitMaxTurns:true → metadata.hitMaxTurns written, console.warn emitted, no run_failed surfacing', async () => {
     // Engine always returns tool_calls, never a final answer — exhausts maxTurns.
     if (modelStore.context) {
