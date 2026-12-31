@@ -1,6 +1,6 @@
 import {makeAutoObservable, runInAction} from 'mobx';
 import {differenceInCalendarDays, isToday, isYesterday} from 'date-fns';
-import {AppState} from 'react-native';
+import {AppState, type AppStateStatus} from 'react-native';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -37,8 +37,9 @@ export const NEW_SESSION_TITLE = 'New Session';
 
 // Coalesce per-token writes into batched UI flushes (~33 Hz).
 const STREAMING_THROTTLE_MS = 30;
-// Nobody watches a background answer; it is only written to disk.
-const BACKGROUND_SAVE_MS = 1000;
+// Each save rewrites the whole answer, so a growing one is saved less often
+// than it is drawn.
+const STREAMING_SAVE_MS = 1000;
 
 export interface SessionMetaData {
   id: string;
@@ -177,6 +178,7 @@ class ChatSessionStore {
 
   constructor() {
     makeAutoObservable(this);
+    AppState.addEventListener('change', this.handleAppStateChange);
     this.initialize();
   }
 
@@ -866,6 +868,18 @@ class ChatSessionStore {
       }
     | null = null;
   private lastStreamingUpdateTime: number = 0;
+  /** Runs for STREAMING_SAVE_MS after a save of a growing answer. */
+  private streamingSaveTimer: NodeJS.Timeout | null = null;
+  /** The answer whose newest text is on screen but not on disk yet. */
+  private unsavedTurn: {id: string; sessionId: string} | null = null;
+
+  // Timers stop in the background, where Android can end the app.
+  private handleAppStateChange = (state: AppStateStatus): void => {
+    if (state !== 'active') {
+      this.flushStreamingUpdate();
+      this.saveUnsavedTurn();
+    }
+  };
 
   /**
    * Schedule a throttled update through the shared throttle slot. The
@@ -876,7 +890,7 @@ class ChatSessionStore {
     // JS timers do not fire in the background, where Android can end the app
     // at any moment. The arriving token has to save the answer itself.
     if (AppState.currentState === 'background') {
-      if (Date.now() - this.lastStreamingUpdateTime >= BACKGROUND_SAVE_MS) {
+      if (Date.now() - this.lastStreamingUpdateTime >= STREAMING_SAVE_MS) {
         this.flushStreamingUpdate();
       }
       return;
@@ -1028,11 +1042,65 @@ class ChatSessionStore {
         ...partial,
       };
     });
-    chatSessionRepository
-      .updateMessage(pending.id, {steps: turn.steps})
-      .catch(error =>
-        console.error('Failed to persist streaming step update to DB:', error),
+    this.saveGrowingTurn(pending.id, targetSessionId);
+  }
+
+  /** Save the first text at once, then the newest text once per interval. */
+  private saveGrowingTurn(id: string, sessionId: string): void {
+    if (this.unsavedTurn && this.unsavedTurn.id !== id) {
+      this.saveUnsavedTurn();
+    }
+    this.unsavedTurn = {id, sessionId};
+    if (AppState.currentState === 'background') {
+      this.saveUnsavedTurn();
+      return;
+    }
+    if (!this.streamingSaveTimer) {
+      this.saveUnsavedTurn();
+      this.streamingSaveTimer = setTimeout(
+        () => this.handleStreamingSaveTimer(),
+        STREAMING_SAVE_MS,
       );
+    }
+  }
+
+  private handleStreamingSaveTimer(): void {
+    this.streamingSaveTimer = null;
+    if (this.unsavedTurn) {
+      this.saveGrowingTurn(this.unsavedTurn.id, this.unsavedTurn.sessionId);
+    }
+  }
+
+  private saveUnsavedTurn(): void {
+    const unsaved = this.unsavedTurn;
+    if (!unsaved) {
+      return;
+    }
+    // Read the steps now: the turn can have changed or been deleted since.
+    const message = this.sessions
+      .find(s => s.id === unsaved.sessionId)
+      ?.messages.find(msg => msg.id === unsaved.id);
+    if (message?.type !== 'assistant_turn') {
+      this.clearStreamingSave();
+      return;
+    }
+    this.saveSteps(unsaved.id, message.steps).catch(error =>
+      console.error('Failed to persist streaming step update to DB:', error),
+    );
+  }
+
+  private clearStreamingSave(): void {
+    if (this.streamingSaveTimer) {
+      clearTimeout(this.streamingSaveTimer);
+      this.streamingSaveTimer = null;
+    }
+    this.unsavedTurn = null;
+  }
+
+  /** Writes all steps, so a save still waiting for this interval is done. */
+  private saveSteps(id: string, steps: AgentStep[]): Promise<boolean> {
+    this.clearStreamingSave();
+    return chatSessionRepository.updateMessage(id, {steps});
   }
 
   async updateMessage(
@@ -1126,7 +1194,7 @@ class ChatSessionStore {
       turn.steps = nextSteps;
     });
     try {
-      await chatSessionRepository.updateMessage(id, {steps: nextSteps});
+      await this.saveSteps(id, nextSteps);
     } catch (error) {
       console.error('Failed to persist pushAgentStep:', error);
     }
@@ -1175,7 +1243,7 @@ class ChatSessionStore {
       turn.steps = nextSteps;
     });
     try {
-      await chatSessionRepository.updateMessage(id, {steps: nextSteps});
+      await this.saveSteps(id, nextSteps);
     } catch (error) {
       console.error('Failed to persist appendToolCall:', error);
     }
@@ -1222,7 +1290,7 @@ class ChatSessionStore {
       turn.steps = nextSteps;
     });
     try {
-      await chatSessionRepository.updateMessage(id, {steps: nextSteps});
+      await this.saveSteps(id, nextSteps);
     } catch (error) {
       console.error('Failed to persist appendToolOutcome:', error);
     }
@@ -1268,7 +1336,7 @@ class ChatSessionStore {
       turn.steps = nextSteps;
     });
     try {
-      await chatSessionRepository.updateMessage(id, {steps: nextSteps});
+      await this.saveSteps(id, nextSteps);
     } catch (error) {
       console.error('Failed to persist finalizeActiveStep:', error);
     }

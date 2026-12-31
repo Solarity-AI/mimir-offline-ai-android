@@ -583,6 +583,111 @@ describe('ChatSessionStore — AssistantTurn extensions', () => {
     });
   });
 
+  // ---------- saving a growing answer ----------
+
+  describe('saving a growing answer while the app is open', () => {
+    const update = chatSessionRepository.updateMessage as jest.Mock;
+    const realState = AppState.currentState;
+    // Registered once, when the store was created.
+    const appStateListeners = (
+      AppState.addEventListener as jest.Mock
+    ).mock.calls.map(([, listener]) => listener);
+    const stream = (content: string) =>
+      chatSessionStore.updateActiveStepStreaming('turn-1', 'session1', {
+        content,
+      });
+    /** One token every 50 ms. */
+    const streamTokens = (from: number, to: number) => {
+      for (let i = from; i <= to; i++) {
+        stream(`token ${i}`);
+        jest.advanceTimersByTime(50);
+      }
+    };
+    const shown = () =>
+      (chatSessionStore.sessions[0].messages[0] as MessageType.AssistantTurn)
+        .steps[0].content;
+    // Copied at each save: the store changes the same steps array later.
+    let saved: (string | undefined)[] = [];
+
+    beforeEach(async () => {
+      jest.useFakeTimers();
+      chatSessionStore.sessions = [
+        {
+          id: 'session1',
+          title: '',
+          date: '',
+          messages: [makeAssistantTurn([{content: '', partial: true}])],
+          completionSettings: defaultCompletionSettings,
+          settingsSource: 'pal',
+        },
+      ];
+      chatSessionStore.activeSessionId = 'session1';
+      // Ends whatever an earlier test left waiting.
+      await chatSessionStore.finalizeActiveStep('turn-1', 'session1');
+      (chatSessionStore as any).lastStreamingUpdateTime = 0;
+      update.mockClear();
+      saved = [];
+      update.mockImplementation(async (_id, {steps}) => {
+        saved.push(steps[0].content);
+        return true;
+      });
+    });
+
+    afterEach(() => {
+      (AppState as any).currentState = realState;
+      jest.useRealTimers();
+    });
+
+    it('saves once a second, while the screen follows each token', () => {
+      stream('token 0');
+      jest.advanceTimersByTime(50);
+      expect(saved).toEqual(['token 0']);
+
+      for (let i = 1; i <= 60; i++) {
+        streamTokens(i, i);
+        expect(shown()).toBe(`token ${i}`);
+      }
+      // 3 seconds and 60 tokens later.
+      expect(update.mock.calls.length).toBeLessThanOrEqual(4);
+    });
+
+    it('saves the newest text when the tokens pause', () => {
+      streamTokens(1, 5);
+      expect(saved).toEqual(['token 1']);
+      jest.advanceTimersByTime(1000);
+      expect(saved).toEqual(['token 1', 'token 5']);
+      jest.advanceTimersByTime(5000);
+      expect(update).toHaveBeenCalledTimes(2);
+    });
+
+    it('saves the newest text at once when the user leaves the app', () => {
+      streamTokens(1, 5);
+      stream('token 6');
+      (AppState as any).currentState = 'background';
+      appStateListeners.forEach(listener => listener('background'));
+      expect(saved).toEqual(['token 1', 'token 6']);
+    });
+
+    it('saves the whole answer when the step ends, and nothing older after it', async () => {
+      streamTokens(1, 5);
+      stream('token 6');
+      await chatSessionStore.finalizeActiveStep('turn-1', 'session1');
+      const last = update.mock.calls[update.mock.calls.length - 1][1];
+      expect(last.steps[0]).toEqual({content: 'token 6', partial: false});
+      update.mockClear();
+      jest.advanceTimersByTime(5000);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('does not save an answer that was deleted in the meantime', () => {
+      streamTokens(1, 5);
+      update.mockClear();
+      chatSessionStore.sessions[0].messages = [];
+      jest.advanceTimersByTime(5000);
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
   // ---------- updateMessage on assistant_turn ----------
 
   describe('updateMessage on assistant_turn (#8)', () => {
