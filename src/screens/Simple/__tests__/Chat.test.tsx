@@ -789,6 +789,21 @@ describe('editing the last question', () => {
     alert.mockRestore();
   });
 
+  it('shows below the header how full the chat is, once it is measured', () => {
+    const view = renderChat();
+    expect(view.queryByTestId('context-bar')).toBeNull();
+    act(() => {
+      runInAction(() => {
+        const [answer, ...older] = chat.get();
+        chat.set([
+          {...answer, metadata: {completionResult: {used: 512}}},
+          ...older,
+        ]);
+      });
+    });
+    expect(view.getByTestId('context-bar')).toBeTruthy();
+  });
+
   it('does not send the edit to another chat opened meanwhile', async () => {
     let finish!: () => void;
     remove.mockImplementationOnce(

@@ -50,6 +50,7 @@ const EXPECTED_SECTIONS = [
   'promptPresets',
   'editQuestion',
   'answerWith',
+  'contextBar',
 ];
 
 const ALL_LANGUAGES: AvailableLanguage[] = [

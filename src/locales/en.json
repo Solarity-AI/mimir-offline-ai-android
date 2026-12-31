@@ -1956,6 +1956,11 @@
     "failedTitle": "Answer could not be replaced",
     "failed": "The last answer may still be in the chat. Try again."
   },
+  "contextBar": {
+    "label": "Chat memory",
+    "used": "{{percent}}% used",
+    "hint": "This chat is long. The model may now get a shortened version of older messages. You still see all of them."
+  },
   "promptPresets": {
     "summarize": "Summarize",
     "summarizePrompt": "Summarize this text in a few sentences:",

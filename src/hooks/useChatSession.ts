@@ -84,6 +84,7 @@ import {
   createEngineSummarizer,
   createTokenCounter,
   historyMessages,
+  LOCAL_HISTORY_SHARE,
   summaryBlock,
   toHistoryEntries,
   type CompactHistoryResult,
@@ -1357,7 +1358,11 @@ export const useChatSession = (
             formatted?.prompt && localContext.tokenize
               ? (await localContext.tokenize(formatted.prompt))?.tokens?.length
               : undefined;
-          if (!used || used <= nCtx * 0.67 || index === starts.length - 1) {
+          if (
+            !used ||
+            used <= nCtx * LOCAL_HISTORY_SHARE ||
+            index === starts.length - 1
+          ) {
             replyTemplate = formatted;
             cleanCompletionParams.messages = candidate;
             if (used) {
