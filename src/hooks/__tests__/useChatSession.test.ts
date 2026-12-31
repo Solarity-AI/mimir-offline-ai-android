@@ -76,6 +76,59 @@ describe('useChatSession', () => {
     applyChatTemplateSpy.mockClear();
   });
 
+  it.each(['session-2', null])(
+    'keeps the original settings and answer when switching to %s during a save',
+    async next => {
+      chatSessionStore.sessions = [
+        {...chatSessionStore.sessions[0], activePalId: 'original-pal'},
+        chatSessionStore.sessions[1],
+      ];
+      jest
+        .mocked(chatSessionStore.addMessageToCurrentSession)
+        .mockImplementationOnce(async () => {
+          chatSessionStore.activeSessionId = next;
+        });
+      const {result} = renderHook(() =>
+        useChatSession({current: null}, textMessage.author, mockAssistant),
+      );
+      await act(async () => {
+        await result.current.handleSendPress(textMessage);
+      });
+      expect(chatSessionStore.resolveCompletionSettings).toHaveBeenCalledWith(
+        'session-1',
+        'original-pal',
+      );
+      expect(chatSessionStore.addMessageToSession).toHaveBeenCalledWith(
+        'session-1',
+        expect.objectContaining({type: 'assistant_turn'}),
+      );
+      expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(chatSessionStore.activeSessionId).toBe(next);
+    },
+  );
+
+  it('skips the answer if the original chat was deleted during the save', async () => {
+    jest
+      .mocked(chatSessionStore.addMessageToCurrentSession)
+      .mockImplementationOnce(async () => {
+        chatSessionStore.sessions = [chatSessionStore.sessions[1]];
+        chatSessionStore.activeSessionId = 'session-2';
+      });
+    const {result} = renderHook(() =>
+      useChatSession({current: null}, textMessage.author, mockAssistant),
+    );
+    await act(async () => {
+      await result.current.handleSendPress(textMessage);
+    });
+    expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(chatSessionStore.addMessageToSession).not.toHaveBeenCalled();
+    expect(modelStore.context?.completion).not.toHaveBeenCalled();
+  });
+
   it('should send a message and update the chat session', async () => {
     const {result} = renderHook(() =>
       useChatSession({current: null}, textMessage.author, mockAssistant),
