@@ -317,6 +317,27 @@ describe('pick-tests on a sample repository', () => {
     expect(command('--base', first, '--run').code).toBe(1);
   });
 
+  it.each([
+    ['a part of the tests', 'src/total.js', '1 of 4'],
+    ['every test', 'jest/helper.js', '4 of 4'],
+  ])('uses all processors for %s', (_, file, count) => {
+    // The reporter prints how many test processes Jest may start. It is in the
+    // base commit, because a change of the Jest settings picks every test.
+    change({
+      'jest.config.js':
+        "module.exports = {transform: {}, reporters: ['<rootDir>/workers.js']};\n",
+      'workers.js':
+        'module.exports = class {\n  constructor({maxWorkers}) {\n    console.log(`workers: ${maxWorkers}`);\n  }\n};\n',
+    });
+    const base = git('rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(dir, file), `// new\n${FILES[file]}`);
+    git('commit', '-qam', 'use');
+    const run = command('--base', base, '--run');
+    expect(run.code).toBe(0);
+    expect(run.log).toContain(`Unit tests: ${count} test files`);
+    expect(run.out).toBe(`workers: ${os.availableParallelism()}`);
+  });
+
   it('is red when the picker itself fails', () => {
     change({
       'src/sum.js': 'module.exports = 1;\n',

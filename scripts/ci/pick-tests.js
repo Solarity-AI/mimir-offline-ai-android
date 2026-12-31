@@ -33,6 +33,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const JEST = 'node_modules/jest/bin/jest.js';
 const MOCKED = path.join(__dirname, 'mocked-modules.js');
+// Jest keeps 1 processor free for a person at the machine. In CI nobody is.
+const ALL_PROCESSORS = '--maxWorkers=100%';
 
 // Files every test depends on: packages and their patches, the settings of Jest,
 // Babel and TypeScript, the shared test helpers and mocks, the workflows and
@@ -350,8 +352,14 @@ function runJest({tests, all}) {
   // The coverage minimum in jest.config.js is for the full run; a part of the
   // tests always misses it.
   const args = all
-    ? ['--silent']
-    : ['--silent', '--coverage=false', '--runTestsByPath', ...tests];
+    ? ['--silent', ALL_PROCESSORS]
+    : [
+        '--silent',
+        ALL_PROCESSORS,
+        '--coverage=false',
+        '--runTestsByPath',
+        ...tests,
+      ];
   const r = spawnSync(process.execPath, [JEST, ...args], {
     cwd: ROOT,
     stdio: 'inherit',
