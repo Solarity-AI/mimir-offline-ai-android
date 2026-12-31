@@ -4,7 +4,8 @@
 //
 // A test is picked when
 //   1. Jest finds the changed file among its imports, also through other files
-//      (jest --findRelatedTests), or
+//      (jest --findRelatedTests). A module that jest/setup.ts replaces with a
+//      mock ends the way there, see mocked-modules.js, or
 //   2. it reads files from the disk, which no import shows, and it names the
 //      changed file, or lists folders and names 1 that holds the changed file.
 //      A script it starts counts as part of it. A test that lists every tracked
@@ -31,10 +32,11 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const JEST = 'node_modules/jest/bin/jest.js';
+const MOCKED = path.join(__dirname, 'mocked-modules.js');
 
 // Files every test depends on: packages and their patches, the settings of Jest,
 // Babel and TypeScript, the shared test helpers and mocks, the workflows and
-// this script.
+// this script with its helper.
 const SHARED = [
   /^\.github\/(?:workflows|actions)\//,
   /^(?:package\.json|yarn\.lock|\.nvmrc|\.npmrc|\.yarnrc)$/,
@@ -44,15 +46,15 @@ const SHARED = [
   /^tsconfig\.json$/,
   /^jest\/(?!__tests__\/)/,
   /^__mocks__\//,
-  /^scripts\/ci\/pick-tests\.js$/,
+  /^scripts\/ci\/(?:pick-tests|mocked-modules)\.js$/,
 ];
 
 const EN_TEXTS = 'src/locales/en.json';
 const LOCALE_TESTS = 'src/locales/__tests__/';
 
-// This script and its test. The test needs no other rule: all it reads is in
-// SHARED.
-const PICKER = /^scripts\/(?:ci|__tests__)\/pick-tests\./;
+// This script, its helper and their test. The test needs no other rule: all it
+// reads is in SHARED.
+const PICKER = /^scripts\/(?:ci|__tests__)\/(?:pick-tests|mocked-modules)\./;
 
 const TEXT = /\.(?:md|txt)$|^LICENSE$/;
 
@@ -291,6 +293,23 @@ function listTests(root, args = []) {
     .sort();
 }
 
+// Of these tests, those that reach 1 of the files without the modules the setup
+// of Jest replaces.
+function withoutMocked(root, tests, files) {
+  const r = spawnSync(process.execPath, [MOCKED], {
+    cwd: root,
+    encoding: 'utf8',
+    input: JSON.stringify({tests, files}),
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status !== 0) {
+    throw new Error(
+      `mocked-modules: ${r.error?.message || r.stderr || `exit ${r.status}`}`,
+    );
+  }
+  return JSON.parse(r.stdout);
+}
+
 // {tests, total, all, added, always}: the picked test files, how many there are
 // in total, why all of them are picked (null when they are not), how many app
 // texts were added when that is all that happened to them (else 0), and which
@@ -308,13 +327,17 @@ function pick(root, base) {
   const files = changed.map(c => c.file);
   const added = addedTexts(root, base, files);
   const readers = diskReaders(root);
-  const tests = listTests(root, [
-    '--findRelatedTests',
+  const targets = [
     ...(added
       ? [...files.filter(f => f !== EN_TEXTS), ...textTests(root, every)]
       : files),
     ...readersOf(files, readers),
-  ]);
+  ];
+  const tests = withoutMocked(
+    root,
+    listTests(root, ['--findRelatedTests', ...targets]),
+    targets,
+  );
   const missed = files.filter(f => every.includes(f) && !tests.includes(f));
   if (missed.length) {
     throw new Error(`Jest left out the changed test ${missed.join(', ')}`);
