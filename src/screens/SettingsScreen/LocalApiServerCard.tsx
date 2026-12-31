@@ -23,6 +23,7 @@ import {
 } from '../../store';
 import {L10nContext} from '../../utils';
 
+import {LocalApiServerEmbeddings} from './LocalApiServerEmbeddings';
 import {createStyles} from './styles';
 
 const ERROR_COPY: Record<
@@ -319,6 +320,10 @@ export const LocalApiServerCard: React.FC = observer(() => {
                 </View>
               </View>
             )}
+
+            <Divider />
+
+            <LocalApiServerEmbeddings />
           </View>
         </Card.Content>
       </Card>

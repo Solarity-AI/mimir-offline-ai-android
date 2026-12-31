@@ -9,6 +9,7 @@ import {
 
 export const DEFAULT_MAX_TOKENS = 1024;
 export const MAX_TOKENS_LIMIT = 2048;
+export const MAX_EMBEDDING_INPUTS = 2048;
 
 export interface WireError {
   status: number;
@@ -28,8 +29,16 @@ export interface ValidatedChat {
   includeUsage: boolean;
 }
 
-export type ValidatedChatRequest =
-  {ok: true; request: ValidatedChat} | {ok: false; error: WireError};
+export interface ValidatedEmbeddings {
+  texts: string[];
+  /** Vectors as base64 of little-endian float32, as the OpenAI clients ask. */
+  base64: boolean;
+}
+
+export type Validated<T> =
+  {ok: true; request: T} | {ok: false; error: WireError};
+
+export type ValidatedChatRequest = Validated<ValidatedChat>;
 
 type Json = Record<string, unknown>;
 
@@ -192,28 +201,69 @@ function requestedThinking(body: Json): boolean | undefined {
  * mistakes an ignored tool or image for a model that declined it.
  */
 export function validateChatRequest(body: unknown): ValidatedChatRequest {
+  return validated(body, toChat);
+}
+
+function toChat(body: Json): ValidatedChat {
+  rejectUnsupported(body);
+  const streamOptions = body.stream_options;
+  return {
+    messages: toMessages(body.messages),
+    nPredict: maxTokens(body),
+    stop: clientStop(body.stop),
+    sampling: sampling(body),
+    responseFormat: isObject(body.response_format)
+      ? (body.response_format as CompletionParams['response_format'])
+      : undefined,
+    enableThinking: requestedThinking(body),
+    stream: body.stream === true,
+    includeUsage:
+      isObject(streamOptions) && streamOptions.include_usage === true,
+  };
+}
+
+/** Checks an OpenAI embeddings body for a model with this vector length. */
+export function validateEmbeddingsRequest(
+  body: unknown,
+  dimensions: number,
+): Validated<ValidatedEmbeddings> {
+  return validated(body, json => {
+    if (isPresent(json.dimensions) && json.dimensions !== dimensions) {
+      unsupported(`dimensions other than ${dimensions}`);
+    }
+    const format = json.encoding_format ?? 'float';
+    if (format !== 'float' && format !== 'base64') {
+      invalid('encoding_format must be float or base64');
+    }
+    return {texts: embeddingTexts(json.input), base64: format === 'base64'};
+  });
+}
+
+function embeddingTexts(input: unknown): string[] {
+  const texts = typeof input === 'string' ? [input] : input;
+  if (!Array.isArray(texts) || texts.length === 0) {
+    invalid('input must be a string or a non-empty array of strings');
+  }
+  if (texts.length > MAX_EMBEDDING_INPUTS) {
+    invalid(`input can have at most ${MAX_EMBEDDING_INPUTS} texts`);
+  }
+  return texts.map(text => {
+    if (typeof text === 'number' || Array.isArray(text)) {
+      unsupported('input as tokens');
+    }
+    if (typeof text !== 'string' || text.trim() === '') {
+      invalid('each input must be a non-empty string');
+    }
+    return text;
+  });
+}
+
+function validated<T>(body: unknown, read: (body: Json) => T): Validated<T> {
   try {
     if (!isObject(body)) {
       invalid('request body must be a JSON object');
     }
-    rejectUnsupported(body);
-    const streamOptions = body.stream_options;
-    return {
-      ok: true,
-      request: {
-        messages: toMessages(body.messages),
-        nPredict: maxTokens(body),
-        stop: clientStop(body.stop),
-        sampling: sampling(body),
-        responseFormat: isObject(body.response_format)
-          ? (body.response_format as CompletionParams['response_format'])
-          : undefined,
-        enableThinking: requestedThinking(body),
-        stream: body.stream === true,
-        includeUsage:
-          isObject(streamOptions) && streamOptions.include_usage === true,
-      },
-    };
+    return {ok: true, request: read(body)};
   } catch (error) {
     if (error instanceof RequestError) {
       return {

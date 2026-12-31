@@ -17,6 +17,7 @@ import {
 } from './chunk';
 import {
   EmbeddingMemoryError,
+  type EmbeddedText,
   type EmbedderLoadOptions,
   type LocalEmbedder,
 } from './embed';
@@ -72,6 +73,7 @@ export interface DocumentIndexerDeps {
     | 'activeCandidate'
     | 'embedPassage'
     | 'embedQuery'
+    | 'embedText'
     | 'load'
     | 'release'
     | 'residentBytes'
@@ -90,6 +92,14 @@ export class EmptyDocumentError extends Error {
   constructor(notice = '') {
     super(notice);
     this.name = 'EmptyDocumentError';
+  }
+}
+
+/** The search model can't read a text of this length as a whole. */
+export class TextTooLongError extends Error {
+  constructor(readonly index: number) {
+    super(`Text ${index} is too long for the search model`);
+    this.name = 'TextTooLongError';
   }
 }
 
@@ -373,6 +383,34 @@ export class DocumentIndexer {
           .filter(id => !usable.has(id))
           .map(id => ({id, error: errors.get(id)})),
       };
+    });
+  }
+
+  /**
+   * The vectors of texts that belong to no document, in the same order. Null
+   * once `signal` stops it.
+   */
+  embedTexts(
+    texts: readonly string[],
+    model: SearchModel,
+    signal?: AbortSignal,
+  ): Promise<EmbeddedText[] | null> {
+    // Someone waits for the answer, as in `findChunks`.
+    return this.withModel({...model, allowTight: true}, async () => {
+      const embedded: EmbeddedText[] = [];
+      for (const [index, text] of texts.entries()) {
+        if (signal?.aborted) {
+          return null;
+        }
+        const result = await this.callModel(model, () =>
+          this.deps.embedder.embedText(text),
+        );
+        if (!result) {
+          throw new TextTooLongError(index);
+        }
+        embedded.push(result);
+      }
+      return signal?.aborted ? null : embedded;
     });
   }
 
