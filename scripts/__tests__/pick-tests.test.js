@@ -338,6 +338,93 @@ describe('pick-tests on a sample repository', () => {
     expect(run.out).toBe(`workers: ${os.availableParallelism()}`);
   });
 
+  describe('for the coverage in the summary', () => {
+    const TABLE =
+      '| Folder | Lines | Branches | Functions |\n|---|---|---|---|\n';
+    // Its test runs 3 of 4 lines, 1 of 2 branches and the only function.
+    const HALF =
+      'module.exports = n => {\n  if (n === 0) {\n    return 0;\n  }\n  return n * 2;\n};\n';
+    const HALF_TEST =
+      "const half = require('../src/a/b/c/half');\nit('doubles', () => expect(half(2)).toBe(4));\n";
+    let plain;
+
+    // What a run adds to the summary of the job.
+    const added = (base = first) => {
+      fs.rmSync(summary, {force: true});
+      const {code} = command('--base', base, '--run');
+      return {code, text: fs.readFileSync(summary, 'utf8')};
+    };
+
+    beforeAll(() => {
+      plain = first;
+      change({
+        'jest.config.js': `module.exports = {
+          transform: {},
+          collectCoverage: true,
+          coverageProvider: 'babel',
+          collectCoverageFrom: ['src/**/*.js', '!**/types.js'],
+          coverageThreshold: {global: {lines: 100}},
+        };\n`,
+        'src/a/b/c/half.js': HALF,
+        'tests/half.test.js': HALF_TEST,
+      });
+      first = git('rev-parse', 'HEAD');
+    });
+    afterAll(() => {
+      first = plain;
+    });
+
+    it('counts only the changed files, without the minimum of the full run', () => {
+      change({
+        'src/a/b/c/half.js': `// new\n${HALF}`,
+        'src/a/b/types.js': 'module.exports = 1;\n',
+      });
+      expect(added()).toEqual({
+        code: 0,
+        text: `Unit tests: 1 of 5 test files\n\nCoverage of the changed app files per folder, by the tests above:\n\n${TABLE}| \`src/a/b\` | 75% (3 of 4) | 50% (1 of 2) | 100% (1 of 1) |\n`,
+      });
+    });
+
+    it('shows a changed file that no picked test runs as not covered', () => {
+      change({
+        'src/new/lonely.js': 'module.exports = () => 1;\n',
+        'tests/alone.test.js': `// new\n${FILES['tests/alone.test.js']}`,
+      });
+      const {code, text} = added();
+      expect(code).toBe(0);
+      expect(text).toContain(
+        '| `src/new` | 0% (0 of 1) | none | 0% (0 of 1) |',
+      );
+    });
+
+    it('stays red with a table when a test fails', () => {
+      change({'src/a/b/c/half.js': HALF.replace('n * 2', 'n * 3')});
+      const {code, text} = added();
+      expect(code).toBe(1);
+      expect(text).toContain('| `src/a/b` |');
+    });
+
+    it('has no table when no app file changed', () => {
+      change({
+        'tests/alone.test.js': `// new\n${FILES['tests/alone.test.js']}`,
+      });
+      expect(added()).toEqual({
+        code: 0,
+        text: 'Unit tests: 1 of 5 test files\n',
+      });
+    });
+
+    it('counts every folder when all tests run, and keeps the minimum', () => {
+      change({'jest/helper.js': 'module.exports = 2;\n'});
+      const {code, text} = added();
+      // half.js is below the 100% of the settings.
+      expect(code).toBe(1);
+      expect(text).toContain(`Coverage of the app per folder:\n\n${TABLE}`);
+      expect(text).toContain('| `src` | 100% ');
+      expect(text).toContain('| `src/a/b` | 75% ');
+    });
+  });
+
   it('is red when the picker itself fails', () => {
     change({
       'src/sum.js': 'module.exports = 1;\n',
