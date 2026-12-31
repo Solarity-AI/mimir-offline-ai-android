@@ -1,13 +1,16 @@
-import * as RNFS from '@dr.pogodin/react-native-fs';
 import {Buffer} from 'buffer';
 
-import {documentIndexer, TextTooLongError} from '../rag';
 import {
-  EMBEDDING_MODEL_CANDIDATES,
+  documentIndexer,
   EmbeddingMemoryError,
+  TextTooLongError,
   type EmbeddedText,
-} from '../rag/embed';
-import {getSearchModel} from '../rag/searchModel';
+} from '../rag';
+import {
+  getSearchModel,
+  isSearchModelOnPhone,
+  searchModelDimensions,
+} from '../rag/searchModel';
 
 import type {ResponseChannel} from './chatCompletion';
 import {writeError, writeJson} from './http';
@@ -75,9 +78,7 @@ export async function serveEmbeddings(
   body: unknown,
   channel: ResponseChannel,
 ): Promise<void> {
-  const model = getSearchModel();
-  const {dimensions} = EMBEDDING_MODEL_CANDIDATES[model.candidateId];
-  const checked = validateEmbeddingsRequest(body, dimensions);
+  const checked = validateEmbeddingsRequest(body, searchModelDimensions);
   if (!checked.ok) {
     writeError(channel, checked.error.status, checked.error);
     return;
@@ -87,10 +88,11 @@ export async function serveEmbeddings(
   const controller = new AbortController();
   const unsubscribeClose = channel.onClose(() => controller.abort());
   try {
-    if (!(await RNFS.exists(model.modelPath))) {
+    if (!(await isSearchModelOnPhone())) {
       writeError(channel, NO_MODEL.status, NO_MODEL);
       return;
     }
+    const model = getSearchModel();
     const embedded = await documentIndexer.embedTexts(
       texts,
       model,
