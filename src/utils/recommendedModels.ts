@@ -66,6 +66,8 @@ export interface RecommendedModelEntry {
   /** The commit of `hfRepo` that holds the pinned file. */
   revision?: string;
   testedOn?: readonly TestedOn[];
+  /** The licence the maker names on the model page. */
+  license?: string;
 }
 
 export interface VerifiedModelEntry extends RecommendedModelEntry {

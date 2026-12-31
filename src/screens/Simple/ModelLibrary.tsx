@@ -48,6 +48,7 @@ import {
   isReady,
   onPhone,
   labelFor,
+  repoLicense,
   hasUncensoredMarker,
   isUncensoredModel,
 } from './library';
@@ -89,6 +90,22 @@ function kindsOfRow({entry, model}: Row): ModelKind[] {
   if (entry) return kindsOf(entry);
   const projector = model && modelStore.getProjectionModelStatus(model).state;
   return projector === 'downloaded' ? ['text', 'image'] : ['text'];
+}
+
+/**
+ * The licence of a catalog file or of the repository a file comes from. Only a
+ * search result can say that none is stated: a file on the phone may have been
+ * saved without its tags.
+ */
+function licenseLine(
+  {entry, model, remote}: Row,
+  labels: {license: string; licenseOther: string; licenseMissing: string},
+) {
+  const license =
+    entry?.license ?? repoLicense(remote?.hfModel ?? model?.hfModel);
+  if (license === 'other') return labels.licenseOther;
+  if (license) return t(labels.license, {license});
+  return remote && labels.licenseMissing;
 }
 
 const ram = {small: 6, medium: 8, large: 12};
@@ -220,7 +237,12 @@ const ModelCard = observer(
     const askDownload = () =>
       Alert.alert(
         tooLarge ? lang.models.verified.tooLarge : name,
-        [space, notice, tooLarge && lang.models.verified.confirm]
+        [
+          space,
+          licenseLine(row, lang.models.verified),
+          notice,
+          tooLarge && lang.models.verified.confirm,
+        ]
           .filter(Boolean)
           .join('\n\n'),
         [
@@ -444,6 +466,7 @@ const Details = observer(
         ? candidate.cardUrl.replace('https://huggingface.co/', '')
         : undefined);
     const page = entry?.cardUrl ?? (source && urls.modelWebPage(source));
+    const license = licenseLine(row, labels);
     const meta = [styles.meta, {color: c.muted}];
     return (
       <View style={sheet.details}>
@@ -455,6 +478,7 @@ const Details = observer(
         <Text style={meta}>
           {t(copy.source, {source: source ?? copy.local})}
         </Text>
+        {license && <Text style={meta}>{license}</Text>}
         <TestedLines records={testedOn} />
         {model && <PhoneLines modelId={model.id} />}
         {proof ? (
@@ -483,9 +507,6 @@ const Details = observer(
             <Text style={meta}>{t(labels.base, {base: proof.baseModel})}</Text>
             <Text style={meta}>
               {t(labels.maker, {maker: proof.uncensoredBy})}
-            </Text>
-            <Text style={meta}>
-              {t(labels.license, {license: proof.license})}
             </Text>
             {proof.checkedOn.map(check => (
               <Text style={meta} key={check.emulatorRamGb}>
