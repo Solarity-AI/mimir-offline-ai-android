@@ -192,6 +192,12 @@ describe('clampEffort', () => {
   it('passes undefined through', () => {
     expect(clampEffort(undefined, ['low', 'high'])).toBeUndefined();
   });
+
+  it('orders unsorted effortValues canonically before clamping', () => {
+    expect(clampEffort('xhigh', ['high', 'low', 'medium'])).toBe('high');
+    expect(clampEffort('high', ['xhigh', 'low'])).toBe('low');
+    expect(clampEffort('minimal', ['high', 'low'])).toBe('low');
+  });
 });
 
 describe('effortLevels l10n table', () => {

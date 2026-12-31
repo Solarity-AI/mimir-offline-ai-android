@@ -1,6 +1,6 @@
 import {initLlama, type ContextParams, type LlamaContext} from 'llama.rn';
+import {makeObservable, observable, runInAction} from 'mobx';
 
-import {whisperAsrEngine} from '../asr';
 import {checkNow, residentNow, withAdded} from '../memory';
 import type {MemoryCheck} from '../memory';
 
@@ -93,6 +93,12 @@ function requireMemory(
   }
 }
 
+export interface EmbeddedText {
+  vector: Float32Array;
+  /** With the start and the end token. */
+  tokenCount: number;
+}
+
 /** The start and the end token, for example `[CLS]` and `[SEP]`. */
 const SPECIAL_TOKENS = 2;
 
@@ -134,13 +140,7 @@ const defaultInitContext = (
 
 /** Next to the chat model, the voice and the speech recognition model. */
 const defaultCheckMemory = (embedBytes: number): Promise<MemoryCheck> =>
-  checkNow(
-    withAdded(residentNow(), {
-      stt: whisperAsrEngine.residentTier ?? undefined,
-      embedBytes,
-    }),
-    'load',
-  );
+  checkNow(withAdded(residentNow(), {embedBytes}), 'load');
 
 /**
  * Manages a single on-device llama.rn embedding context, gated by the memory
@@ -160,6 +160,9 @@ export class LocalEmbedder {
   private readonly checkMemory: (embedBytes: number) => Promise<MemoryCheck>;
 
   constructor(deps: EmbedderDeps = {}) {
+    makeObservable<LocalEmbedder, 'activeRuntimeBytes'>(this, {
+      activeRuntimeBytes: observable,
+    });
     this.initContext = deps.initContext ?? defaultInitContext;
     this.checkMemory = deps.checkMemory ?? defaultCheckMemory;
   }
@@ -168,6 +171,7 @@ export class LocalEmbedder {
     return this.context !== null;
   }
 
+  /** A tracked read inside a reaction. */
   get residentBytes(): number {
     return this.activeRuntimeBytes;
   }
@@ -188,10 +192,9 @@ export class LocalEmbedder {
     ) {
       // The memory check does not know the loaded search model: count it.
       const check = await this.checkMemory(runtimeBytes);
-      if (!options.allowTight) {
-        // A question loaded it in tight memory: an import would keep it there.
-        requireMemory(candidate, check);
-      }
+      // A question loaded it in tight memory: an import would keep it there,
+      // and wont_fit is refused even when allowTight is true.
+      requireMemory(candidate, check, options.allowTight);
       return check;
     }
     if (this.context) {
@@ -224,7 +227,9 @@ export class LocalEmbedder {
     this.context = ctx;
     this.candidate = candidate;
     this.loadedPath = options.modelPath;
-    this.activeRuntimeBytes = runtimeBytes;
+    runInAction(() => {
+      this.activeRuntimeBytes = runtimeBytes;
+    });
     this.maxTokens = maxTokens;
     return memCheck;
   }
@@ -235,7 +240,18 @@ export class LocalEmbedder {
     let question = text;
     let excess = await this.excessOf(prefix + question);
     while (excess > 1 && question !== '') {
-      question = question.slice(0, Math.floor(question.length / excess));
+      let cut = Math.floor(question.length / excess);
+      if (
+        cut > 0 &&
+        cut < question.length &&
+        question.charCodeAt(cut - 1) >= 0xd800 &&
+        question.charCodeAt(cut - 1) <= 0xdbff &&
+        question.charCodeAt(cut) >= 0xdc00 &&
+        question.charCodeAt(cut) <= 0xdfff
+      ) {
+        cut -= 1;
+      }
+      question = question.slice(0, cut);
       excess = await this.excessOf(prefix + question);
     }
     return this.embed(prefix + question);
@@ -247,13 +263,26 @@ export class LocalEmbedder {
     return (await this.excessOf(input)) > 1 ? null : this.embed(input);
   }
 
+  /**
+   * The vector of a text as it is, without the prefix for a question or a
+   * passage. Null when the text is too long for the model.
+   */
+  async embedText(text: string): Promise<EmbeddedText | null> {
+    const count = await this.countTokens(text);
+    return this.excess(count) > 1
+      ? null
+      : {vector: await this.embed(text), tokenCount: count + SPECIAL_TOKENS};
+  }
+
   async release(): Promise<void> {
     this.loadEpoch += 1;
     const ctx = this.context;
     this.context = null;
     this.candidate = null;
     this.loadedPath = null;
-    this.activeRuntimeBytes = 0;
+    runInAction(() => {
+      this.activeRuntimeBytes = 0;
+    });
     this.maxTokens = 0;
     if (ctx) {
       await ctx.release();
@@ -266,9 +295,17 @@ export class LocalEmbedder {
    * of the text before.
    */
   private async excessOf(input: string): Promise<number> {
-    const {tokens} = await this.loadedContext().tokenize(input);
+    return this.excess(await this.countTokens(input));
+  }
+
+  private excess(tokenCount: number): number {
     // The engine wants 1 place more than the input has tokens.
-    return tokens.length / (this.maxTokens - SPECIAL_TOKENS - 1);
+    return tokenCount / (this.maxTokens - SPECIAL_TOKENS - 1);
+  }
+
+  private async countTokens(input: string): Promise<number> {
+    const {tokens} = await this.loadedContext().tokenize(input);
+    return tokens.length;
   }
 
   private async embed(input: string): Promise<Float32Array> {

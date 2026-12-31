@@ -2,6 +2,7 @@ import axios from 'axios';
 
 import {hfRequestUrl, hfTokenFor, urls} from '../config';
 
+import {retryAfterMs, waitOrCancel} from '../services/search/providers/http';
 import {hfUserAgent} from '../utils/hfUserAgent';
 import {
   GGUFSpecs,
@@ -24,6 +25,115 @@ const hfHeaders = (
 };
 
 /**
+ * Extracts the `rel="next"` target URL from an RFC 8288 `Link` header.
+ * Preserves a bare `<url>` without any `rel` parameter for legacy responses.
+ */
+const parseNextLink = (
+  headers: Record<string, unknown> | undefined,
+): string | null => {
+  const raw = headers?.link ?? headers?.Link;
+  const linkHeader = Array.isArray(raw)
+    ? raw.filter((v): v is string => typeof v === 'string').join(', ')
+    : typeof raw === 'string'
+      ? raw
+      : '';
+  if (!linkHeader) {
+    return null;
+  }
+
+  const entryPattern =
+    /<([^>]*)>((?:\s*;\s*[^,;=]+(?:\s*=\s*(?:"[^"]*"|[^,;]*))?)*)/g;
+  const paramPattern =
+    /;\s*([^,;=]+?)(?:\s*=\s*(?:"([^"]*)"|([^,;]*)))?(?=\s*(?:;|$))/g;
+  let firstBareUrl: string | null = null;
+  let sawAnyRel = false;
+  let match: RegExpExecArray | null;
+
+  while ((match = entryPattern.exec(linkHeader)) !== null) {
+    const url = match[1].trim();
+    const params = match[2];
+    if (!url) {
+      continue;
+    }
+
+    let entryHasRel = false;
+    let paramMatch: RegExpExecArray | null;
+    paramPattern.lastIndex = 0;
+    while ((paramMatch = paramPattern.exec(params)) !== null) {
+      if (paramMatch[1].trim().toLowerCase() !== 'rel') {
+        continue;
+      }
+      entryHasRel = true;
+      sawAnyRel = true;
+      const relValue = (paramMatch[2] ?? paramMatch[3] ?? '')
+        .trim()
+        .toLowerCase();
+      if (relValue.split(/\s+/).includes('next')) {
+        return url;
+      }
+    }
+
+    if (!entryHasRel && firstBareUrl === null) {
+      firstBareUrl = url;
+    }
+  }
+
+  return sawAnyRel ? null : firstBareUrl;
+};
+
+// Back-off before each retry of a rate-limited search.
+const RATE_LIMIT_WAITS_MS = [1000, 3000];
+
+// A longer wait than this is the user's to decide, not a spinner's.
+const MAX_RATE_LIMIT_WAIT_MS = 5000;
+
+/**
+ * The wait the hub asks for: `Retry-After`, or the seconds until the window
+ * resets in `RateLimit: "api";r=0;t=42`. Null when it names none.
+ */
+const requestedWaitMs = (headers: unknown): number | null => {
+  const values = new Map(
+    Object.entries((headers ?? {}) as Record<string, unknown>).map(
+      ([name, value]) => [name.toLowerCase(), String(value)],
+    ),
+  );
+  const retryAfter = values.get('retry-after');
+  const reset = values.get('ratelimit')?.match(/;\s*t=(\d+)/)?.[1];
+  const wait =
+    (retryAfter !== undefined ? retryAfterMs(retryAfter) : null) ??
+    (reset !== undefined ? Number(reset) * 1000 : null);
+  return wait !== null && wait >= 0 ? wait : null;
+};
+
+/** Runs a hub request again after a 429, unless the wait would be long. */
+const withRateLimitRetry = async <T>(
+  request: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      if (
+        attempt >= RATE_LIMIT_WAITS_MS.length ||
+        !axios.isAxiosError(error) ||
+        error.response?.status !== 429
+      ) {
+        throw error;
+      }
+      const wait = Math.max(
+        RATE_LIMIT_WAITS_MS[attempt],
+        requestedWaitMs(error.response.headers) ?? 0,
+      );
+      if (wait > MAX_RATE_LIMIT_WAIT_MS) {
+        throw error;
+      }
+      await waitOrCancel(wait, signal);
+    }
+  }
+};
+
+/**
  * Get information from all models in the Hub.
  * The response is paginated, use the Link header to get the next pages.
  *
@@ -35,6 +145,7 @@ const hfHeaders = (
  * limit: Limit the number of models fetched.
  * full: Whether to fetch most model data, such as all tags, the files, etc.
  * config: Whether to also fetch the repo config.
+ * signal: Stops the request and any retry after a rate limit.
  *
  * @see https://huggingface.co/docs/api-reference/api-endpoints#get-models
  */
@@ -49,6 +160,7 @@ export async function fetchModels({
   config,
   nextPageUrl,
   authToken,
+  signal,
 }: {
   search?: string;
   author?: string;
@@ -60,6 +172,7 @@ export async function fetchModels({
   config?: boolean;
   nextPageUrl?: string;
   authToken?: string | null;
+  signal?: AbortSignal;
 }): Promise<HuggingFaceModelsResponse> {
   try {
     // A Link header from the server may name the official site; keep paging
@@ -67,36 +180,37 @@ export async function fetchModels({
     const url = nextPageUrl ? hfRequestUrl(nextPageUrl) : urls.modelsList();
     const headers = hfHeaders(url, authToken);
 
-    const response = await axios.get(url, {
-      params: {
-        search,
-        author,
-        filter,
-        sort,
-        direction,
-        limit,
-        full,
-        config,
-      },
-      headers,
-    });
+    const response = await withRateLimitRetry(
+      () =>
+        axios.get(url, {
+          params: {
+            search,
+            author,
+            filter,
+            sort,
+            direction,
+            limit,
+            full,
+            config,
+          },
+          headers,
+          signal,
+        }),
+      signal,
+    );
 
-    const linkHeader = response.headers.link;
-    let nextLink = null;
-
-    if (linkHeader) {
-      const match = linkHeader.match(/<([^>]*)>/);
-      if (match) {
-        nextLink = match[1];
-      }
-    }
+    const nextLink = parseNextLink(
+      response.headers as Record<string, unknown> | undefined,
+    );
 
     return {
       models: response.data as HuggingFaceModel[],
       nextLink,
     };
   } catch (error) {
-    console.error('Error fetching models:', error);
+    if (!signal?.aborted) {
+      console.error('Error fetching models:', error);
+    }
     throw error;
   }
 }
@@ -178,7 +292,7 @@ export const fetchGGUFSpecs = async (
  * @param full - Whether to fetch full model data
  * @param authToken - Optional authentication token for accessing private models
  * @param stripFields - Optional array of fields to remove from the result
- * @returns Partial HuggingFaceModel with GGUF specs converted to compatible format
+ * @returns Partial HuggingFaceModel, with `gguf` as the hub reports it
  */
 export async function fetchModelInfo({
   repoId,
@@ -211,22 +325,6 @@ export async function fetchModelInfo({
     // Remove unwanted fields
     for (const field of stripFields) {
       delete (modelData as any)[field];
-    }
-
-    // Convert GGUF field to specs format for compatibility with existing code
-    // The API returns: { "gguf": { "total": 123, "architecture": "llama", ... } }
-    // But our code expects: { "specs": { "gguf": { "total": 123, ... } } }
-    // TODO: at some point this needs to be migrated to be compatible with HF datastructure.
-    if (response.data.gguf) {
-      modelData.specs = {
-        _id: response.data._id || '',
-        id: response.data.id || repoId,
-        gguf: response.data.gguf,
-        // Include other fields that might be in the original specs format
-        ...modelData.specs,
-      };
-      // Remove the original gguf field since we've moved it to specs.gguf
-      delete (modelData as any).gguf;
     }
 
     return modelData;

@@ -143,6 +143,36 @@ describe('validate-l10n.js', () => {
     expect(result.output).toContain('placeholder mismatch');
   });
 
+  it.each([
+    ['an empty text', {common: {cancel: ''}}, '"common.cancel" is empty'],
+    ['a blank text', {common: {cancel: '  '}}, '"common.cancel" is empty'],
+    ['null', {common: {cancel: null}}, '"common.cancel" must be a text'],
+    [
+      'a group in place of a text',
+      {common: {cancel: {short: 'x'}}},
+      '"common.cancel" must be a text',
+    ],
+    [
+      'a text in place of a group',
+      {common: 'x'},
+      '"common" must be a group of texts',
+    ],
+  ])('fails on %s in a translation', (_name, content, message) => {
+    const result = runWithLocales({'ja.json': JSON.stringify(content)});
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain(`ja.json: ${message}`);
+  });
+
+  it('names keys that en.json does not have without failing', () => {
+    const result = runWithLocales({
+      'ja.json': JSON.stringify({common: {cancel: 'x', removedText: 'y'}}),
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain(
+      'ja.json: 1 keys that en.json does not have: common.removedText',
+    );
+  });
+
   it('passes when translation file has identical placeholders to en', () => {
     const enContent = fs.readFileSync(
       path.join(LOCALES_DIR, 'en.json'),

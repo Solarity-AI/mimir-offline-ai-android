@@ -137,6 +137,23 @@ describe('systemPromptResolver', () => {
     });
   });
 
+  describe('instructions of the chat', () => {
+    const pal = {systemPrompt: 'Pal prompt'} as Pal;
+    const model = {chatTemplate: {systemPrompt: 'Model prompt'}} as Model;
+
+    it('come before the prompt of a pal or a model', () => {
+      expect(
+        resolveSystemPrompt({pal, model, chatPrompt: 'Answer briefly'}),
+      ).toBe('Answer briefly');
+    });
+
+    it('leave the preset prompt in place while they are blank', () => {
+      expect(resolveSystemPrompt({model, chatPrompt: '  '})).toBe(
+        'Model prompt',
+      );
+    });
+  });
+
   describe('resolveSystemMessages', () => {
     it('should return system message array when system prompt exists', () => {
       const pal: Partial<Pal> = {

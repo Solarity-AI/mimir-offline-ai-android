@@ -1,7 +1,7 @@
 import {appSchema, tableSchema} from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 9,
+  version: 10,
   tables: [
     tableSchema({
       name: 'chat_sessions',
@@ -13,6 +13,7 @@ export default appSchema({
         {name: 'pinned', type: 'boolean'},
         {name: 'created_at', type: 'number'},
         {name: 'updated_at', type: 'number'},
+        {name: 'system_prompt', type: 'string', isOptional: true},
       ],
     }),
     tableSchema({

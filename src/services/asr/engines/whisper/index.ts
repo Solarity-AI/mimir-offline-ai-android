@@ -2,6 +2,7 @@ import {hfRequestUrl} from '../../../../config/urls';
 import {Platform} from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
+import {makeObservable, observable, observableRef, runInAction} from 'mobx';
 import {initWhisper, type WhisperContext} from 'whisper.rn';
 
 import {
@@ -55,9 +56,17 @@ export class WhisperAsrEngine implements AsrEngine {
   private stopTranscription: (() => Promise<void>) | null = null;
   private inFlight: Promise<unknown> | null = null;
 
+  constructor() {
+    makeObservable<WhisperAsrEngine, 'loadedTier' | 'lastLoad'>(this, {
+      loadedTier: observable,
+      lastLoad: observableRef,
+    });
+  }
+
   /**
    * The tier that takes memory now: null while none is loaded or loading. A
-   * load that was released in between counts until it has ended.
+   * load that was released in between counts until it has ended. A tracked
+   * read inside a reaction.
    */
   get residentTier(): AsrTier | null {
     return this.lastLoad?.tier ?? this.loadedTier;
@@ -230,19 +239,25 @@ export class WhisperAsrEngine implements AsrEngine {
         throw new Error('ASR context released while loading');
       }
       this.context = context;
-      this.loadedTier = tier;
+      runInAction(() => {
+        this.loadedTier = tier;
+      });
       return context;
     })();
     const loading = {tier, promise};
     this.loading = loading;
-    this.lastLoad = loading;
+    runInAction(() => {
+      this.lastLoad = loading;
+    });
     promise
       .finally(() => {
         if (this.loading === loading) {
           this.loading = null;
         }
         if (this.lastLoad === loading) {
-          this.lastLoad = null;
+          runInAction(() => {
+            this.lastLoad = null;
+          });
         }
       })
       .catch(() => {});
@@ -314,7 +329,9 @@ export class WhisperAsrEngine implements AsrEngine {
   private async releaseContext(): Promise<void> {
     const context = this.context;
     this.context = null;
-    this.loadedTier = null;
+    runInAction(() => {
+      this.loadedTier = null;
+    });
     if (context) {
       try {
         await context.release();

@@ -686,6 +686,46 @@ describe('DocumentIndexer', () => {
     await expectNothingLeft();
   });
 
+  describe('texts that belong to no document (#728)', () => {
+    it('get their vectors in order, without a prefix, in tight memory', async () => {
+      engine.memory = 'tight';
+      const embedded = await indexer.embedTexts(['battery', 'a price'], E5);
+      expect(engine.embedded).toEqual(['battery', 'a price']);
+      expect(embedded?.map(({tokenCount}) => tokenCount)).toEqual([3, 4]);
+      expect(embedded?.[0].vector[0]).toBeCloseTo(1);
+      expect(embedded?.[1].vector[2]).toBeCloseTo(1);
+      expect(engine.releases).toBe(1);
+    });
+
+    it('wait for a document that is being prepared', async () => {
+      const [document, embedded] = await Promise.all([
+        importFile('a.pdf', ['battery', 'screen']),
+        indexer.embedTexts(['price', 'screen'], E5),
+      ]);
+      expect(document?.status).toBe('ready');
+      expect(embedded).toHaveLength(2);
+      expect(engine.releases).toBe(engine.loads);
+    });
+
+    it('are refused when 1 is too long, and the model is freed', async () => {
+      const long = 'word '.repeat(600);
+      await expect(
+        indexer.embedTexts(['battery', long], E5),
+      ).rejects.toMatchObject({name: 'TextTooLongError', index: 1});
+      expect(engine.releases).toBe(1);
+    });
+
+    it('stop between 2 texts', async () => {
+      const controller = new AbortController();
+      engine.onEmbed = async () => controller.abort();
+      expect(
+        await indexer.embedTexts(['battery', 'price'], E5, controller.signal),
+      ).toBeNull();
+      expect(engine.embedded).toEqual(['battery']);
+      expect(engine.releases).toBe(1);
+    });
+  });
+
   it('loads the model in tight memory for a question only', async () => {
     const {id} = await importReady('a.pdf', ['battery', 'screen']);
     engine.memory = 'tight';
@@ -849,5 +889,108 @@ describe('DocumentIndexer', () => {
       'The search model bge-small-en-v1.5 is not loaded',
     );
     expect((await documentRepository.getDocument(id))?.status).toBe('failed');
+  });
+
+  it('returns nothing and skips retrying search when stopped while repairing the last broken index', async () => {
+    const good = await importReady('good.pdf', ['screen']);
+    const lost = await importReady('lost.pdf', ['battery']);
+    vectorIndex.files.delete(lost.id);
+    engine.embedded = [];
+    const stop = new AbortController();
+    engine.onEmbed = async text => {
+      if (text.startsWith('passage')) {
+        stop.abort();
+      }
+    };
+
+    const result = await indexer.findChunks(
+      'battery',
+      [good.id, lost.id],
+      E5,
+      undefined,
+      stop.signal,
+    );
+    expect(result).toEqual({chunks: [], skipped: []});
+    expect(
+      engine.embedded.filter(text => text.startsWith('query:')),
+    ).toHaveLength(1);
+    expect((await documentRepository.getDocument(lost.id))?.status).toBe(
+      'indexing',
+    );
+    expect((await documentRepository.getDocument(good.id))?.status).toBe(
+      'ready',
+    );
+  });
+
+  it('returns no skipped documents when stopped while repairing an earlier broken index', async () => {
+    const lost = await importReady('a.pdf', ['battery']);
+    const next = await importReady('b.pdf', ['screen']);
+    vectorIndex.files.clear();
+    const stop = new AbortController();
+    engine.onEmbed = async text => {
+      if (text.startsWith('passage')) {
+        stop.abort();
+      }
+    };
+
+    const result = await indexer.findChunks(
+      'battery',
+      [lost.id, next.id],
+      E5,
+      undefined,
+      stop.signal,
+    );
+    expect(result).toEqual({chunks: [], skipped: []});
+  });
+
+  it('stops before embedding or failing when stopped while reading document text', async () => {
+    const doc = await importReady('scan.pdf', ['battery'], BGE);
+    engine.embedded = [];
+    const stop = new AbortController();
+    readText.mockImplementationOnce(async () => {
+      stop.abort();
+      return {pages: [{page: 1, text: 'battery'}]};
+    });
+
+    expect(
+      await indexer.indexDocument(doc.id, E5, undefined, stop.signal),
+    ).toBe(false);
+    expect(engine.embedded).toEqual([]);
+    expect((await documentRepository.getDocument(doc.id))?.status).toBe(
+      'indexing',
+    );
+
+    const emptyStop = new AbortController();
+    readText.mockImplementationOnce(async () => {
+      emptyStop.abort();
+      return {pages: [{page: 1, text: ''}], notice: 'This file has no text.'};
+    });
+    expect(
+      await indexer.indexDocument(doc.id, E5, undefined, emptyStop.signal),
+    ).toBe(false);
+    expect((await documentRepository.getDocument(doc.id))?.status).toBe(
+      'indexing',
+    );
+  });
+
+  it('skips vector search and returns nothing when stopped while embedding the query', async () => {
+    const good = await importReady('good.pdf', ['battery']);
+    vectorIndex.search.mockClear();
+    const stop = new AbortController();
+    engine.onEmbed = async text => {
+      if (text.startsWith('query:')) {
+        stop.abort();
+      }
+    };
+
+    const result = await indexer.findChunks(
+      'battery',
+      [good.id],
+      E5,
+      undefined,
+      stop.signal,
+    );
+    expect(result).toEqual({chunks: [], skipped: []});
+    expect(vectorIndex.search).not.toHaveBeenCalled();
   });
 });

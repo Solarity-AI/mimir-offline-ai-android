@@ -526,6 +526,30 @@ describe('ModelStore', () => {
         }
       }));
 
+    it('keeps the GGUF details of hub records saved in the old structure', async () => {
+      const {makePersistable} = require('mobx-persist-store');
+      const {gguf, ...record} = mockHFModel1;
+      makePersistable.mockImplementationOnce((target: any) => {
+        // Storage hands back what the previous version saved.
+        target.models = [
+          {
+            ...presetModelFixture,
+            id: 'saved-hub-model',
+            origin: ModelOrigin.HF,
+            hfModel: {...record, specs: {_id: 'a', id: record.id, gguf}},
+          },
+          {...presetModelFixture, id: 'no-record', hfModel: undefined},
+        ];
+        return Promise.resolve();
+      });
+      const StoreClass = (modelStore as any).constructor;
+      const store = new StoreClass();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const saved = store.models.find((m: any) => m.id === 'saved-hub-model');
+      expect(saved.hfModel).toEqual({...record, gguf});
+      expect(saved.hfModel).not.toHaveProperty('specs');
+    });
+
     it('migrates the settings it restores from storage on start-up', () =>
       withAndroid(async () => {
         const {makePersistable} = require('mobx-persist-store');
@@ -1593,6 +1617,53 @@ describe('ModelStore', () => {
 
       const ids = modelStore.models.map(m => m.id);
       expect(ids).toContain('local-model');
+    });
+
+    it('keeps the projector and draft that a downloaded model still names', async () => {
+      // The rules dropped the model after it was downloaded without its
+      // companions. Pruning them left buttons that downloaded nothing (#659).
+      const companion = (filename: string, modelType: ModelType): Model => ({
+        ...ruleB,
+        id: `a/vision/${filename}`,
+        filename,
+        modelType,
+        downloadUrl: `https://example.com/${filename}`,
+        isDownloaded: false,
+        isRulePreset: true,
+      });
+      const projector = companion('mmproj.gguf', ModelType.PROJECTION);
+      const otherProjector = companion('mmproj-2.gguf', ModelType.PROJECTION);
+      const draft = companion('draft.gguf', ModelType.DRAFT);
+      const unused = companion('unused.gguf', ModelType.PROJECTION);
+      const vision: Model = {
+        ...ruleB,
+        id: 'a/vision/vision.gguf',
+        filename: 'vision.gguf',
+        isDownloaded: true,
+        isRulePreset: true,
+        supportsMultimodal: true,
+        defaultProjectionModel: projector.id,
+        compatibleProjectionModels: [projector.id, otherProjector.id],
+        defaultDraftModel: draft.id,
+      };
+      modelStore.models = [vision, projector, otherProjector, draft, unused];
+
+      modelStore.reconcilePresets([{...ruleB, isRulePreset: true}]);
+
+      expect(modelStore.models.map(m => m.id)).toEqual([
+        vision.id,
+        projector.id,
+        otherProjector.id,
+        draft.id,
+        ruleB.id,
+      ]);
+
+      (downloadManager.startDownload as jest.Mock).mockClear();
+      (downloadManager.startDownload as jest.Mock).mockResolvedValue(undefined);
+      await modelStore.checkSpaceAndDownload(projector.id);
+      const [started] = (downloadManager.startDownload as jest.Mock).mock
+        .calls[0];
+      expect(started.id).toBe(projector.id);
     });
   });
 
@@ -3444,6 +3515,37 @@ describe('ModelStore', () => {
       expect(modelStore.downloadError?.metadata?.modelId).toBe(model.id);
     });
 
+    it('logs a download that cannot start, and stays quiet for a finished one', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      (downloadManager.startDownload as jest.Mock).mockClear();
+      const model = {
+        ...basicModel,
+        isLocal: false,
+        origin: ModelOrigin.HF,
+        downloadUrl: '',
+      };
+      modelStore.models = [
+        {...model, id: 'no-url', isDownloaded: false},
+        {...model, id: 'finished', isDownloaded: true},
+      ];
+
+      await modelStore.checkSpaceAndDownload('finished');
+      expect(warn).not.toHaveBeenCalled();
+
+      await modelStore.checkSpaceAndDownload('gone');
+      expect(warn).toHaveBeenLastCalledWith(
+        expect.stringContaining('not in the list'),
+        'gone',
+      );
+      await modelStore.checkSpaceAndDownload('no-url');
+      expect(warn).toHaveBeenLastCalledWith(
+        expect.stringContaining('no download URL'),
+        'no-url',
+      );
+      expect(downloadManager.startDownload).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
     it('should not set downloadError when a download is cancelled', async () => {
       const model = {
         ...basicModel,
@@ -4087,7 +4189,7 @@ describe('ModelStore', () => {
       ]);
       return {
         ...processed,
-        specs: {gguf: model.gguf},
+        gguf: model.gguf,
         siblings: processed.siblings.map(file => {
           const details = tree.find(d => d.path === file.rfilename);
           return details

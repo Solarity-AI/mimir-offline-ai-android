@@ -1,5 +1,7 @@
 import {
+  calculateChatMessages,
   deepMerge,
+  excludeDerivedMessageProps,
   extractHFModelTitle,
   extractHFModelType,
   extractModelPrecision,
@@ -8,6 +10,9 @@ import {
   safeParseJSON,
   unwrap,
 } from '..';
+import messageStyles from '../../components/Message/styles';
+import {lightTheme} from '../theme';
+import {MessageType} from '../types';
 
 describe('formatBytes', () => {
   it('formats bytes correctly when the size is 0', () => {
@@ -367,5 +372,112 @@ describe('enrichSiblingsWithStorage', () => {
     });
     expect(enriched[0].canFitInStorage).toBe(true);
     expect(enriched[1].canFitInStorage).toBe(false);
+  });
+});
+
+describe('calculateChatMessages', () => {
+  const me = {id: 'me'};
+  const noon = new Date(2026, 0, 15, 12, 0, 0).getTime();
+  const midnight = new Date(2026, 0, 16, 0, 0, 0).getTime();
+
+  // Returns the rows from oldest to newest; the chat list is newest first.
+  const rows = (
+    older: Partial<MessageType.Text>,
+    newer: Partial<MessageType.Text>,
+    showDateHeaders = false,
+  ) => {
+    const base = {author: me, text: 'hi', type: 'text' as const};
+    return calculateChatMessages(
+      [
+        {...base, id: 'newer', ...newer},
+        {...base, id: 'older', ...older},
+      ],
+      me,
+      {showUserNames: false, showDateHeaders},
+    ).chatMessages.reverse();
+  };
+
+  it.each([
+    ['in quick succession', 60_000, true, 0],
+    ['more than a minute later', 60_001, false, 12],
+    ['after the clock moved back a second', -1_000, true, 0],
+    ['after the clock moved back an hour', -3_600_000, false, 12],
+  ])('spaces a message sent %s', (_, gap, nextMessageInGroup, groupSpacing) => {
+    const [older, newer] = rows({createdAt: noon}, {createdAt: noon + gap});
+
+    expect(older).toMatchObject({
+      id: 'older',
+      nextMessageInGroup,
+      groupSpacing,
+    });
+    expect(newer).toMatchObject({
+      id: 'newer',
+      nextMessageInGroup: false,
+      groupSpacing: 12,
+    });
+  });
+
+  it('ends a group when the author changes', () => {
+    const [older] = rows(
+      {createdAt: noon},
+      {createdAt: noon + 1_000, author: {id: 'assistant'}},
+    );
+
+    expect(older).toMatchObject({nextMessageInGroup: false, groupSpacing: 12});
+  });
+
+  it('ends a group at a date header', () => {
+    const [, older, header] = rows(
+      {createdAt: midnight - 10_000},
+      {createdAt: midnight + 10_000},
+      true,
+    );
+
+    expect(header.type).toBe('dateHeader');
+    expect(older).toMatchObject({
+      id: 'older',
+      nextMessageInGroup: false,
+      groupSpacing: 12,
+    });
+  });
+
+  it('keeps a group over midnight when no date header is shown', () => {
+    const [older] = rows(
+      {createdAt: midnight - 10_000},
+      {createdAt: midnight + 10_000},
+    );
+
+    expect(older).toMatchObject({nextMessageInGroup: true, groupSpacing: 0});
+  });
+
+  it.each([
+    ['inside a group', 10_000, 4],
+    ['at the end of a group', 120_000, 16],
+  ])('gives the row %s its bottom margin', (_, gap, marginBottom) => {
+    const [older] = rows({createdAt: noon}, {createdAt: noon + gap});
+
+    const {container} = messageStyles({
+      currentUserIsAuthor: true,
+      message: older,
+      messageWidth: 440,
+      roundBorder: true,
+      theme: lightTheme,
+    });
+
+    expect(container.marginBottom).toBe(marginBottom);
+  });
+
+  it('removes every prop it added to a message again', () => {
+    const [older] = rows({createdAt: noon}, {createdAt: noon});
+
+    expect(
+      excludeDerivedMessageProps(older as MessageType.DerivedMessage),
+    ).toEqual({
+      author: me,
+      createdAt: noon,
+      id: 'older',
+      text: 'hi',
+      type: 'text',
+    });
   });
 });

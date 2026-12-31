@@ -134,21 +134,6 @@ describe('ChatInput Thinking Toggle', () => {
     expect(getByLabelText('Enable thinking mode')).toBeTruthy();
   });
 
-  it('should show correct accessibility label when thinking is disabled', () => {
-    const {getByLabelText} = render(
-      <UserContext.Provider value={mockUser}>
-        <ChatInput
-          {...defaultProps}
-          showThinkingToggle={true}
-          isThinkingEnabled={false}
-          onThinkingToggle={jest.fn()}
-        />
-      </UserContext.Provider>,
-    );
-
-    expect(getByLabelText('Enable thinking mode')).toBeTruthy();
-  });
-
   it('should show correct accessibility label when thinking is enabled', () => {
     const {getByLabelText} = render(
       <UserContext.Provider value={mockUser}>

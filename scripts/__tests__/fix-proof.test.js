@@ -77,7 +77,7 @@ describe('fix-proof on a sample repository', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fix-proof-sample-'));
     git(dir, 'init', '-q', '-b', 'main');
     git(dir, 'config', 'user.name', 'sample');
-    git(dir, 'config', 'user.email', 'sample');
+    git(dir, 'config', 'user.email', 'sample@users.noreply.github.com');
     fs.symlinkSync(
       path.join(ROOT, 'node_modules'),
       path.join(dir, 'node_modules'),

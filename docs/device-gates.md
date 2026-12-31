@@ -325,6 +325,17 @@ With `--write` it copies the valid records to
 prints every open seat and ends with exit 1 when a seat is left. Without
 `--write` it changes nothing.
 
+### Tested phones
+
+[Tested phones](tested-phones.md) is generated from the records in
+`e2e/baselines/verified` and `e2e/baselines/catalog`. After you add a record,
+run the command below and commit the page with it. A test fails when the page is
+out of date.
+
+```sh
+node scripts/s25/build-tested-phones.ts
+```
+
 ### Aggregate desktop checks
 
 Use a dedicated local llama-server process with request logging off. Serve

@@ -1,10 +1,11 @@
 import React from 'react';
-import {Text} from 'react-native';
+import {Alert, Text} from 'react-native';
 import {observable, runInAction} from 'mobx';
 import {createDrawerNavigator} from '@react-navigation/drawer';
 
 import {act, fireEvent, render, waitFor} from '../../../../jest/test-utils';
 import {modelsList} from '../../../../jest/fixtures/models';
+import {l10n} from '../../../locales';
 import {DocumentQuestionError} from '../../../services/rag/cite';
 import {
   asrStore,
@@ -20,6 +21,7 @@ import type {MessageType} from '../../../utils/types';
 import {SimpleChat} from '../Chat';
 import {Conversation} from '../Conversation';
 import {isUncensoredModel} from '../library';
+import {applyPreset} from '../promptPresets';
 
 const mockSend = jest.fn().mockResolvedValue(undefined);
 const mockStartMic = jest.fn();
@@ -99,6 +101,35 @@ it('does not send chat to a saved remote model', () => {
   expect(mockSend).not.toHaveBeenCalled();
 });
 
+it('offers instructions for the chat only while a model can answer', () => {
+  const view = renderChat();
+  expect(view.getByTestId('chat-instructions')).toBeTruthy();
+  act(() => {
+    runInAction(() => {
+      modelStore.engine = undefined;
+    });
+  });
+  expect(view.queryByTestId('chat-instructions')).toBeNull();
+});
+
+it('offers the thinking switch only for a model that can think', () => {
+  runInAction(() => {
+    modelStore.models = [
+      {...testModel, reasoning: undefined, supportsThinking: true},
+    ];
+  });
+  const view = renderChat();
+  expect(view.getByTestId('chat-thinking')).toBeTruthy();
+  act(() => {
+    runInAction(() => {
+      modelStore.models = [
+        {...testModel, reasoning: undefined, supportsThinking: false},
+      ];
+    });
+  });
+  expect(view.queryByTestId('chat-thinking')).toBeNull();
+});
+
 it('sends any of the 3 examples directly to the offline model', async () => {
   const view = renderChat();
   for (const prompt of [
@@ -114,6 +145,54 @@ it('sends any of the 3 examples directly to the offline model', async () => {
       {localChatOnly: true},
     );
   }
+});
+
+it.each([
+  ['Summarize', 'Summarize this text in a few sentences:'],
+  ['Translate', 'Translate this text into English:'],
+  ['Rewrite', 'Rewrite this text so that it is clear and correct:'],
+])(
+  'starts a message with %s, keeps the typed text and sends nothing yet',
+  async (label, prompt) => {
+    const drafts = observable.map<string, string>();
+    const readDraft = jest.mocked(chatSessionStore.getDraft);
+    const saveDraft = jest.mocked(chatSessionStore.saveDraft);
+    readDraft.mockImplementation(id => drafts.get(id) ?? '');
+    saveDraft.mockImplementation((id, text) => {
+      drafts.set(id, text);
+    });
+    try {
+      const view = renderChat();
+      const input = () => view.getByTestId('chat-input');
+      mockSend.mockClear();
+
+      fireEvent.press(view.getByText(label));
+      expect(input().props.value).toBe(`${prompt}\n\n`);
+
+      fireEvent.changeText(input(), 'Rain is expected.');
+      fireEvent.press(view.getByText(label));
+      fireEvent.press(view.getByText(label));
+      expect(input().props.value).toBe(`${prompt}\n\nRain is expected.`);
+      expect(mockSend).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.press(view.getByTestId('send-button')));
+      expect(mockSend).toHaveBeenCalledWith(
+        {text: `${prompt}\n\nRain is expected.`, type: 'text'},
+        {localChatOnly: true},
+      );
+    } finally {
+      readDraft.mockReset().mockReturnValue('');
+      saveDraft.mockReset();
+    }
+  },
+);
+
+it('replaces one preset with another above the same text', () => {
+  const copy = l10n.en.promptPresets;
+  const first = applyPreset(copy, copy.summarizePrompt, 'Rain is expected.');
+  expect(applyPreset(copy, copy.translatePrompt, first)).toBe(
+    'Translate this text into English:\n\nRain is expected.',
+  );
 });
 
 it('recognizes imported uncensored models without matching ordinary names', () => {
@@ -373,6 +452,107 @@ describe('asking documents', () => {
     });
   });
 
+  it.each([
+    ['new chat', true],
+    ['new chat', false],
+    ['models', true],
+    ['models', false],
+    ['stay', true],
+    ['stay', false],
+  ] as const)(
+    'finishes the first document lookup after choosing %s with ready files %s',
+    async (choice, ready) => {
+      let finish!: () => void;
+      const pending = new Promise<void>(resolve => {
+        finish = resolve;
+      });
+      runInAction(() => {
+        store.searchable = [];
+        store.isLoaded = false;
+        store.searchModelState = 'checking';
+      });
+      store.open.mockImplementationOnce(async () => {
+        await pending;
+        runInAction(() => {
+          store.isLoaded = true;
+          store.searchModelState = 'ready';
+          store.searchable = ready ? [bike] : [];
+        });
+      });
+      const view = renderChat();
+      fireEvent.press(view.getByTestId('documents-ask'));
+      expect(store.open).toHaveBeenCalledTimes(1);
+      if (choice === 'new chat') {
+        fireEvent.press(view.getByLabelText('New chat'));
+        expect(store.setAsking).toHaveBeenCalledWith(null);
+      } else if (choice === 'models') {
+        fireEvent.press(view.getByLabelText('Switch model, Local model'));
+        expect(await view.findByText('Choose a downloaded model')).toBeTruthy();
+      }
+      await act(async () => {
+        finish();
+        await pending;
+      });
+      const shouldAsk = choice === 'stay' && ready;
+      expect(
+        store.setAsking.mock.calls.some(([value]) => value === 'all'),
+      ).toBe(shouldAsk);
+      expect(!!view.queryByText('Imported files')).toBe(
+        choice === 'stay' && !ready,
+      );
+      expect(!!view.queryByText('Choose a downloaded model')).toBe(
+        choice === 'models',
+      );
+      expect(!!view.queryByTestId('asked-documents')).toBe(shouldAsk);
+    },
+  );
+
+  it.each(['current', 'replaced', 'another chat'])(
+    'shows a document lookup error only for the original request (%s)',
+    async choice => {
+      let fail!: (error: Error) => void;
+      const pending = new Promise<void>((_, reject) => {
+        fail = reject;
+      });
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const original = chatSessionStore.activeSessionId;
+      const initial = store.isLoaded;
+      try {
+        runInAction(() => {
+          store.isLoaded = false;
+        });
+        store.open.mockReturnValueOnce(pending);
+        const view = renderChat();
+        fireEvent.press(view.getByTestId('documents-ask'));
+        expect(store.open).toHaveBeenCalledTimes(1);
+        if (choice === 'replaced') {
+          await act(async () =>
+            fireEvent.press(view.getByTestId('documents-ask')),
+          );
+          expect(store.setAsking).toHaveBeenCalledWith('all');
+        }
+        if (choice === 'another chat') {
+          act(() => {
+            runInAction(() => {
+              chatSessionStore.activeSessionId = 'other';
+            });
+          });
+        }
+        await act(async () => {
+          fail(new Error('Unable to open documents'));
+          await pending.catch(() => undefined);
+        });
+        expect(alert).toHaveBeenCalledTimes(choice === 'current' ? 1 : 0);
+      } finally {
+        alert.mockRestore();
+        runInAction(() => {
+          store.isLoaded = initial;
+          chatSessionStore.activeSessionId = original;
+        });
+      }
+    },
+  );
+
   const sendOne = async () => {
     const view = renderChat();
     await act(async () => fireEvent.press(view.getByTestId('documents-ask')));
@@ -511,4 +691,287 @@ it('keeps the saved question and partial answer while a retry is pending', async
   } finally {
     messages.mockRestore();
   }
+});
+
+describe('editing the last question', () => {
+  const copy = l10n.en.editQuestion;
+  const question: MessageType.Text = {
+    id: 'second',
+    author: user,
+    type: 'text',
+    text: 'Which city?',
+  };
+  const saved: MessageType.Any[] = [
+    {id: 'reply-2', author: assistant, type: 'text', text: 'Paris.'},
+    question,
+    {id: 'reply-1', author: assistant, type: 'text', text: 'Hi there.'},
+    {id: 'first', author: user, type: 'text', text: 'Hello'},
+  ];
+  const chat = observable.box<MessageType.Any[]>([], {deep: false});
+  const drafts = observable.map<string, string>();
+  const remove = jest.mocked(chatSessionStore.removeMessagesFromId);
+  const input = (view: ReturnType<typeof renderChat>) =>
+    view.getByTestId('chat-input').props.value;
+  const press = (view: ReturnType<typeof renderChat>, id: string) =>
+    act(async () => {
+      fireEvent.press(view.getByTestId(id));
+    });
+  let spy: jest.SpyInstance;
+
+  beforeEach(() => {
+    runInAction(() => {
+      chat.set(saved);
+      drafts.clear();
+      drafts.set('session-1', 'Not sent yet');
+      chatSessionStore.activeSessionId = 'session-1';
+    });
+    mockSend.mockClear();
+    jest.mocked(chatSessionStore.restoreUnsentText).mockClear();
+    spy = jest
+      .spyOn(chatSessionStore, 'currentSessionMessages', 'get')
+      .mockImplementation(() => chat.get());
+    jest
+      .mocked(chatSessionStore.getDraft)
+      .mockImplementation(id => drafts.get(id) ?? '');
+    jest.mocked(chatSessionStore.saveDraft).mockImplementation((id, text) => {
+      runInAction(() => {
+        drafts.set(id, text);
+      });
+    });
+    remove.mockReset().mockImplementation(async id => {
+      runInAction(() => {
+        const all = chat.get();
+        chat.set(all.slice(all.findIndex(m => m.id === id) + 1));
+      });
+    });
+  });
+  afterEach(() => {
+    spy.mockRestore();
+    remove.mockReset();
+    jest.mocked(chatSessionStore.getDraft).mockReset().mockReturnValue('');
+    jest.mocked(chatSessionStore.saveDraft).mockReset();
+    runInAction(() => {
+      chatSessionStore.activeSessionId = 'session-1';
+    });
+  });
+
+  it('replaces the question and its answer, and keeps the unsent draft', async () => {
+    const view = renderChat();
+    expect(view.getAllByTestId('edit-question')).toHaveLength(1);
+    await press(view, 'edit-question');
+    expect(input(view)).toBe('Which city?');
+    expect(view.getByText(copy.notice)).toBeTruthy();
+    expect(view.getByText('Paris.')).toBeTruthy();
+
+    fireEvent.changeText(view.getByTestId('chat-input'), 'Which country? ');
+    expect(remove).not.toHaveBeenCalled();
+    mockSend.mockImplementationOnce(async () => {
+      expect(chat.get().map(m => m.id)).toEqual(['reply-1', 'first']);
+    });
+    await press(view, 'send-button');
+
+    expect(remove).toHaveBeenCalledWith('second', true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend).toHaveBeenCalledWith(
+      {type: 'text', text: 'Which country?'},
+      {localChatOnly: true},
+    );
+    expect(view.queryByText(copy.notice)).toBeNull();
+    expect(input(view)).toBe('Not sent yet');
+  });
+
+  it('changes nothing when the edit is cancelled', async () => {
+    const view = renderChat();
+    await press(view, 'edit-question');
+    fireEvent.changeText(view.getByTestId('chat-input'), 'Which country?');
+    await press(view, 'edit-question-cancel');
+    expect(input(view)).toBe('Not sent yet');
+    expect(view.getByText('Paris.')).toBeTruthy();
+    expect(remove).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('keeps the edited text when the old answer cannot be removed', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    remove.mockRejectedValueOnce(new Error('disk full'));
+    const view = renderChat();
+    await press(view, 'edit-question');
+    fireEvent.changeText(view.getByTestId('chat-input'), 'Which country?');
+    await press(view, 'send-button');
+    expect(alert).toHaveBeenCalledWith(copy.failedTitle, copy.failed);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(input(view)).toBe('Which country?');
+
+    await press(view, 'send-button');
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
+  });
+
+  it('shows below the header how full the chat is, once it is measured', () => {
+    const view = renderChat();
+    expect(view.queryByTestId('context-bar')).toBeNull();
+    act(() => {
+      runInAction(() => {
+        const [answer, ...older] = chat.get();
+        chat.set([
+          {...answer, metadata: {completionResult: {used: 512}}},
+          ...older,
+        ]);
+      });
+    });
+    expect(view.getByTestId('context-bar')).toBeTruthy();
+  });
+
+  it('does not send the edit to another chat opened meanwhile', async () => {
+    let finish!: () => void;
+    remove.mockImplementationOnce(
+      () => new Promise<void>(resolve => (finish = resolve)),
+    );
+    const view = renderChat();
+    await press(view, 'edit-question');
+    await press(view, 'send-button');
+    await act(async () => {
+      runInAction(() => {
+        chatSessionStore.activeSessionId = 'session-2';
+      });
+      finish();
+    });
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(chatSessionStore.restoreUnsentText).toHaveBeenCalledWith(
+      'session-1',
+      'Which city?',
+    );
+  });
+
+  it('keeps the old answer until the model is ready', async () => {
+    const view = renderChat();
+    await press(view, 'edit-question');
+    act(() => {
+      runInAction(() => {
+        modelStore.isContextLoading = true;
+        modelStore.loadingModel = testModel;
+      });
+    });
+    await press(view, 'send-button');
+    expect(remove).not.toHaveBeenCalled();
+    act(() => {
+      runInAction(() => {
+        modelStore.isContextLoading = false;
+        modelStore.loadingModel = undefined;
+      });
+    });
+    await press(view, 'send-button');
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['damaged', {metadata: {damaged: true}}],
+    ['sent with an image', {imageUris: ['file://photo.jpg']}],
+  ])('offers no edit for a question that is %s', (_, extra) => {
+    runInAction(() => chat.set([{...question, ...extra}]));
+    expect(renderChat().queryByTestId('edit-question')).toBeNull();
+  });
+
+  describe('answering it with another model', () => {
+    const other = {...modelsList[1], name: 'Other model', isDownloaded: true};
+    const select = jest.mocked(modelStore.selectModel);
+    const pick = async (view: ReturnType<typeof renderChat>) => {
+      await press(view, 'answer-with');
+      await press(view, `answer-with-${other.id}`);
+    };
+
+    beforeEach(() => {
+      runInAction(() => {
+        modelStore.models = [testModel, other];
+      });
+      select.mockReset().mockImplementation(async model => {
+        runInAction(() => {
+          modelStore.activeModelId = model.id;
+        });
+      });
+    });
+    afterEach(() => {
+      select.mockReset().mockResolvedValue(undefined);
+    });
+
+    it('loads the chosen model, then replaces the last answer', async () => {
+      const view = renderChat();
+      await press(view, 'answer-with');
+      expect(view.queryByTestId(`answer-with-${testModel.id}`)).toBeNull();
+      expect(view.getByText(l10n.en.answerWith.hint)).toBeTruthy();
+      mockSend.mockImplementationOnce(async () => {
+        expect(modelStore.activeModelId).toBe(other.id);
+        expect(chat.get().map(m => m.id)).toEqual(['reply-1', 'first']);
+      });
+      await press(view, `answer-with-${other.id}`);
+
+      expect(select).toHaveBeenCalledWith(
+        expect.objectContaining({id: other.id}),
+      );
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      expect(mockSend).toHaveBeenCalledWith(
+        {type: 'text', text: 'Which city?'},
+        {localChatOnly: true},
+      );
+      expect(input(view)).toBe('Not sent yet');
+    });
+
+    it('keeps the old answer when the model does not load', async () => {
+      select.mockRejectedValueOnce(new Error('too large'));
+      const view = renderChat();
+      await pick(view);
+      expect(select).toHaveBeenCalledTimes(1);
+      expect(remove).not.toHaveBeenCalled();
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(view.getByText('Paris.')).toBeTruthy();
+      expect(view.getByTestId('answer-with')).toBeTruthy();
+    });
+
+    it.each([
+      [
+        'the user stops it',
+        (view: ReturnType<typeof renderChat>) => press(view, 'stop-button'),
+      ],
+      [
+        'another chat is opened',
+        async () =>
+          act(async () => {
+            runInAction(() => {
+              chatSessionStore.activeSessionId = 'session-2';
+            });
+          }),
+      ],
+    ])('keeps the old answer when %s during the load', async (_, interrupt) => {
+      let finish!: () => void;
+      select.mockImplementationOnce(
+        model =>
+          new Promise<void>(resolve => {
+            finish = () => {
+              runInAction(() => {
+                modelStore.activeModelId = model.id;
+              });
+              resolve();
+            };
+          }),
+      );
+      const view = renderChat();
+      await pick(view);
+      expect(view.getByText('Paris.')).toBeTruthy();
+      await interrupt(view);
+      await act(async () => finish());
+      expect(modelStore.activeModelId).toBe(other.id);
+      expect(remove).not.toHaveBeenCalled();
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('is offered only below an answer and with a 2nd model', () => {
+      runInAction(() => chat.set(saved.slice(1)));
+      expect(renderChat().queryByTestId('answer-with')).toBeNull();
+      runInAction(() => {
+        chat.set(saved);
+        modelStore.models = [testModel];
+      });
+      expect(renderChat().queryByTestId('answer-with')).toBeNull();
+    });
+  });
 });

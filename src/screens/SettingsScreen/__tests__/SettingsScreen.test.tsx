@@ -129,6 +129,77 @@ describe('SettingsScreen', () => {
     });
   });
 
+  describe('QA-157 pending context size edits', () => {
+    const startEdit = () => {
+      jest.useFakeTimers();
+      const screen = render(<SettingsScreen />, {
+        withSafeArea: true,
+        withNavigation: true,
+      });
+      const input = screen.getByTestId('context-size-input');
+      fireEvent.changeText(input, '512');
+      act(() => {
+        jest.advanceTimersByTime(300);
+      });
+      expect(modelStore.setNContext).not.toHaveBeenCalled();
+      return {...screen, input};
+    };
+
+    const finishEdit = () => {
+      act(() => {
+        jest.advanceTimersByTime(500);
+      });
+    };
+
+    it.each(['', '51'])('discards an edit replaced by "%s"', text => {
+      const {input} = startEdit();
+      fireEvent.changeText(input, text);
+      finishEdit();
+      expect(modelStore.setNContext).not.toHaveBeenCalled();
+    });
+
+    it('keeps the configured size after tapping outside to reset', () => {
+      const {getByText, getByDisplayValue} = startEdit();
+      fireEvent.press(getByText('Model Initialization Settings'));
+      finishEdit();
+      expect(getByDisplayValue('4096')).toBeTruthy();
+      expect(modelStore.setNContext).not.toHaveBeenCalled();
+    });
+
+    it('does not overwrite a newer increase from chat', () => {
+      const original = modelStore.contextInitParams.n_ctx;
+      const {rerender, getByDisplayValue} = startEdit();
+      try {
+        runInAction(() => {
+          modelStore.contextInitParams.n_ctx = 8192;
+        });
+        rerender(<SettingsScreen />);
+        finishEdit();
+        expect(getByDisplayValue('8192')).toBeTruthy();
+        expect(modelStore.setNContext).not.toHaveBeenCalled();
+      } finally {
+        runInAction(() => {
+          modelStore.contextInitParams.n_ctx = original;
+        });
+      }
+    });
+
+    it('saves just the latest valid edit', () => {
+      const {input} = startEdit();
+      fireEvent.changeText(input, '1024');
+      finishEdit();
+      expect(modelStore.setNContext).toHaveBeenCalledTimes(1);
+      expect(modelStore.setNContext).toHaveBeenCalledWith(1024);
+    });
+
+    it('cancels the write on unmount', () => {
+      const {unmount} = startEdit();
+      unmount();
+      finishEdit();
+      expect(modelStore.setNContext).not.toHaveBeenCalled();
+    });
+  });
+
   it('displays error for invalid context size input', async () => {
     const {getByDisplayValue, getByText} = render(<SettingsScreen />, {
       withSafeArea: true,

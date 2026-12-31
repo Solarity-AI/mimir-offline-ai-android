@@ -155,9 +155,12 @@ export const calculateChatMessages = (
         'day',
       );
 
+      // A date header between 2 messages ends the group. The gap is absolute
+      // because the clock of the phone can be set back between them.
       nextMessageInGroup =
         nextMessageSameAuthor &&
-        nextMessage!.createdAt! - message.createdAt! <= 60000;
+        !(nextMessageDifferentDay && showDateHeaders) &&
+        Math.abs(nextMessage!.createdAt! - message.createdAt!) <= 60000;
     }
 
     if (isFirst && messageHasCreatedAt && showDateHeaders) {
@@ -174,8 +177,8 @@ export const calculateChatMessages = (
       {
         ...message,
         nextMessageInGroup,
-        // TODO: Check this
-        offset: !nextMessageInGroup ? 12 : 0,
+        // Extra space below the last message of a group
+        groupSpacing: !nextMessageInGroup ? 12 : 0,
         showName:
           notMyMessage &&
           showUserNames &&
@@ -223,7 +226,8 @@ export const excludeDerivedMessageProps = (
   message: MessageType.DerivedMessage,
 ) => {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const {nextMessageInGroup, offset, showName, showStatus, ...rest} = message;
+  const {nextMessageInGroup, groupSpacing, showName, showStatus, ...rest} =
+    message;
   return {...rest} as MessageType.Any;
 };
 
@@ -485,7 +489,7 @@ export function hfAsModel(
     repo: repo,
     name: extractHFModelTitle(modelFile.displayName ?? modelFile.rfilename),
     size: getModelFileTotalSize(modelFile) ?? modelFile.size ?? 0,
-    params: hfModel.specs?.gguf?.total ?? 0,
+    params: hfModel.gguf?.total ?? 0,
     isDownloaded: false,
     downloadUrl: modelFile.url ?? '',
     hfUrl: hfModel.url ?? '',

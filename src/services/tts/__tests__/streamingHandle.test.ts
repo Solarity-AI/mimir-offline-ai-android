@@ -218,4 +218,69 @@ describe('createEngineStreamingHandle', () => {
     finishPlayback();
     await finPromise;
   });
+
+  it('skips acquire and engine load when isStopped turns true while waiting', async () => {
+    let release!: () => void;
+    let stopped = false;
+    const waitEngine = {
+      id: 'kokoro',
+      loadInto: jest.fn().mockResolvedValue(undefined),
+    } as unknown as Engine;
+
+    const handle = createEngineStreamingHandle(
+      waitEngine,
+      'voice-1',
+      {isStopped: () => stopped},
+      new Promise<void>(resolve => {
+        release = resolve;
+      }),
+    );
+
+    stopped = true;
+    handle.appendText('Should not speak.');
+    release();
+    await handle.finalize();
+
+    expect(waitEngine.loadInto).not.toHaveBeenCalled();
+    expect(__getCreatedStreams()).toHaveLength(0);
+  });
+
+  it('does not append or finalize the stream once isStopped turns true after stream creation', async () => {
+    let releaseLoad!: () => void;
+    const loadGate = new Promise<void>(resolve => {
+      releaseLoad = resolve;
+    });
+    let stopped = false;
+    const deferredEngine = {
+      id: 'kokoro',
+      loadInto: jest.fn(() => loadGate),
+    } as unknown as Engine;
+
+    const origImpl = (
+      Speech.createSpeechStream as jest.Mock
+    ).getMockImplementation();
+    (Speech.createSpeechStream as jest.Mock).mockImplementationOnce(
+      (voiceId?: string, opts?: Record<string, unknown>) => {
+        const created = origImpl!(voiceId, opts);
+        Promise.resolve().then(() => {
+          stopped = true;
+        });
+        return created;
+      },
+    );
+
+    const handle = createEngineStreamingHandle(deferredEngine, 'voice-1', {
+      isStopped: () => stopped,
+    });
+    handle.appendText('Hello.');
+    const finPromise = handle.finalize();
+
+    releaseLoad();
+    await finPromise;
+    handle.appendText('After stop.');
+
+    const [stream] = __getCreatedStreams();
+    expect(stream!.append).toHaveBeenCalledTimes(1);
+    expect(stream!.finalize).not.toHaveBeenCalled();
+  });
 });

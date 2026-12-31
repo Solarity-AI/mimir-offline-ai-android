@@ -13,7 +13,8 @@ export const documentIndexer = new DocumentIndexer({
   stopReading: stopReadingDocument,
 });
 
-export {EmptyDocumentError, documentPath} from './indexer';
+export {EmbeddingMemoryError, type EmbeddedText} from './embed';
+export {EmptyDocumentError, TextTooLongError, documentPath} from './indexer';
 export type {
   DocumentIndexer,
   DocumentMatches,

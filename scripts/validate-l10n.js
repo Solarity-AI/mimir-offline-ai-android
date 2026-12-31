@@ -29,6 +29,38 @@ function getValueAtPath(obj, keyPath) {
   return keyPath.split('.').reduce((o, k) => o && o[k], obj);
 }
 
+const isGroup = value => typeof value === 'object' && value !== null;
+
+/**
+ * Compares a translation with English. `broken` texts replace the English text
+ * with nothing or crash a screen, so they are errors. `unknown` keys have no
+ * English text and are never shown.
+ */
+function compareShape(enGroup, langGroup, prefix = '') {
+  const broken = [];
+  const unknown = [];
+  for (const [key, value] of Object.entries(langGroup)) {
+    const fullKey = `${prefix}${key}`;
+    if (!Object.prototype.hasOwnProperty.call(enGroup, key)) {
+      unknown.push(fullKey);
+      continue;
+    }
+    const enValue = enGroup[key];
+    if (isGroup(enValue) && isGroup(value)) {
+      const inner = compareShape(enValue, value, `${fullKey}.`);
+      broken.push(...inner.broken);
+      unknown.push(...inner.unknown);
+    } else if (isGroup(enValue)) {
+      broken.push(`"${fullKey}" must be a group of texts`);
+    } else if (typeof value !== 'string') {
+      broken.push(`"${fullKey}" must be a text`);
+    } else if (!value.trim() && enValue.trim()) {
+      broken.push(`"${fullKey}" is empty`);
+    }
+  }
+  return {broken, unknown};
+}
+
 let errors = 0;
 
 // 1. Validate JSON parsing
@@ -89,7 +121,20 @@ for (const lang of langFiles) {
     );
   }
 
-  // 3. Check placeholder consistency (errors - mismatched placeholders are bugs)
+  // 3. Check that every translation can stand in for its English text
+  const {broken, unknown} = compareShape(en, langData);
+  for (const problem of broken) {
+    console.error(`${lang}.json: ${problem}`);
+    errors++;
+  }
+  if (unknown.length > 0) {
+    console.warn(
+      `${lang}.json: ${unknown.length} keys that en.json does not have: ` +
+        unknown.join(', '),
+    );
+  }
+
+  // 4. Check placeholder consistency (errors - mismatched placeholders are bugs)
   for (const key of langKeys) {
     const enValue = getValueAtPath(en, key);
     const langValue = getValueAtPath(langData, key);

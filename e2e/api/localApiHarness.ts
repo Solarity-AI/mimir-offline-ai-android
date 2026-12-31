@@ -2,8 +2,8 @@
  * Serves the app's real local API connection code
  * (src/services/localApiServer) on a Node TCP server with a stub model.
  *
- * Only the 2 modules that need React Native are replaced: the store and the
- * completion engines. HTTP parsing, routing, auth, validation, the wire format
+ * Only the modules that need React Native are replaced: the store, the
+ * completion engines and the search model. HTTP parsing, routing, auth, validation, the wire format
  * and the generation queue are the app's own code.
  */
 
@@ -24,6 +24,10 @@ export const STUB_MODEL_ID = 'stub-model';
 export const STUB_API_KEY = 'stub-key';
 export const STUB_CHUNKS = ['Hello', ' from', ' Mimir ✓'];
 export const STUB_USAGE = {prompt: 7, completion: 3};
+export const STUB_EMBEDDING_MODEL_ID = 'stub-search-model';
+export const STUB_EMBEDDING_TOKENS = 4;
+/** Exact as float32, so they survive the base64 form unchanged. */
+export const STUB_VECTOR = [0.5, -0.25, 0];
 
 // Declared here, not imported: the connection module's types reach the whole
 // app store, which this package's typecheck cannot compile.
@@ -47,9 +51,9 @@ interface ConnectionModule {
 /** Makes later `require` calls for an app module return `exports`. */
 function replaceModule(modulePath: string, exports: object): void {
   const id = require.resolve(path.join(SRC, modulePath));
-  const replacement = new (module.constructor as new (
-    id: string,
-  ) => NodeModule)(id);
+  const replacement = new (
+    module.constructor as new (id: string) => NodeModule
+  )(id);
   replacement.filename = id;
   replacement.loaded = true;
   replacement.exports = exports;
@@ -122,6 +126,22 @@ export async function startLocalApiHarness(): Promise<LocalApiHarness> {
           () => engine,
         ),
     },
+  });
+  replaceModule('services/rag', {
+    documentIndexer: {
+      embedTexts: async (texts: string[]) =>
+        texts.map(() => ({
+          vector: Float32Array.from(STUB_VECTOR),
+          tokenCount: STUB_EMBEDDING_TOKENS,
+        })),
+    },
+    EmbeddingMemoryError: class extends Error {},
+    TextTooLongError: class extends Error {},
+  });
+  replaceModule('services/rag/searchModel', {
+    getSearchModel: () => ({candidateId: STUB_EMBEDDING_MODEL_ID}),
+    isSearchModelOnPhone: async () => true,
+    searchModelDimensions: STUB_VECTOR.length,
   });
   const app: ConnectionModule = require(
     path.join(SRC, 'services/localApiServer/connection'),

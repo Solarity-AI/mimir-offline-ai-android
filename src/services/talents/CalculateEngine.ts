@@ -1,4 +1,4 @@
-import {Parser} from 'expr-eval';
+import {Parser} from 'expr-eval-fork';
 
 import {TalentEngine, TalentResult, ToolDefinition} from './types';
 
@@ -21,7 +21,7 @@ export class CalculateEngine implements TalentEngine {
         concatenate: false,
       },
     });
-    // Support lowercase pi/e alongside expr-eval's built-in PI/E to match
+    // Support lowercase pi/e alongside the parser's built-in PI/E to match
     // the tool definition examples (e.g. "sin(pi/2)").
     this.parser.consts.pi = Math.PI;
     this.parser.consts.e = Math.E;

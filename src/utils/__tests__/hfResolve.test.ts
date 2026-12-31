@@ -44,6 +44,14 @@ beforeEach(() => {
 });
 
 describe('resolveHFRepo — strict repo-level core', () => {
+  it('keeps the GGUF details where the hub reports them', async () => {
+    const gguf = {total: 7e9, architecture: 'llama', context_length: 4096};
+    mockFetchModelInfo.mockResolvedValue({...modelInfoResponse, gguf});
+    mockFetchModelFilesDetails.mockResolvedValue(fileDetails);
+
+    expect((await resolveHFRepo(REPO)).gguf).toEqual(gguf);
+  });
+
   it('assembles the full model with populated /resolve/ sibling urls', async () => {
     mockFetchModelInfo.mockResolvedValue(modelInfoResponse);
     mockFetchModelFilesDetails.mockResolvedValue(fileDetails);

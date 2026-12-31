@@ -1,5 +1,6 @@
 export {
   DEFAULT_CONTEXT_POLICY,
+  LOCAL_HISTORY_SHARE,
   MIN_SUMMARIZE_PARAMS,
   applyCompaction,
   groupTurns,

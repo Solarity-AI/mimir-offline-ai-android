@@ -5,7 +5,9 @@ import type {Pal, PalCapabilities} from '../types/pal';
  * No inference, only explicit capability checks
  */
 
-export const hasVideoCapability = (pal: Pal): boolean => {
+export type VideoPal = Pal & {capabilities: {video: true}};
+
+export const hasVideoCapability = (pal: Pal): pal is VideoPal => {
   return pal.capabilities?.video === true;
 };
 

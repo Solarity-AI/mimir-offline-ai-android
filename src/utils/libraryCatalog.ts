@@ -27,6 +27,7 @@ interface CatalogRow extends Pick<
   | 'projector'
   | 'revision'
   | 'testedOn'
+  | 'license'
 > {
   id: string;
   category: ModelCategory;
@@ -77,10 +78,11 @@ function libraryEntry(m: CatalogRow): LibraryEntry {
     projector: m.projector,
     revision: m.revision,
     testedOn: m.testedOn,
+    license: m.license,
   };
   const tier = sizeTier(m.size);
   const proof = VERIFIED_MODELS.find(v => v.sha256 === m.sha256);
-  if (proof) return {...proof, ...fromFile};
+  if (proof) return {...proof, ...fromFile, license: proof.license};
   return {
     ...fromFile,
     tier,

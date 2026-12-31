@@ -211,8 +211,15 @@ export function convertToChatMessages(
         return ((message as MessageType.AssistantTurn).steps ?? []).length > 0;
       }
       if (message.type === 'text') {
-        const text = (message as MessageType.Text).text;
-        return text !== undefined && text !== null && text.trim() !== '';
+        const textMessage = message as MessageType.Text;
+        const text = textMessage.text;
+        const hasText =
+          text !== undefined && text !== null && text.trim() !== '';
+        const hasImages =
+          isMultimodalEnabled &&
+          Array.isArray(textMessage.imageUris) &&
+          textMessage.imageUris.length > 0;
+        return hasText || hasImages;
       }
       return false;
     })
@@ -459,9 +466,9 @@ export function getHFDefaultSettings(hfModel: HuggingFaceModel): {
   const _defaultChatTemplate = {
     addBosToken: false, // It is expected that chat templates will take care of this
     addEosToken: false, // It is expected that chat templates will take care of this
-    bosToken: hfModel.specs?.gguf?.bos_token ?? '',
-    eosToken: hfModel.specs?.gguf?.eos_token ?? '',
-    //chatTemplate: hfModel.specs?.gguf?.chat_template ?? '',
+    bosToken: hfModel.gguf?.bos_token ?? '',
+    eosToken: hfModel.gguf?.eos_token ?? '',
+    //chatTemplate: hfModel.gguf?.chat_template ?? '',
     chatTemplate: '', // At the moment chatTemplate needs to be nunjucks, not jinja2. So by using empty string we force the use of gguf's chat template.
     addGenerationPrompt: true,
     systemPrompt: '',

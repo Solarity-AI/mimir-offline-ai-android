@@ -20,6 +20,12 @@ describe('parseHubRunURL', () => {
     });
   });
 
+  it('parses a link with the Mimir scheme', () => {
+    expect(
+      parseHubRunURL('mimir://hub/run?repo_id=author/model&source=hf'),
+    ).toEqual({repoId: 'author/model', filename: undefined, source: 'hf'});
+  });
+
   it('returns null for the wrong host', () => {
     expect(
       parseHubRunURL(
@@ -138,7 +144,7 @@ describe('parseHubRunURL', () => {
     });
   });
 
-  it('returns null for non-pocketpal schemes', () => {
+  it('returns null for other schemes', () => {
     expect(
       parseHubRunURL('https://hub/run?repo_id=author/model&filename=x.gguf'),
     ).toBeNull();
@@ -150,6 +156,12 @@ describe('isHubLink', () => {
   it('is true for the exact hub/run route regardless of query', () => {
     expect(isHubLink('pocketpal://hub/run')).toBe(true);
     expect(isHubLink('pocketpal://hub/run?repo_id=a/b')).toBe(true);
+  });
+
+  it('is true for the Mimir scheme, on the same route only', () => {
+    expect(isHubLink('mimir://hub/run?repo_id=a/b')).toBe(true);
+    expect(isHubLink('mimir://hub/foo')).toBe(false);
+    expect(isHubLink('mimir://chat?palId=x')).toBe(false);
   });
 
   it('is false for unknown hub paths', () => {
@@ -167,7 +179,7 @@ describe('isHubLink', () => {
     expect(isHubLink('not a url at all')).toBe(false);
   });
 
-  it('is false for non-pocketpal schemes', () => {
+  it('is false for other schemes', () => {
     expect(isHubLink('https://hub/run?repo_id=a/b')).toBe(false);
     expect(isHubLink('http://hub/run')).toBe(false);
     expect(isHubLink('ftp://hub/run')).toBe(false);

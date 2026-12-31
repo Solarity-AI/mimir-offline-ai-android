@@ -1,5 +1,5 @@
 import DeviceInfo from 'react-native-device-info';
-import {runInAction} from 'mobx';
+import {autorun, runInAction} from 'mobx';
 import {initWhisper} from 'whisper.rn';
 
 import {modelStore} from '../../../store';
@@ -33,6 +33,28 @@ describe('on-device llama.rn embedder (#30)', () => {
 
     const zero = normalizeVector([0, 0, 0]);
     expect(Array.from(zero)).toEqual([0, 0, 0]);
+  });
+
+  it('tells an observer when it loads and when it is released', async () => {
+    const embedder = new LocalEmbedder({
+      initContext: jest.fn(async () => makeMockContext()),
+      checkMemory: async () => ({
+        kind: 'checked',
+        status: 'fits',
+        needBytes: 0,
+        fitBytes: 0,
+        totalBytes: 0,
+        rows: [],
+      }),
+    });
+    const seen: number[] = [];
+    const stop = autorun(() => seen.push(embedder.residentBytes));
+
+    await embedder.load({modelPath: '/models/search.gguf', runtimeBytes: 7});
+    await embedder.release();
+    stop();
+
+    expect(seen).toEqual([0, 7, 0]);
   });
 
   it('counts embedBytes inside the memory planner need() and check()', () => {
@@ -380,5 +402,62 @@ describe('on-device llama.rn embedder (#30)', () => {
     expect(ctx1.release).toHaveBeenCalledTimes(1);
     expect(initContext).toHaveBeenCalledTimes(2);
     expect(embedder.activeCandidate?.id).toBe('multilingual-e5-small');
+  });
+
+  it('still refuses wont_fit when reloading an already-loaded embedder with allowTight', async () => {
+    const ctx = makeMockContext([1, 0]);
+    const initContext = jest.fn(async () => ctx);
+    let status: 'fits' | 'wont_fit' = 'fits';
+    const checkMemory = jest.fn(async (bytes: number) => ({
+      kind: 'checked' as const,
+      status,
+      needBytes: bytes,
+      fitBytes: 100,
+      totalBytes: 200,
+      rows: [{kind: 'embed' as const, bytes}],
+    }));
+
+    const embedder = new LocalEmbedder({initContext, checkMemory});
+    await embedder.load({modelPath: '/models/a.gguf'});
+
+    status = 'wont_fit';
+    await expect(
+      embedder.load({modelPath: '/models/a.gguf', allowTight: true}),
+    ).rejects.toThrow(EmbeddingMemoryError);
+  });
+
+  it('does not split UTF-16 surrogate pairs when truncating an over-long query', async () => {
+    const ctx: EmbeddingContextLike & {embedding: jest.Mock} = {
+      tokenize: async text => ({
+        tokens: Array.from(text).map((_, i) => i),
+      }),
+      embedding: jest.fn(async () => ({embedding: [1, 0]})),
+      release: jest.fn(async () => undefined),
+    };
+    const embedder = new LocalEmbedder({
+      initContext: async () => ctx,
+      checkMemory: async () => ({kind: 'unknown'}) as any,
+    });
+    // nCtx = 19 -> max input tokens = 19 - 2 - 1 = 16 (prefix 'query: ' takes 7).
+    // With 11 emoji (22 UTF-16 units), shrinking lands on index 17 (8 emoji + lone high surrogate),
+    // which counts as 9 code points (7 + 9 = 16) and stops unless surrogate pairs are kept whole.
+    await embedder.load({
+      modelPath: '/models/multilingual-e5-small-q8_0.gguf',
+      candidateId: 'multilingual-e5-small',
+      nCtx: 19,
+    });
+
+    await embedder.embedQuery('🍎'.repeat(11));
+    const [embedded] = ctx.embedding.mock.calls[0] as [string];
+    for (let i = 0; i < embedded.length; i++) {
+      const code = embedded.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = embedded.charCodeAt(i + 1);
+        expect(next >= 0xdc00 && next <= 0xdfff).toBe(true);
+        i++;
+      } else {
+        expect(code < 0xdc00 || code > 0xdfff).toBe(true);
+      }
+    }
   });
 });

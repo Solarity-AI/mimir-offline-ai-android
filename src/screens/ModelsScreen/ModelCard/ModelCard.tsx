@@ -1042,14 +1042,14 @@ export const ModelCard: React.FC<ModelCardProps> = observer(
                   )}
 
                   {/* Architecture */}
-                  {(model.hfModel?.specs?.gguf?.architecture ||
+                  {(model.hfModel?.gguf?.architecture ||
                     model.ggufMetadata?.architecture) && (
                     <View style={styles.technicalDetailCard}>
                       <Text style={styles.technicalDetailLabel}>
                         {l10n.models.modelCard.labels.architecture}
                       </Text>
                       <Text style={styles.technicalDetailValue}>
-                        {model.hfModel?.specs?.gguf?.architecture ||
+                        {model.hfModel?.gguf?.architecture ||
                           model.ggufMetadata?.architecture}
                       </Text>
                     </View>

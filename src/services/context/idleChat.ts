@@ -17,7 +17,7 @@ export function afterAnswer(
   acquire: () => GenerationLease | null,
   work: (lease: GenerationLease) => Promise<void>,
 ) {
-  clearTimeout(pending);
+  cancelIdleChat();
   pending = setTimeout(async () => {
     pending = undefined;
     const lease = acquire();
@@ -32,7 +32,9 @@ export function afterAnswer(
     } catch {
       // Optional work. Leave the previous checkpoint intact and retry later.
     } finally {
-      running = undefined;
+      if (running === lease) {
+        running = undefined;
+      }
       lease.end();
     }
   }, 0);

@@ -1,5 +1,6 @@
 import {makeAutoObservable, runInAction} from 'mobx';
 import {differenceInCalendarDays, isToday, isYesterday} from 'date-fns';
+import {AppState, type AppStateStatus} from 'react-native';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -36,6 +37,9 @@ export const NEW_SESSION_TITLE = 'New Session';
 
 // Coalesce per-token writes into batched UI flushes (~33 Hz).
 const STREAMING_THROTTLE_MS = 30;
+// Each save rewrites the whole answer, so a growing one is saved less often
+// than it is drawn.
+const STREAMING_SAVE_MS = 1000;
 
 export interface SessionMetaData {
   id: string;
@@ -45,6 +49,7 @@ export interface SessionMetaData {
   completionSettings: CompletionParams;
   activePalId?: string;
   pinned?: boolean;
+  systemPrompt?: string; // The user's own instructions for this chat
   settingsSource: 'pal' | 'custom'; // Explicit choice: use pal settings or custom settings
   messagesLoaded?: boolean; // Track if messages are loaded for lazy loading
   /** The saved messages could not be read. The chat is not empty. */
@@ -123,6 +128,8 @@ class ChatSessionStore {
   isStopping: boolean = false;
   newChatCompletionSettings: CompletionParams = defaultCompletionSettings;
   newChatPalId: string | undefined = undefined;
+  /** Instructions typed before the first message of a chat. */
+  newChatSystemPrompt: string = '';
   newChatSettingsSource: 'pal' | 'custom' = 'pal';
   // User's manual thinking toggle in the no-session chat path. When set,
   // the resolver applies it as the last layer (after pal) so the toggle
@@ -171,6 +178,7 @@ class ChatSessionStore {
 
   constructor() {
     makeAutoObservable(this);
+    AppState.addEventListener('change', this.handleAppStateChange);
     this.initialize();
   }
 
@@ -406,6 +414,7 @@ class ChatSessionStore {
           activePalId: session.activePalId,
           settingsSource: (session.settingsSource as 'pal' | 'custom') || 'pal',
           pinned: session.pinned || false,
+          ...(session.systemPrompt && {systemPrompt: session.systemPrompt}),
           messagesLoaded: false, // Mark as not loaded for lazy loading
         });
       }
@@ -487,6 +496,7 @@ class ChatSessionStore {
         `${source.title} - Copy`,
         source.messages,
         source.completionSettings,
+        source.systemPrompt ?? '',
       );
     }
   }
@@ -494,6 +504,7 @@ class ChatSessionStore {
   resetActiveSession() {
     runInAction(() => {
       this.newChatPalId = this.activePalId;
+      this.newChatSystemPrompt = '';
       this.newChatSettingsSource = 'pal'; // Reset to default for new chat
       this.newChatThinkingOverride = undefined;
       this.newChatReasoningEffort = undefined;
@@ -559,6 +570,7 @@ class ChatSessionStore {
       this.selectChat(sessionId);
       // Don't modify global settings when changing sessions
       this.newChatPalId = undefined;
+      this.newChatSystemPrompt = '';
       this.newChatSettingsSource = 'pal'; // Reset for consistency
       this.newChatThinkingOverride = undefined;
       this.newChatReasoningEffort = undefined;
@@ -751,6 +763,7 @@ class ChatSessionStore {
     title: string,
     initialMessages: MessageType.Any[] = [],
     completionSettings: CompletionParams = defaultCompletionSettings,
+    systemPrompt: string = this.newChatSystemPrompt,
   ): Promise<void> {
     try {
       // If the user has staged a thinking override for the new-chat path,
@@ -771,6 +784,7 @@ class ChatSessionStore {
         completionSettings,
         this.newChatPalId,
         birthSource,
+        ...(systemPrompt ? [{systemPrompt}] : []),
       );
 
       // Get the full session data. The chat is saved by now, so when it cannot
@@ -808,6 +822,7 @@ class ChatSessionStore {
         completionSettings: settings,
         settingsSource: birthSource, // 'custom' if a thinking override was staged, else stored source
         pinned: false,
+        ...(systemPrompt && {systemPrompt}),
         messagesLoaded: !messagesError,
         messagesError,
       };
@@ -822,6 +837,7 @@ class ChatSessionStore {
         this.sessions.push(metaData);
         this.selectChat(newSession.id);
         this.newChatPalId = undefined;
+        this.newChatSystemPrompt = '';
         this.newChatThinkingOverride = undefined;
         this.newChatReasoningEffort = undefined;
       });
@@ -852,6 +868,18 @@ class ChatSessionStore {
       }
     | null = null;
   private lastStreamingUpdateTime: number = 0;
+  /** Runs for STREAMING_SAVE_MS after a save of a growing answer. */
+  private streamingSaveTimer: NodeJS.Timeout | null = null;
+  /** The answer whose newest text is on screen but not on disk yet. */
+  private unsavedTurn: {id: string; sessionId: string} | null = null;
+
+  // Timers stop in the background, where Android can end the app.
+  private handleAppStateChange = (state: AppStateStatus): void => {
+    if (state !== 'active') {
+      this.flushStreamingUpdate();
+      this.saveUnsavedTurn();
+    }
+  };
 
   /**
    * Schedule a throttled update through the shared throttle slot. The
@@ -859,6 +887,15 @@ class ChatSessionStore {
    * the eventual `applyStreamingUpdate` dispatch differs.
    */
   private scheduleStreamingUpdate(): void {
+    // JS timers do not fire in the background, where Android can end the app
+    // at any moment. The arriving token has to save the answer itself.
+    if (AppState.currentState === 'background') {
+      if (Date.now() - this.lastStreamingUpdateTime >= STREAMING_SAVE_MS) {
+        this.flushStreamingUpdate();
+      }
+      return;
+    }
+
     if (this.streamingThrottleTimer) {
       return;
     }
@@ -1005,11 +1042,65 @@ class ChatSessionStore {
         ...partial,
       };
     });
-    chatSessionRepository
-      .updateMessage(pending.id, {steps: turn.steps})
-      .catch(error =>
-        console.error('Failed to persist streaming step update to DB:', error),
+    this.saveGrowingTurn(pending.id, targetSessionId);
+  }
+
+  /** Save the first text at once, then the newest text once per interval. */
+  private saveGrowingTurn(id: string, sessionId: string): void {
+    if (this.unsavedTurn && this.unsavedTurn.id !== id) {
+      this.saveUnsavedTurn();
+    }
+    this.unsavedTurn = {id, sessionId};
+    if (AppState.currentState === 'background') {
+      this.saveUnsavedTurn();
+      return;
+    }
+    if (!this.streamingSaveTimer) {
+      this.saveUnsavedTurn();
+      this.streamingSaveTimer = setTimeout(
+        () => this.handleStreamingSaveTimer(),
+        STREAMING_SAVE_MS,
       );
+    }
+  }
+
+  private handleStreamingSaveTimer(): void {
+    this.streamingSaveTimer = null;
+    if (this.unsavedTurn) {
+      this.saveGrowingTurn(this.unsavedTurn.id, this.unsavedTurn.sessionId);
+    }
+  }
+
+  private saveUnsavedTurn(): void {
+    const unsaved = this.unsavedTurn;
+    if (!unsaved) {
+      return;
+    }
+    // Read the steps now: the turn can have changed or been deleted since.
+    const message = this.sessions
+      .find(s => s.id === unsaved.sessionId)
+      ?.messages.find(msg => msg.id === unsaved.id);
+    if (message?.type !== 'assistant_turn') {
+      this.clearStreamingSave();
+      return;
+    }
+    this.saveSteps(unsaved.id, message.steps).catch(error =>
+      console.error('Failed to persist streaming step update to DB:', error),
+    );
+  }
+
+  private clearStreamingSave(): void {
+    if (this.streamingSaveTimer) {
+      clearTimeout(this.streamingSaveTimer);
+      this.streamingSaveTimer = null;
+    }
+    this.unsavedTurn = null;
+  }
+
+  /** Writes all steps, so a save still waiting for this interval is done. */
+  private saveSteps(id: string, steps: AgentStep[]): Promise<boolean> {
+    this.clearStreamingSave();
+    return chatSessionRepository.updateMessage(id, {steps});
   }
 
   async updateMessage(
@@ -1103,7 +1194,7 @@ class ChatSessionStore {
       turn.steps = nextSteps;
     });
     try {
-      await chatSessionRepository.updateMessage(id, {steps: nextSteps});
+      await this.saveSteps(id, nextSteps);
     } catch (error) {
       console.error('Failed to persist pushAgentStep:', error);
     }
@@ -1152,7 +1243,7 @@ class ChatSessionStore {
       turn.steps = nextSteps;
     });
     try {
-      await chatSessionRepository.updateMessage(id, {steps: nextSteps});
+      await this.saveSteps(id, nextSteps);
     } catch (error) {
       console.error('Failed to persist appendToolCall:', error);
     }
@@ -1199,7 +1290,7 @@ class ChatSessionStore {
       turn.steps = nextSteps;
     });
     try {
-      await chatSessionRepository.updateMessage(id, {steps: nextSteps});
+      await this.saveSteps(id, nextSteps);
     } catch (error) {
       console.error('Failed to persist appendToolOutcome:', error);
     }
@@ -1245,7 +1336,7 @@ class ChatSessionStore {
       turn.steps = nextSteps;
     });
     try {
-      await chatSessionRepository.updateMessage(id, {steps: nextSteps});
+      await this.saveSteps(id, nextSteps);
     } catch (error) {
       console.error('Failed to persist finalizeActiveStep:', error);
     }
@@ -1517,6 +1608,64 @@ class ChatSessionStore {
     return this.newChatPalId;
   }
 
+  /** The user's own instructions for the open chat, or for the next new one. */
+  get systemPrompt(): string {
+    return this.activeSessionId
+      ? (this.sessions.find(s => s.id === this.activeSessionId)?.systemPrompt ??
+          '')
+      : this.newChatSystemPrompt;
+  }
+
+  /** Rejects when it cannot be saved, so the text is not lost unnoticed. */
+  async setSystemPrompt(text: string): Promise<void> {
+    const systemPrompt = text.trim();
+    const id = this.activeSessionId;
+    if (!id) {
+      this.newChatSystemPrompt = systemPrompt;
+      return;
+    }
+    await chatSessionRepository.setSessionSystemPrompt(id, systemPrompt);
+    runInAction(() => {
+      const session = this.sessions.find(s => s.id === id);
+      if (session) {
+        session.systemPrompt = systemPrompt || undefined;
+      }
+    });
+  }
+
+  /** Whether the open chat, or the next new one, asks the model to think. */
+  get thinkingEnabled(): boolean {
+    return Boolean(
+      this.settingsFor(this.activeSessionId ?? undefined, this.activePalId)
+        .enable_thinking,
+    );
+  }
+
+  /** Rejects when it cannot be saved, so the switch never shows a lost choice. */
+  async setThinkingEnabled(enabled: boolean): Promise<void> {
+    const id = this.activeSessionId;
+    if (!id) {
+      this.newChatThinkingOverride = enabled;
+      this.newChatReasoningEffort = undefined;
+      return;
+    }
+    const settings: CompletionParams = {
+      ...this.settingsFor(id, this.activePalId),
+      enable_thinking: enabled,
+      reasoning: {enabled},
+    };
+    // Both writes stay on this chat when the user opens another one meanwhile.
+    await chatSessionRepository.updateSessionCompletionSettings(id, settings);
+    await chatSessionRepository.setSessionSettingsSource(id, 'custom');
+    runInAction(() => {
+      const session = this.sessions.find(s => s.id === id);
+      if (session) {
+        session.completionSettings = settings;
+        session.settingsSource = 'custom';
+      }
+    });
+  }
+
   // Selection mode computed properties
   get selectedCount(): number {
     return this.selectedSessionIds.size;
@@ -1669,6 +1818,14 @@ class ChatSessionStore {
     }
   }
 
+  /** Excerpts of the messages that hold `term`, by chat id. */
+  findInMessages(
+    sessionIds: string[],
+    term: string,
+  ): Promise<Map<string, string>> {
+    return chatSessionRepository.findInMessages(sessionIds, term);
+  }
+
   async togglePinSession(sessionId: string): Promise<void> {
     const session = this.sessions.find(s => s.id === sessionId);
     if (!session) {
@@ -1695,6 +1852,10 @@ class ChatSessionStore {
     sessionId?: string,
     palId?: string,
   ): Promise<CompletionParams> {
+    return this.settingsFor(sessionId, palId);
+  }
+
+  private settingsFor(sessionId?: string, palId?: string): CompletionParams {
     // Start with system defaults
     let resolvedSettings: CompletionParams = {...defaultCompletionSettings};
 

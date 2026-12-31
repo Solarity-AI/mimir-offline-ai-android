@@ -37,7 +37,7 @@ describe('split GGUF size', () => {
     const file = split(part(1, 2 * GB), part(2, 2 * GB), part(3));
     const fit = evaluatePreDownloadFit(
       file,
-      {siblings: [], specs: undefined} as never,
+      {siblings: [], gguf: undefined} as never,
       {deviceMemoryBytes: 12 * GB, availableBytes: 8 * GB},
     );
     expect(fit.kind).toBe('unknown');
@@ -47,7 +47,7 @@ describe('split GGUF size', () => {
     const file = split(part(1, GB), part(2, GB), part(3, GB));
     const fit = evaluatePreDownloadFit(
       file,
-      {siblings: [], specs: undefined} as never,
+      {siblings: [], gguf: undefined} as never,
       {deviceMemoryBytes: 12 * GB, availableBytes: 8 * GB},
     );
     expect(fit.kind).not.toBe('unknown');

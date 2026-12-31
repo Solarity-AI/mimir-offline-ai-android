@@ -37,3 +37,15 @@ it('says "Tested on" only with the device, the date and the speed of a record', 
     }
   }
 });
+
+it('does not call document chat planned while the released app opens it (#646)', () => {
+  expect(read('src/screens/Simple/History.tsx')).toContain('ROUTES.DOCUMENTS');
+  const rowsAbout = (file: string) =>
+    read(file)
+      .split('\n')
+      .filter(line => /^\|.*document chat/i.test(line));
+  for (const file of ['README.md', 'docs/what-is-proven.md']) {
+    expect(rowsAbout(file)).toHaveLength(1);
+    expect(rowsAbout(file)[0]).not.toMatch(/planned|does not have/i);
+  }
+});

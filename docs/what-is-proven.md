@@ -4,7 +4,7 @@ Each claim of the [README](https://github.com/Solarity-AI/mimir-offline-ai-andro
 
 | Claim | Proof | State |
 | --- | --- | --- |
-| 1 command runs the unit tests behind the feature table on a fresh clone, without a phone | `./start.sh`: exit code 0, "OK: every feature test passed", 703 tests in 37 files, 0 failed (2026-12-22) | proven |
+| 1 command runs the unit tests behind the feature table on a fresh clone, without a phone | `./start.sh`: exit code 0, "OK: every feature test passed", 1,237 tests in 57 files, 0 failed (2026-12-30) | proven |
 | The app picks the NPU, GPU or CPU and falls back when one fails | `broker.test.ts`: `walks every rung once down to CPU and quarantines each failed one` | proven |
 | A setting that crashed a load is skipped at the next start | `broker.test.ts`: `skips the selection that crashed the last process, then says why`; `sentinel.test.ts`: `quarantines the backend a crashed load left behind and clears the file` | proven |
 | The driver check runs in its own process, so its crash does not close the app | `ProbeClientTest`: `aProbeProcessThatDiesIsProbeCrashed` | proven |
@@ -14,10 +14,11 @@ Each claim of the [README](https://github.com/Solarity-AI/mimir-offline-ai-andro
 | The memory planner admits a model, makes its context smaller or refuses it with a reason | `memoryPlanner.test.ts`: `halves the context first and stops when it fits`, `rejects with a plain reason when nothing fits` | proven |
 | Chat templates and reasoning have a test suite, and thinking has a default budget | `chatTemplates.test.ts`: `cover every supported family` (Qwen, Gemma, Llama, Mistral, Phi); `reasoningSplit.test.ts`: `holds back a partial open tag until it is complete`; `thinkingBudget.test.ts`: `sets the default budget and message` | proven |
 | A long chat is shortened before the context window is full | `policy.test.ts`: `compacts at the trigger` | proven |
+| The released app reads PDF, DOCX and text files, and an answer about them links the page it cites | `DocumentTextExtractorTest`: `aPdfGivesTheTextOfEachPage`, `aDocxGivesItsTextInOrder`; `indexer.test.ts`: `finds the parts that answer a question, only in the chosen documents`; `cite.test.ts`: `maps each marker to its place in a document`; `Conversation.test.tsx`: `opens the page that the answer names` | proven |
 | The Galaxy S25 checks pin each model file by size and SHA-256 | `gates.test.ts`: `pins every model by size and SHA-256 and maps every gate role` | proven |
 | A phone result needs 3 full answers without an interruption | `verify-models.test.ts`: `requires 3 complete answers and uninterrupted execution` | proven |
 | The chat of the released app only uses a model on the phone | `Chat.test.tsx` in `src/screens/Simple`: `does not send chat to a saved remote model`; `EXTENDED_UI = false` in [features.ts](../src/config/features.ts) | proven |
-| The released app has Chat, Models, History and Settings, with no field for an access token or a mirror address and no API server switch | `History.test.tsx`: `exposes Models and Settings as its only destinations`; `Models.test.tsx`: `shows only appearance, storage, version and problem report in settings` | proven |
+| The released app has Chat, Models, Documents, History and Settings, with no field for an access token or a mirror address and no API server switch | `History.test.tsx`: `exposes Models, Documents and Settings as its only destinations`; `Models.test.tsx`: `shows only appearance, storage, version and problem report in settings` | proven |
 | On Android 11 and later the models are in `Download/Mimir/models`, a folder you can open and copy files into | `paths.test.ts`: `supports Android API 30 and above only`; `ModelMigratorTest`: `movesAVerifiedCopyAndDeletesTheSourceLast`; `ModelValidatorTest`: `listingSkipsPartialsSidecarsAndCopies` | proven |
 | The app does not ask for access to all files | [AndroidManifest.xml](../android/app/src/main/AndroidManifest.xml) has no `MANAGE_EXTERNAL_STORAGE` | proven |
 | There is no analytics library, no sign-in and no subscription, and no server of ours for the chats | `package.json`, the Gradle files and the Android manifest name no analytics, crash report, ad, sign-in or payment library | proven |
@@ -46,5 +47,6 @@ Each claim of the [README](https://github.com/Solarity-AI/mimir-offline-ai-andro
 | An update keeps your chats and models | A recorded update from 1 release to the next | not proven |
 | Models stay in the folder after an uninstall | A recorded uninstall | not proven |
 | The model sizes suggested for each amount of memory fit | They are estimates; no measured list exists | not proven |
-| It works on every arm64 phone with Android 7 or newer | No list of tested phones is published | not proven |
-| Local API server and document chat | Planned; the released app does not have them | not proven |
+| It works on every arm64 phone with Android 7 or newer | A run on more phones: the [tested phones](tested-phones.md) are few, and their records do not name the Android version | not proven |
+| Document chat works on a phone | A recorded question about a document on a phone ([issue 38](https://github.com/Solarity-AI/mimir-offline-ai-android/issues/38)); the tests use a stand-in for the models | not proven |
+| Local API server | Planned; the released app does not have it | not proven |

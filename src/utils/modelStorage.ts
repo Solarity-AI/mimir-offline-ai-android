@@ -1,7 +1,10 @@
+/** Free space a download leaves, and below which a model load asks first. */
+export const STORAGE_RESERVE_BYTES = 500 * 1024 ** 2;
+
 /** Mirrors DownloadChecks.requiredFreeBytes, including rounding up to 1 byte. */
 export const requiredStorageBytes = (remaining: number): number =>
   Number.isSafeInteger(remaining) && remaining >= 0
-    ? remaining + Math.ceil(remaining / 20) + 500 * 1024 ** 2
+    ? remaining + Math.ceil(remaining / 20) + STORAGE_RESERVE_BYTES
     : Infinity;
 
 export const canFitInStorage = (size: number, freeBytes?: number): boolean =>

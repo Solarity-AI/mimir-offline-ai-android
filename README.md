@@ -34,7 +34,7 @@ To use Mimir on your phone, [install the release](#install).
 | Automatic context policy for long chats | MVP, in progress |
 | Galaxy S25 gate and benchmark harness | MVP, in progress |
 | Local OpenAI-compatible API: auth, LAN controls, queue limits | v1, planned |
-| Document chat (PDF, DOCX) with page citations | v1, planned |
+| Document chat (PDF, DOCX) with page citations | MVP, in progress |
 
 ## Credit
 
@@ -50,9 +50,11 @@ Download the APK from [Releases](https://github.com/Solarity-AI/mimir-offline-ai
 
 Take the release marked **Latest**: every release from `main` is a real release. A release marked **Pre-release** is a test build made only on request. To update, install the new APK over the old one; a recorded check that chats and models stay is still to come. The maintainers' test devices install each new release automatically within 5 minutes of publication, so keep the asset names `mimir-<tag>-arm64.apk` and `.sha256` and at most 1 release a day (#291).
 
+To go back, open the notes of the newest release: generated notes link the APK of the release before it. Android does not install an older version over a newer one, so uninstall Mimir first. That deletes your chats and settings on the phone.
+
 Open Mimir and choose a model. Check the download size and free storage before starting. Mimir reserves an extra 5% of the remaining download plus 500 MiB. Tap a suggested message or type your own once the model is ready. Use **Models** to download or switch models.
 
-See the [model verification results](docs/verified-models.md) for the exact files tested. A phone result requires 3 answers of at least 5,000 visible characters each without a process interruption. An emulator check estimates fit on a smaller device. If a file says **Not verified with Mimir**, it may fail to load or stop early.
+See the [model verification results](docs/verified-models.md) for the exact files tested. A phone result requires 3 answers of at least 5,000 visible characters each without a process interruption. An emulator check estimates fit on a smaller device. If a file says **Not verified with Mimir**, it may fail to load or stop early. The devices with a published run are in [Tested phones](docs/tested-phones.md).
 
 On Android 11 and later, open **Models → Open folder** to find `Download/Mimir/models`. Existing private downloads move there automatically after verification. Files in this shared folder can survive uninstall. Conversations are in the app's private storage, which Android removes on uninstall. If Android backup is on, your Google backup can hold a copy of them, encrypted on Android 9 and newer.
 
@@ -60,13 +62,30 @@ The minimal build has no adjustable generation controls. Set `EXTENDED_UI` to `t
 
 ## Build
 
+Connect a phone with USB debugging on, then build the debug app and install it:
+
+```bash
+scripts/install-phone.sh
+```
+
+It keeps the chats of a debug build already on the phone. It does not replace a release from GitHub, which has another signature; it stops and says so.
+
+To build the APK without a phone:
+
 ```bash
 yarn install
-scripts/ci/write-placeholder-config.sh
 cd android && ORG_GRADLE_PROJECT_rnllamaBuildFromSource=false ./gradlew assembleProdDebug -PreactNativeArchitectures=arm64-v8a
 ```
 
 Needs Node 22, JDK 17 and the Android SDK (platform 37, NDK 27.3.13750724).
+
+## Downloads per release
+
+```bash
+node scripts/release/downloads.js
+```
+
+It prints how often the APK of each release was downloaded, as GitHub counts it. That is not the number of users: updates and test downloads count too. The app itself reports nothing. Needs the [GitHub CLI](https://cli.github.com), signed in.
 
 ## Contributing
 

@@ -17,6 +17,7 @@ import {
 } from './chunk';
 import {
   EmbeddingMemoryError,
+  type EmbeddedText,
   type EmbedderLoadOptions,
   type LocalEmbedder,
 } from './embed';
@@ -72,6 +73,7 @@ export interface DocumentIndexerDeps {
     | 'activeCandidate'
     | 'embedPassage'
     | 'embedQuery'
+    | 'embedText'
     | 'load'
     | 'release'
     | 'residentBytes'
@@ -90,6 +92,14 @@ export class EmptyDocumentError extends Error {
   constructor(notice = '') {
     super(notice);
     this.name = 'EmptyDocumentError';
+  }
+}
+
+/** The search model can't read a text of this length as a whole. */
+export class TextTooLongError extends Error {
+  constructor(readonly index: number) {
+    super(`Text ${index} is too long for the search model`);
+    this.name = 'TextTooLongError';
   }
 }
 
@@ -330,8 +340,12 @@ export class DocumentIndexer {
             );
             return queryVector;
           },
-          search: (ids, vector, topK) => vectorIndex.search(ids, vector, topK),
-          readChunks: keys => repository.readChunks(keys),
+          search: (ids, vector, topK) =>
+            signal?.aborted
+              ? Promise.resolve([])
+              : vectorIndex.search(ids, vector, topK),
+          readChunks: keys =>
+            signal?.aborted ? Promise.resolve([]) : repository.readChunks(keys),
         });
 
       const chunks = await search().catch(async error => {
@@ -347,19 +361,56 @@ export class DocumentIndexer {
             if (!isBrokenIndex(reason)) {
               throw reason;
             }
+            if (signal?.aborted) {
+              return;
+            }
             // Not `failed`: the question can be stopped before its turn.
             await repository.setStatus(id, 'indexing');
             await prepare(id);
           });
         }
+        if (signal?.aborted) {
+          return [];
+        }
         return search();
       });
+      if (signal?.aborted) {
+        return {chunks: [], skipped: []};
+      }
       return {
         chunks,
         skipped: docIds
           .filter(id => !usable.has(id))
           .map(id => ({id, error: errors.get(id)})),
       };
+    });
+  }
+
+  /**
+   * The vectors of texts that belong to no document, in the same order. Null
+   * once `signal` stops it.
+   */
+  embedTexts(
+    texts: readonly string[],
+    model: SearchModel,
+    signal?: AbortSignal,
+  ): Promise<EmbeddedText[] | null> {
+    // Someone waits for the answer, as in `findChunks`.
+    return this.withModel({...model, allowTight: true}, async () => {
+      const embedded: EmbeddedText[] = [];
+      for (const [index, text] of texts.entries()) {
+        if (signal?.aborted) {
+          return null;
+        }
+        const result = await this.callModel(model, () =>
+          this.deps.embedder.embedText(text),
+        );
+        if (!result) {
+          throw new TextTooLongError(index);
+        }
+        embedded.push(result);
+      }
+      return signal?.aborted ? null : embedded;
     });
   }
 
@@ -388,11 +439,18 @@ export class DocumentIndexer {
     const document = await repository.getDocument(id);
     // Until the end this status keeps a new vector file from being read with
     // the old chunks, also when the app is closed in between.
-    if (!document || !(await repository.setStatus(id, 'indexing'))) {
+    if (
+      signal?.aborted ||
+      !document ||
+      !(await repository.setStatus(id, 'indexing'))
+    ) {
       return false;
     }
     try {
       const {parts, pageCount, notice} = await this.readParts(document);
+      if (signal?.aborted || !(await repository.getDocument(id))) {
+        return false;
+      }
       const total = parts.reduce((sum, {text}) => sum + text.length, 0);
       const chunks: DocChunk[] = [];
       const vectors: number[] = [];
@@ -400,6 +458,9 @@ export class DocumentIndexer {
       for (const part of parts) {
         const waiting = chunkPart(id, part);
         for (let next = waiting.shift(); next; next = waiting.shift()) {
+          if (signal?.aborted) {
+            return false;
+          }
           const chunk = next;
           const vector = await this.callModel(model, () =>
             embedder.embedPassage(chunk.text),

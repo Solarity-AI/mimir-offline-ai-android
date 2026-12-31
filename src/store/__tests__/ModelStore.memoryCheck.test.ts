@@ -3,8 +3,10 @@ import {initLlama, loadLlamaModelInfo} from 'llama.rn';
 import {runInAction} from 'mobx';
 import {Alert, Platform} from 'react-native';
 import DeviceInfo from 'react-native-device-info';
+import {initWhisper} from 'whisper.rn';
 
 import {createModel} from '../../../jest/fixtures/models';
+import {ASR_TIERS, whisperAsrEngine} from '../../services/asr';
 import {checkNow} from '../../services/memory';
 import {budgetFor} from '../../services/memory/budget';
 import {classify} from '../../services/memory/policy';
@@ -14,7 +16,7 @@ import type {Engine} from '../../services/tts/types';
 import {isHighEndDevice} from '../../utils/deviceCapabilities';
 import * as estimator from '../../utils/memoryEstimator';
 import {Model, ModelOrigin} from '../../utils/types';
-import {modelStore, uiStore} from '..';
+import {documentStore, modelStore, uiStore} from '..';
 
 jest.mock('../../services/deviceRules/rules', () => ({
   fetchRules: jest.fn().mockResolvedValue(null),
@@ -167,6 +169,52 @@ describe('load memory check', () => {
       alerts().memoryWarningMessage,
       expect.any(Array),
     );
+    expect(initLlama).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a loaded speech recognition model until it is released', async () => {
+    requirement.mockReturnValue(3 * GB - ASR_TIERS.base.runtimeBytes + 1);
+    (initWhisper as jest.Mock).mockResolvedValue({
+      release: jest.fn().mockResolvedValue(undefined),
+    });
+    answerAlert(0);
+
+    try {
+      await whisperAsrEngine.preload('base');
+      await expect(load(local())).rejects.toThrow(
+        'Model loading cancelled by user',
+      );
+    } finally {
+      await whisperAsrEngine.release();
+    }
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(alertSpy.mock.calls[0][0]).toBe(alerts().memoryWarningTitle);
+    expect(initLlama).not.toHaveBeenCalled();
+
+    await load(local());
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(initLlama).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the document search model while it is loaded', async () => {
+    requirement.mockReturnValue(3 * GB - 100_000_000);
+    const searchModel = jest
+      .spyOn(documentStore, 'loadedSearchModelBytes')
+      .mockReturnValue(100_000_001);
+    answerAlert(0);
+
+    await expect(load(local())).rejects.toThrow(
+      'Model loading cancelled by user',
+    );
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(alertSpy.mock.calls[0][0]).toBe(alerts().memoryWarningTitle);
+    expect(initLlama).not.toHaveBeenCalled();
+
+    searchModel.mockReturnValue(0);
+    await load(local());
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(initLlama).toHaveBeenCalledTimes(1);
   });
 
@@ -454,6 +502,8 @@ describe('load memory check', () => {
 
     it('switches non-mmap repack Android loads to clean mmap when live available memory is tight', async () => {
       requirement.mockReturnValue(GB);
+      // The model is larger than the free memory, so the user is asked first.
+      answerAlert(1);
       const originalOS = Platform.OS;
       Object.defineProperty(Platform, 'OS', {
         value: 'android',
@@ -767,6 +817,81 @@ describe('load memory check', () => {
       expect(alertSpy.mock.calls[0][2]).toHaveLength(1);
       expect(initLlama).not.toHaveBeenCalled();
       expect(modelStore.isContextLoading).toBe(false);
+    });
+  });
+
+  describe('free memory right now', () => {
+    const originalOS = Platform.OS;
+    const phone = (freeBytes: number, lowMemory = false) =>
+      (NativeHardwareInfo.getMemoryInfo as jest.Mock).mockResolvedValue({
+        totalBytes: 12 * GB,
+        availableBytes: freeBytes,
+        memAvailableBytes: freeBytes,
+        lowMemThresholdBytes: 256 * 1024 * 1024,
+        lowMemory,
+        processRssBytes: 150 * 1024 * 1024,
+      });
+
+    beforeEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+      requirement.mockReturnValue(GB);
+    });
+
+    afterEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        value: originalOS,
+        configurable: true,
+      });
+    });
+
+    it('asks before loading a model larger than the free memory, with both numbers', async () => {
+      phone(3.5 * GB);
+      answerAlert(0);
+
+      await expect(load(local({size: 4 * GB}))).rejects.toThrow(
+        'Model loading cancelled by user',
+      );
+
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      const [title, message] = alertSpy.mock.calls[0];
+      expect(title).toBe(alerts().memoryWarningTitle);
+      const needed = Number(/needs about (\d+\.\d) GB/.exec(message)?.[1]);
+      expect(needed).toBeGreaterThanOrEqual(4);
+      expect(message).toContain('3.5 GB is free right now');
+      expect(message).toContain(alerts().memoryWarningMessage);
+      expect(initLlama).not.toHaveBeenCalled();
+    });
+
+    it('loads that model once the user continues', async () => {
+      phone(3.5 * GB);
+      answerAlert(1);
+
+      await load(local({size: 4 * GB}));
+
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(initLlama).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask when the model is smaller than the free memory', async () => {
+      phone(4.5 * GB);
+
+      await load(local({size: 4 * GB}));
+
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(initLlama).toHaveBeenCalledTimes(1);
+    });
+
+    it('says how much is free when memory is critically low', async () => {
+      phone(1.2 * GB, true);
+
+      await expect(load(local())).rejects.toThrow(/Model loading refused/);
+
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(alertSpy.mock.calls[0][1]).toContain('only 1.2 GB is free');
+      expect(initLlama).not.toHaveBeenCalled();
     });
   });
 

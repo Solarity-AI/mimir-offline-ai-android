@@ -18,6 +18,8 @@ The state of each item that Google Play reviews, for the default build (`EXTENDE
 
 The app adds no system prompt of its own. A model that carries a preset prompt in its chat settings keeps it; a model added from Hugging Face starts with an empty one.
 
+The user can write instructions for a single chat with the text icon in the chat header. They go to the model as the system prompt of that chat, replace a preset prompt, and are empty until the user writes them.
+
 A prompt for every model is left out for 2 reasons:
 
 - Some chat templates refuse a system message, so a forced prompt can make a working model fail.

@@ -15,6 +15,7 @@ import type {ErrorState} from '../../src/utils/errors';
 import {LlamaContext} from 'llama.rn';
 import type {AppStateStatus} from 'react-native';
 import {CompletionEngine} from '../../src/utils/completionTypes';
+import type {LoadStats} from '../../src/services/capability/loadStats';
 import {GenerationSlot} from '../../src/store/generationLease';
 import {createDefaultContextInitParams} from '../../src/utils/contextInitParamsVersions';
 import {
@@ -54,6 +55,7 @@ class MockModelStore {
   availableMemoryCeiling: number | undefined = 5 * 1e9; // 5GB ceiling
   largestSuccessfulLoad: number | undefined = 4 * 1e9; // 4GB largest successful load
   loadedModelBytes: number | undefined = undefined;
+  loadStats: LoadStats[] = [];
 
   refreshDownloadStatuses: jest.Mock;
   retryDownload: jest.Mock;
@@ -113,6 +115,7 @@ class MockModelStore {
   enterBenchmarkMode: jest.Mock;
   exitBenchmarkMode: jest.Mock;
   recordReasoningObserved: jest.Mock;
+  recordAnswerSpeed: jest.Mock;
   reprobeRemoteCapsAfterCompletion: jest.Mock;
   setReasoningOverride: jest.Mock;
   acquireGeneration: jest.Mock;
@@ -204,6 +207,7 @@ class MockModelStore {
       enterBenchmarkMode: false,
       exitBenchmarkMode: false,
       recordReasoningObserved: false,
+      recordAnswerSpeed: false,
       setReasoningOverride: false,
       acquireGeneration: false,
       tryAcquireGeneration: false,
@@ -323,6 +327,7 @@ class MockModelStore {
     });
     this.exitBenchmarkMode = jest.fn();
     this.recordReasoningObserved = jest.fn();
+    this.recordAnswerSpeed = jest.fn();
     // Mirror the real writer so tests exercise the live override → resolver →
     // pill reactive chain. Local ids mutate Model.reasoning on the observable
     // model; remote ids route to ServerStore (kept as a spy fallback here).

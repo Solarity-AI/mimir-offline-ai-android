@@ -5,20 +5,28 @@ import {generateFinalSystemPrompt} from './palshub-template-parser';
 export interface SystemPromptDependencies {
   pal?: Pal | null;
   model?: Model | null;
+  /** The user's own instructions for this chat. */
+  chatPrompt?: string;
 }
 
 /**
  * Resolves the system prompt based on priority:
- * 1. Pal's system prompt (with parameter rendering if needed)
- * 2. Fallback to model's chat template system prompt
- * 3. Empty string if neither exists
+ * 1. The user's own instructions for this chat
+ * 2. Pal's system prompt (with parameter rendering if needed)
+ * 3. Fallback to model's chat template system prompt
+ * 4. Empty string if none exists
  */
 export function resolveSystemPrompt(
   dependencies: SystemPromptDependencies,
 ): string {
-  const {pal, model} = dependencies;
+  const {pal, model, chatPrompt} = dependencies;
 
-  // Priority 1: Pal's system prompt
+  // Priority 1: The chat's own instructions
+  if (chatPrompt?.trim()) {
+    return chatPrompt;
+  }
+
+  // Priority 2: Pal's system prompt
   if (pal?.systemPrompt) {
     // Check if the pal has parameters that need rendering
     if (pal.parameters && Object.keys(pal.parameters).length > 0) {
@@ -28,12 +36,12 @@ export function resolveSystemPrompt(
     }
   }
 
-  // Priority 2: Model's chat template system prompt
+  // Priority 3: Model's chat template system prompt
   if (model?.chatTemplate?.systemPrompt) {
     return model.chatTemplate.systemPrompt;
   }
 
-  // Priority 3: Empty string
+  // Priority 4: Empty string
   return '';
 }
 

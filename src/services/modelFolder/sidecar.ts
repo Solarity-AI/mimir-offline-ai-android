@@ -22,16 +22,35 @@ export interface ModelSidecar {
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
+const parseRepoPair = (raw: string | undefined): string | undefined => {
+  const parts = (raw ?? '')
+    .trim()
+    .split('/')
+    .map(p => p.trim());
+  if (parts.length === 2 && parts[0] && parts[1]) {
+    return `${parts[0]}/${parts[1]}`;
+  }
+  return undefined;
+};
+
 const sourceRepoOf = (model: Model): string | undefined => {
   if (model.origin === ModelOrigin.LOCAL || model.isLocal) {
     return undefined;
   }
-  if (model.author && model.repo) {
-    return `${model.author}/${model.repo}`;
+  const qualifiedRepo = parseRepoPair(model.repo);
+  if (qualifiedRepo) {
+    return qualifiedRepo;
+  }
+  const author = model.author?.trim();
+  const repo = model.repo?.trim();
+  if (author && repo && !repo.includes('/')) {
+    return `${author}/${repo}`;
   }
   // HF ids are "<author>/<repo>/<file>".
-  const parts = model.id.split('/');
-  return parts.length >= 3 ? `${parts[0]}/${parts[1]}` : undefined;
+  const parts = model.id.split('/').map(p => p.trim());
+  return parts.length >= 3 && parts[0] && parts[1]
+    ? `${parts[0]}/${parts[1]}`
+    : undefined;
 };
 
 export const buildSidecar = (

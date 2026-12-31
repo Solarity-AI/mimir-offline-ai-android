@@ -22,6 +22,8 @@ import {modelStore} from '../../store';
 import {L10nContext} from '../../utils';
 import {ANSWER_REPORT_URL, formatAnswerReport} from '../../utils/answerReport';
 import {userId, visibleStepContent} from '../../utils/chat';
+import type {PersistedTurnTimings} from '../../utils/completionTypes';
+import {finiteNumber} from '../../utils/finite';
 import {MessageType} from '../../utils/types';
 import {useSimpleColors} from './theme';
 
@@ -206,14 +208,40 @@ const Sources = ({
   );
 };
 
+const answerIn = (replies: {content: string}[]) =>
+  replies
+    .map(reply => reply.content)
+    .filter(content => content && content !== EMPTY_REPLY)
+    .join('\n\n');
+
+/** How fast the phone wrote the answer, as the engine measured it. */
+const AnswerSpeed = ({
+  replies,
+  metadata,
+}: {
+  replies: {content: string}[];
+  metadata: MessageType.Any['metadata'];
+}) => {
+  const c = useSimpleColors();
+  const l10n = useContext(L10nContext);
+  const timings: PersistedTurnTimings | undefined = metadata?.timings;
+  const speed = finiteNumber(timings?.predicted_per_second);
+  // 1 token takes no measurable time, so its speed would be a made-up number.
+  if (!speed || speed < 0 || timings?.predicted_n === 1 || !answerIn(replies)) {
+    return null;
+  }
+  return (
+    <Text testID="answer-speed" style={[styles.label, {color: c.muted}]}>
+      {t(l10n.components.bubble.tokensPerSec, {value: speed.toFixed(1)})}
+    </Text>
+  );
+};
+
 const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
   const c = useSimpleColors();
   const l10n = useContext(L10nContext);
   const copy = l10n.components.answerReport;
-  const answer = replies
-    .map(reply => reply.content)
-    .filter(content => content && content !== EMPTY_REPLY)
-    .join('\n\n');
+  const answer = answerIn(replies);
   if (!answer) {
     return null;
   }
@@ -246,18 +274,36 @@ const ReportAnswer = ({replies}: {replies: {content: string}[]}) => {
   );
 };
 
+const EditQuestion = ({onPress}: {onPress: () => void}) => {
+  const c = useSimpleColors();
+  const {editQuestion: copy} = useContext(L10nContext);
+  return (
+    <Pressable
+      testID="edit-question"
+      accessibilityRole="button"
+      accessibilityLabel={copy.editLabel}
+      onPress={onPress}
+      style={[styles.disclosure, styles.edit]}>
+      <Icon name="pencil-outline" size={18} color={c.muted} />
+      <Text style={[styles.label, {color: c.muted}]}>{copy.edit}</Text>
+    </Pressable>
+  );
+};
+
 const MessageRow = observer(
   ({
     message,
     busy,
     retryQuestion,
     onRetry,
+    onEdit,
     onOpenSource,
   }: {
     message: MessageType.Any;
     busy: boolean;
     retryQuestion?: string;
     onRetry?: (text: string) => void;
+    onEdit?: () => void;
     onOpenSource?: OpenSource;
   }) => {
     const c = useSimpleColors();
@@ -307,6 +353,9 @@ const MessageRow = observer(
               onOpen={onOpenSource}
             />
           )}
+          {!generating && (
+            <AnswerSpeed replies={replies} metadata={message.metadata} />
+          )}
           {!generating && <ReportAnswer replies={replies} />}
         </View>
       );
@@ -326,22 +375,30 @@ const MessageRow = observer(
             <Reply {...reply} />
             {damaged && !reply.content && <Damaged />}
             {recovery}
+            {!generating && (
+              <AnswerSpeed replies={[reply]} metadata={message.metadata} />
+            )}
             {!generating && <ReportAnswer replies={[reply]} />}
           </View>
         );
       }
       return (
-        <View
-          testID={message.author.id === userId ? 'user-message' : 'chat-notice'}
-          style={[
-            message.author.id === userId ? styles.outgoing : styles.notice,
-            {backgroundColor: c.surface},
-          ]}>
-          <Text selectable style={[styles.body, {color: c.text}]}>
-            {message.text}
-          </Text>
-          {recovery}
-        </View>
+        <>
+          <View
+            testID={
+              message.author.id === userId ? 'user-message' : 'chat-notice'
+            }
+            style={[
+              message.author.id === userId ? styles.outgoing : styles.notice,
+              {backgroundColor: c.surface},
+            ]}>
+            <Text selectable style={[styles.body, {color: c.text}]}>
+              {message.text}
+            </Text>
+            {recovery}
+          </View>
+          {onEdit && <EditQuestion onPress={onEdit} />}
+        </>
       );
     }
     if (damaged) {
@@ -361,15 +418,23 @@ export function Conversation({
   generating,
   openAtNewest = false,
   onRetry,
+  editableId,
+  onEdit,
   compactHeight = false,
   onOpenSource,
+  footer,
 }: {
   messages: MessageType.Any[];
   generating: boolean;
   openAtNewest?: boolean;
   onRetry?: (text: string) => void;
+  /** The question that can be changed and sent again. */
+  editableId?: string;
+  onEdit?: () => void;
   /** Size the list to its messages, so a short chat ends at the composer. */
   compactHeight?: boolean;
+  /** Shown below the last message. */
+  footer?: React.ReactElement;
   /** Opens the place in a document that an answer names. */
   onOpenSource?: OpenSource;
 }) {
@@ -430,6 +495,7 @@ export function Conversation({
       onScrollBeginDrag={stopFollowing}
       scrollsChildToFocus={false}
       data={ordered}
+      ListFooterComponent={footer}
       keyboardDismissMode="none"
       scrollsToTop={false}
       keyExtractor={message => message.id}
@@ -449,6 +515,7 @@ export function Conversation({
           busy={generating && item.id === latest?.id}
           retryQuestion={retryQuestion(item, index)}
           onRetry={onRetry}
+          onEdit={item.id === editableId ? onEdit : undefined}
           onOpenSource={onOpenSource}
         />
       )}
@@ -485,6 +552,7 @@ const styles = StyleSheet.create({
     gap: 4,
     alignItems: 'center',
   },
+  edit: {alignSelf: 'flex-end'},
   source: {
     alignSelf: 'flex-start',
     minHeight: 48,
