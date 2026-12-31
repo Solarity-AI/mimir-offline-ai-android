@@ -4391,7 +4391,9 @@ class ModelStore {
       runInAction(() => {
         this.models.push(newModel);
       });
-      modelToReturn = newModel;
+      // The store keeps its own observable copy: a change to `newModel` after
+      // this, such as the projector the user chose, would be lost.
+      modelToReturn = this.models.find(m => m.id === newModel.id);
     }
 
     // For multimodal models, always ensure projection models are in the store
