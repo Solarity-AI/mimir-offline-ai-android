@@ -13,6 +13,7 @@ import {ttsRuntime} from '../../../services/tts/runtime';
 import {IncreaseContextSheet} from '../IncreaseContextSheet';
 
 jest.mock('../../../store', () => ({
+  documentStore: {loadedSearchModelBytes: () => 0},
   modelStore: {
     contextInitParams: {n_ctx: 4096},
     memoryEstimateSettings: {n_ctx: 4096, state_cache_budget_mb: 160},

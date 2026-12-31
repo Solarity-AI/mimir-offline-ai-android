@@ -1,5 +1,5 @@
 import DeviceInfo from 'react-native-device-info';
-import {runInAction} from 'mobx';
+import {autorun, runInAction} from 'mobx';
 import {initWhisper} from 'whisper.rn';
 
 import {modelStore} from '../../../store';
@@ -33,6 +33,28 @@ describe('on-device llama.rn embedder (#30)', () => {
 
     const zero = normalizeVector([0, 0, 0]);
     expect(Array.from(zero)).toEqual([0, 0, 0]);
+  });
+
+  it('tells an observer when it loads and when it is released', async () => {
+    const embedder = new LocalEmbedder({
+      initContext: jest.fn(async () => makeMockContext()),
+      checkMemory: async () => ({
+        kind: 'checked',
+        status: 'fits',
+        needBytes: 0,
+        fitBytes: 0,
+        totalBytes: 0,
+        rows: [],
+      }),
+    });
+    const seen: number[] = [];
+    const stop = autorun(() => seen.push(embedder.residentBytes));
+
+    await embedder.load({modelPath: '/models/search.gguf', runtimeBytes: 7});
+    await embedder.release();
+    stop();
+
+    expect(seen).toEqual([0, 7, 0]);
   });
 
   it('counts embedBytes inside the memory planner need() and check()', () => {

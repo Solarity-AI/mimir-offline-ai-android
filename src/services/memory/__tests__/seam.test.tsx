@@ -1,8 +1,9 @@
 import React from 'react';
 import {renderHook} from '@testing-library/react-hooks';
-import {runInAction} from 'mobx';
+import {observable, runInAction} from 'mobx';
 import {observer} from 'mobx-react';
 import {Text} from 'react-native';
+import {initWhisper} from 'whisper.rn';
 
 import {act, render, waitFor} from '../../../../jest/test-utils';
 import {createModel, modelsList} from '../../../../jest/fixtures/models';
@@ -11,9 +12,10 @@ import {IncreaseContextSheet} from '../../../components/IncreaseContextSheet';
 import {useMemoryCheck} from '../../../hooks/useMemoryCheck';
 import {L10nContext} from '../../../utils';
 import {l10n} from '../../../locales';
-import {modelStore} from '../../../store';
+import {documentStore, modelStore} from '../../../store';
 import type {Model} from '../../../utils/types';
 import * as estimator from '../../../utils/memoryEstimator';
+import {whisperAsrEngine} from '../../asr';
 import {checkNow} from '..';
 import {budgetFor} from '../budget';
 import {classify} from '../policy';
@@ -198,4 +200,93 @@ describe('the fit decision lives behind budget and policy', () => {
       });
     }
   });
+
+  const searchModel = observable.box(0);
+
+  it.each([
+    [
+      'speech recognition model',
+      () => whisperAsrEngine.preload('base'),
+      () => whisperAsrEngine.release(),
+    ],
+    [
+      'document search model',
+      async () => runInAction(() => searchModel.set(250e6)),
+      async () => runInAction(() => searchModel.set(0)),
+    ],
+  ])(
+    'counts the %s on every mounted surface while it is loaded',
+    async (_name, loadOther, releaseOther) => {
+      (initWhisper as jest.Mock).mockResolvedValue({
+        release: jest.fn().mockResolvedValue(undefined),
+      });
+      const searchBytes = jest
+        .spyOn(documentStore, 'loadedSearchModelBytes')
+        .mockImplementation(() => searchModel.get());
+      const estimate = jest
+        .spyOn(estimator, 'getModelMemoryRequirement')
+        .mockReturnValue(2e9);
+      const {largestSuccessfulLoad, availableMemoryCeiling} = modelStore;
+      const Badge = observer(() => (
+        <Text testID="badge">{useMemoryCheck(model).fitStatus}</Text>
+      ));
+      // The chat model fits alone, not next to the other model.
+      runInAction(() => {
+        modelStore.largestSuccessfulLoad = 2.1e9;
+        modelStore.availableMemoryCeiling = 2.1e9;
+        modelStore.models = [model];
+        modelStore.activeModelId = model.id;
+        (modelStore as any).activeContextSettings = {n_ctx: 4096};
+      });
+
+      try {
+        const badge = render(<Badge />);
+        const sheet = render(
+          <L10nContext.Provider value={l10n.en}>
+            <IncreaseContextSheet
+              isVisible
+              model={model}
+              currentNCtx={4096}
+              onClose={jest.fn()}
+              onReloadStart={jest.fn()}
+              onReloadResult={jest.fn()}
+              onNewChat={jest.fn()}
+            />
+          </L10nContext.Provider>,
+        );
+        const chat = render(
+          <ChatView messages={[]} onSendPress={jest.fn()} user={{id: 'u'}} />,
+          {withNavigation: true, withBottomSheetProvider: true},
+        );
+        const expectFit = async (fits: boolean) => {
+          await waitFor(() =>
+            expect(badge.getByTestId('badge').props.children === 'fits').toBe(
+              fits,
+            ),
+          );
+          expect(sheet.queryByTestId('increase-context-no-fit') === null).toBe(
+            fits,
+          );
+          expect(chat.getByTestId('can-increase').props.children).toBe(
+            String(fits),
+          );
+        };
+        await expectFit(true);
+
+        await act(loadOther);
+        await expectFit(false);
+
+        await act(releaseOther);
+        await expectFit(true);
+      } finally {
+        await act(releaseOther);
+        searchBytes.mockReset().mockReturnValue(0);
+        estimate.mockRestore();
+        runInAction(() => {
+          modelStore.largestSuccessfulLoad = largestSuccessfulLoad;
+          modelStore.availableMemoryCeiling = availableMemoryCeiling;
+        });
+      }
+    },
+  );
 });
