@@ -235,11 +235,14 @@ export const ChatScreen: React.FC = observer(() => {
     if (currentSession) {
       const resolvedSettings =
         await chatSessionStore.getCurrentCompletionSettings();
-      await chatSessionStore.updateSessionCompletionSettings({
-        ...resolvedSettings,
-        enable_thinking: enabled,
-        reasoning: {enabled, effort},
-      });
+      await chatSessionStore.updateSessionCompletionSettings(
+        {
+          ...resolvedSettings,
+          enable_thinking: enabled,
+          reasoning: {enabled, effort},
+        },
+        currentSession.id,
+      );
     } else {
       runInAction(() => {
         chatSessionStore.newChatThinkingOverride = enabled;

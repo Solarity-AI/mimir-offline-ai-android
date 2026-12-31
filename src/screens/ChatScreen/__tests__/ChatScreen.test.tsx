@@ -750,6 +750,41 @@ describe('ChatScreen graded effort pill cycle', () => {
     });
   };
 
+  it('saves thinking effort to the tapped chat if selection changes during the read', async () => {
+    useGradedModel();
+    const {getByTestId} = render(<ChatScreen />, {withNavigation: true});
+    await waitUntilOff();
+
+    let finish!: () => void;
+    const reading = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    (
+      chatSessionStore.getCurrentCompletionSettings as jest.Mock
+    ).mockImplementationOnce(async () => {
+      await reading;
+      return {enable_thinking: false};
+    });
+    let savedFor: string | null | undefined;
+    (
+      chatSessionStore.updateSessionCompletionSettings as jest.Mock
+    ).mockImplementationOnce(
+      async (_settings, id = chatSessionStore.activeSessionId) => {
+        savedFor = id;
+      },
+    );
+
+    await act(async () => {
+      fireEvent.press(getByTestId('thinking-toggle'));
+      runInAction(() => {
+        chatSessionStore.activeSessionId = 'session-2';
+      });
+      finish();
+    });
+
+    expect(savedFor).toBe('session-1');
+  });
+
   // A graded model's single pill cycles off → low → medium → high → off in
   // value-set order, never on/off only.
   it('cycles off → low → medium → high → off in value-set order', async () => {

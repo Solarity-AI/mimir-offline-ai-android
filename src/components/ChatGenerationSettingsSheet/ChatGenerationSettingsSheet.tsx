@@ -187,7 +187,13 @@ const ChatGenerationSettingsSheetImpl = ({
     onClose();
   };
 
-  const handleSaveSettings = async () => {
+  const showSaveError = () =>
+    Alert.alert(
+      l10n.common.error,
+      l10n.components.chatGenerationSettingsSheet.saveFailed,
+    );
+
+  const handleSaveSettings = async (asPreset = false) => {
     // Convert string values to numbers where needed
     const processedSettings = Object.entries(settings).reduce(
       (acc, [key, value]) => {
@@ -246,26 +252,39 @@ const ChatGenerationSettingsSheetImpl = ({
       return;
     }
 
-    if (session) {
-      // Only save if using custom settings (pal settings are read-only)
-      if (!isUsingPalSettings) {
-        await chatSessionStore.updateSessionCompletionSettings(
+    try {
+      if (session) {
+        // Pal settings are read-only. Keep both saves on the chat shown
+        // in the sheet, even if another chat opens during a write.
+        if (!isUsingPalSettings) {
+          const saved = await chatSessionStore.updateSessionCompletionSettings(
+            processedSettings.settings,
+            session.id,
+          );
+          if (!saved) {
+            showSaveError();
+            return;
+          }
+        }
+        if (
+          asPreset &&
+          !(await chatSessionStore.applySessionSettingsToGlobal(session.id))
+        ) {
+          showSaveError();
+          return;
+        }
+      } else {
+        await chatSessionStore.setNewChatCompletionSettings(
           processedSettings.settings,
         );
       }
-    } else {
-      await chatSessionStore.setNewChatCompletionSettings(
-        processedSettings.settings,
-      );
+    } catch {
+      showSaveError();
+      return;
     }
-    onCloseSheet();
-  };
 
-  const handleApplyToPreset = async () => {
-    if (session) {
-      // Apply current session settings to preset settings
-      await handleSaveSettings(); // First save the current UI settings to the session
-      await chatSessionStore.applySessionSettingsToGlobal();
+    onCloseSheet();
+    if (asPreset) {
       Alert.alert(
         l10n.components.chatGenerationSettingsSheet.applytoPresetAlert.title,
         l10n.components.chatGenerationSettingsSheet.applytoPresetAlert.message,
@@ -373,12 +392,12 @@ const ChatGenerationSettingsSheetImpl = ({
             {!isEditingPresetSettings && (
               <Button
                 mode="contained-tonal"
-                onPress={handleApplyToPreset}
+                onPress={() => handleSaveSettings(true)}
                 style={styles.button}>
                 {l10n.components.chatGenerationSettingsSheet.saveAsPreset}
               </Button>
             )}
-            <Button mode="contained" onPress={handleSaveSettings}>
+            <Button mode="contained" onPress={() => handleSaveSettings()}>
               {session
                 ? l10n.common.save
                 : l10n.components.chatGenerationSettingsSheet.saveChanges}
