@@ -10,7 +10,13 @@ const path = require('path');
 
 const {JEST_ENVIRONMENT} = require('../ci/fix-proof');
 const {realModules, replacedModules} = require('../ci/mocked-modules');
-const {countAdded, pick, readersOf, reasonForAll} = require('../ci/pick-tests');
+const {
+  countAdded,
+  diskReaders,
+  pick,
+  readersOf,
+  reasonForAll,
+} = require('../ci/pick-tests');
 
 const ROOT = path.join(__dirname, '..', '..');
 const workflow = name =>
@@ -210,6 +216,18 @@ describe('pick-tests on a sample repository', () => {
     });
   });
 
+  it('names the tests that run for each change in the summary', () => {
+    const LISTER = 'tests/lister.test.js';
+    change({
+      [LISTER]:
+        "require('child_process').execFileSync('git', ['ls-files']);\nit('lists', () => expect(1).toBe(1));\n",
+    });
+    expect(pick(dir, first).always).toEqual([LISTER]);
+    expect(command('--base', first).log).toContain(
+      `Unit tests: 1 of 5 test files\n\nThey list every file, so they run for each change: ${LISTER}\n`,
+    );
+  });
+
   describe('for a module that the setup of Jest replaces', () => {
     // screen.js loads store/index.js, which loads store/model.js. The setup puts
     // a mock in the place of store/index.js. The mock and model.js load label.js.
@@ -392,6 +410,100 @@ describe('The rules of the picker', () => {
       'lists.test.js',
     ]);
     expect(readersOf(['docs/a.md'], readers)).toEqual([]);
+  });
+
+  it('finds a test that lists folders only for a file in a folder it names', () => {
+    const lists = 'fs.readdirSync(folder);';
+    const file = 'scripts/__tests__/a.test.js';
+    const finds = (text, changed, others = []) =>
+      readersOf([changed], [{file, text: `${lists} ${text}`}, ...others])
+        .length > 0;
+
+    expect(finds("'ios/App'", 'ios/App/Images/a.png')).toBe(true);
+    expect(finds("'ios/App'", 'ios/Other/a.png')).toBe(false);
+    expect(finds("'ios/App'", 'src/a.ts')).toBe(false);
+    // The path is put together, or its end is.
+    expect(finds("path.join(ROOT, 'ios', 'App')", 'ios/App/a')).toBe(true);
+    expect(finds("path.join(__dirname, '..', 'lib')", 'scripts/lib/a.js')).toBe(
+      true,
+    );
+    expect(finds('`../../ios/${name}.png`', 'ios/a.png')).toBe(true);
+    // The way to the root is not a folder.
+    expect(finds("path.join(__dirname, '..', '..')", 'src/a.ts')).toBe(false);
+    // Jest follows an import by itself, but not a name that is put together.
+    expect(finds("from '../../src/a';", 'src/b.ts')).toBe(false);
+    expect(finds("jest.mock('../../src/a')", 'src/b.ts')).toBe(false);
+    expect(finds('require(`../../src/${name}.json`)', 'src/b.ts')).toBe(true);
+    // A folder of the app stands for the whole app.
+    expect(finds("'src/locales'", 'src/components/a.tsx')).toBe(true);
+    // Its own folder needs no name, and a file in the root has no folder.
+    expect(finds('', 'scripts/__tests__/data/a.txt.js')).toBe(true);
+    expect(finds('', 'app.json')).toBe(true);
+    // The script it starts names the folder.
+    const script = {file: 'scripts/icons.sh', text: 'ls "ios/App"'};
+    expect(finds("run('icons.sh')", 'ios/App/a.png', [script])).toBe(true);
+    expect(finds("run('icons.sh')", 'src/a.ts', [script])).toBe(false);
+  });
+
+  it.each(["execFileSync('git', ['ls-files'])", "sh('git grep -l name')"])(
+    'finds a test that lists every tracked file for each change: %s',
+    text => {
+      const file = 'scripts/__tests__/a.test.js';
+      expect(readersOf(['src/a.ts'], [{file, text}])).toEqual([file]);
+    },
+  );
+
+  it.each([
+    ['settings get global airplane_mode_on', false],
+    ["mkdtempSync('merge-glob-')", false],
+    ["glob('*.png')", true],
+    ["require('fast-glob')", true],
+  ])('takes %s for a list of files: %s', (text, isList) => {
+    const readers = [{file: 'src/a.test.js', text}];
+    expect(readersOf(['src/b.ts'], readers)).toHaveLength(isList ? 1 : 0);
+  });
+
+  describe('in this repository', () => {
+    const readers = diskReaders(ROOT);
+    const SLOW = [
+      'scripts/s25/__tests__/catalog-check.test.ts',
+      'scripts/__tests__/generate-app-icons.test.js',
+      'scripts/s25/__tests__/offline-gate.test.ts',
+      'scripts/s25/__tests__/run-gates.test.ts',
+      'scripts/s25/__tests__/verify-models.test.ts',
+    ];
+
+    it('leave out the slow script tests for a change of the app, and keep those that read it', () => {
+      const found = readersOf(['src/components/New/New.tsx'], readers);
+      expect(readers.map(r => r.file)).toEqual(expect.arrayContaining(SLOW));
+      expect(found.filter(f => SLOW.includes(f))).toEqual([]);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          'scripts/__tests__/mimir-name.test.js',
+          'scripts/__tests__/principles-docs.test.js',
+          'scripts/__tests__/validate-l10n.test.js',
+          'scripts/__tests__/verify-fonts.test.js',
+          'scripts/__tests__/windows-checkout.test.js',
+          'src/components/MarkdownView/__tests__/invariants.test.ts',
+          'src/components/ui/__tests__/invariants.test.ts',
+          'src/theme/tokens/__tests__/invariants.test.ts',
+        ]),
+      );
+    });
+
+    it.each([
+      ['scripts/s25/run-gates.sh', 'scripts/s25/__tests__/run-gates.test.ts'],
+      [
+        'ios/PocketPal/Images.xcassets/New.imageset/new.png',
+        'scripts/__tests__/generate-app-icons.test.js',
+      ],
+      [
+        '.github/actions/new/action.yml',
+        'scripts/__tests__/release-workflow.test.js',
+      ],
+    ])('run for %s: %s', (file, test) => {
+      expect(readersOf([file], readers)).toContain(test);
+    });
   });
 });
 
