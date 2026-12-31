@@ -76,6 +76,10 @@ describe('useChatSession — AssistantTurn integration', () => {
       await result.current.handleSendPress(textMessage);
     });
 
+    // The speed also goes to the model's stats on this phone.
+    expect(modelStore.recordAnswerSpeed).toHaveBeenCalledWith({
+      predicted_per_second: 100,
+    });
     // The hook adds the user message AND the empty assistant turn.
     expect(chatSessionStore.addMessageToCurrentSession).toHaveBeenCalled();
     // The empty assistant turn is added WITHOUT metadata.copyable so

@@ -63,7 +63,7 @@ import {
 import {badgesFor, kindsOf, type ModelKind} from '../../utils/modelKinds';
 import {KindBadges} from './KindBadges';
 import {KindFilter} from './KindFilter';
-import {TestedLines} from './TestedLines';
+import {PhoneLines, TestedLines} from './TestedLines';
 import {useSimpleColors} from './theme';
 
 type Entry = LibraryEntry;
@@ -456,6 +456,7 @@ const Details = observer(
           {t(copy.source, {source: source ?? copy.local})}
         </Text>
         <TestedLines records={testedOn} />
+        {model && <PhoneLines modelId={model.id} />}
         {proof ? (
           <>
             <Text style={meta}>

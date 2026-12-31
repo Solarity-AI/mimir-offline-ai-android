@@ -768,6 +768,7 @@ async function applyEventToStore(
         finalResult,
         modelStore.activeModel?.origin === ModelOrigin.REMOTE,
       );
+      modelStore.recordAnswerSpeed(finalResult.timings);
       const draftTimings =
         finalResult.draft_tokens != null && finalResult.draft_tokens > 0
           ? {
